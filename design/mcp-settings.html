@@ -16,13 +16,20 @@
   <!-- Icons from lucide-react, except "board", which is BoardIcon in components/icons.tsx. In React use the components instead. -->
   <svg width="0" height="0" style="position:absolute" aria-hidden="true">
     <symbol id="check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></symbol>
+    <symbol id="chevron-left" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="m15 18-6-6 6-6"/></symbol>
     <symbol id="copy" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><rect width="14" height="14" x="8" y="8" rx="2" ry="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/></symbol>
+    <symbol id="folder-open" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="m6 14 1.5-2.9A2 2 0 0 1 9.24 10H20a2 2 0 0 1 1.94 2.5l-1.54 6a2 2 0 0 1-1.95 1.5H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h3.9a2 2 0 0 1 1.69.9l.81 1.2a2 2 0 0 0 1.67.9H18a2 2 0 0 1 2 2v2"/></symbol>
+    <symbol id="laptop" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="M18 5a2 2 0 0 1 2 2v8.526a2 2 0 0 0 .212.897l1.068 2.127a1 1 0 0 1-.9 1.45H3.62a1 1 0 0 1-.9-1.45l1.068-2.127A2 2 0 0 0 4 15.526V7a2 2 0 0 1 2-2z"/><path d="M20.054 15.987H3.946"/></symbol>
+    <symbol id="plus" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14"/><path d="M12 5v14"/></symbol>
+    <symbol id="rotate-ccw" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/></symbol>
+    <symbol id="shield-check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"/><path d="m9 12 2 2 4-4"/></symbol>
     <symbol id="x" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></symbol>
   </svg>
   <div class="ref">
     <header>
       <h1>MCP settings</h1>
-      <p>Opens from the MCP button in the top bar. A <code>.dialog</code> inside a <code>.scrim</code>; Escape and the close button leave it, and focus returns to the button.</p>
+      <p>Opens from the MCP button in the top bar and from File &gt; MCP Server…. In the app it is a native <code>&lt;dialog&gt;</code>; here each state sits in a <code>.scrim</code> instead. Escape and the close button leave it, and focus returns to the button.</p>
+      <p>The head says whether the server runs and holds the switch for it. Below are parts with a hairline between them, not cards.</p>
       <p>Port, app names and times are examples.</p>
     </header>
     <figure>
@@ -32,102 +39,141 @@
     <div class="states wide">
     <figure>
       <div class="stage"><div class="scrim"><div class="dialog" role="dialog" aria-modal="true" aria-label="MCP server">
-        <header class="dialog-head"><h2 id="mcp2">MCP server<small>Running on this computer</small></h2><button class="switch" role="switch" aria-checked="true" aria-label="Enable MCP server"></button><button aria-label="Close" title="Close"><svg class="lucide" width="16" height="16" aria-hidden="true"><use href="#x"/></svg></button></header>
+        <header class="dialog-head"><h2>MCP server<small><span class="status-mark" data-state="off" aria-hidden="true"></span>Off</small></h2><button class="switch" role="switch" aria-checked="false" aria-label="MCP server"></button><button aria-label="Close" title="Close"><svg class="lucide" width="16" height="16" aria-hidden="true"><use href="#x"/></svg></button></header>
         <div class="dialog-body">
-          <section>
-            <h3>Connect an app</h3>
-            <div class="copy-field"><code class="selectable">http://127.0.0.1:47821/mcp</code><button class="button" aria-live="polite"><svg class="lucide" width="14" height="14" aria-hidden="true"><use href="#copy"/></svg> Copy</button></div>
-            <ol class="steps">
-              <li>Copy the address.</li>
-              <li>In your AI app, add an MCP server (some apps say <strong>custom connector</strong>) and paste it.</li>
-              <li>Canvas asks whether to allow the app. Choose <strong>Allow</strong>.</li>
-            </ol>
-          </section>
-          <section>
-            <h3>Connected apps</h3>
-            <ul class="app-list">
-              <li><strong>Claude Desktop</strong><span>Last used 2 minutes ago</span><button class="danger" aria-label="Disconnect Claude Desktop">Disconnect</button></li>
-              <li><strong>Cursor</strong><span>Last used yesterday, 18:04</span><button class="danger" aria-label="Disconnect Cursor">Disconnect</button></li>
-              <li><strong>Notes helper</strong><span>Never used</span><button class="danger" aria-label="Disconnect Notes helper">Disconnect</button></li>
+          <div class="part">
+            <h3 class="lead">Let AI apps work in Openpleat</h3>
+            <p>Apps such as Claude or Cursor can then write, draw and edit with you.</p>
+            <ul class="points">
+              <li><svg class="lucide" width="16" height="16" aria-hidden="true"><use href="#laptop"/></svg><span>Only apps on this computer can connect.</span></li>
+              <li><svg class="lucide" width="16" height="16" aria-hidden="true"><use href="#shield-check"/></svg><span>You allow each app here before it can do anything.</span></li>
+              <li><svg class="lucide" width="16" height="16" aria-hidden="true"><use href="#folder-open"/></svg><span>An app you allow can do everything you can, including opening and saving documents anywhere on this computer.</span></li>
             </ul>
-          </section>
-          <section class="setting">
-            <label id="always1-label">Always running</label>
-            <p id="always1-text">Starts when you log in and stays available after you close the window. When off, the server stops with Canvas.</p>
-            <button class="switch" role="switch" aria-checked="true" aria-labelledby="always1-label" aria-describedby="always1-text"></button>
-          </section>
+          </div>
         </div>
+        <div class="foot"><button class="primary">Turn on</button></div>
       </div></div></div>
-      <figcaption><strong>Running.</strong> The switch for the whole feature is in the header. Everything needed to connect is on one screen. Disconnect takes effect at once and the app has to ask again.</figcaption>
+      <figcaption><strong>Off.</strong> What turning it on means, before anything else. <strong>Turn on</strong> and the switch in the head do the same. Nothing that needs a running server is shown.</figcaption>
     </figure>
     <figure>
       <div class="stage"><div class="scrim"><div class="dialog" role="dialog" aria-modal="true" aria-label="MCP server">
-        <header class="dialog-head"><h2 id="mcp4">MCP server<small>Not running</small></h2><button class="switch" role="switch" aria-checked="true" aria-label="Enable MCP server"></button><button aria-label="Close" title="Close"><svg class="lucide" width="16" height="16" aria-hidden="true"><use href="#x"/></svg></button></header>
+        <header class="dialog-head"><h2>MCP server<small><span class="status-mark" data-state="on" aria-hidden="true"></span>Running on this computer</small></h2><button class="switch" role="switch" aria-checked="true" aria-label="MCP server"></button><button aria-label="Close" title="Close"><svg class="lucide" width="16" height="16" aria-hidden="true"><use href="#x"/></svg></button></header>
+        <div class="dialog-body">
+          <div class="part">
+            <h3 class="lead">Connect your first app</h3>
+            <div class="segmented" role="group" aria-label="App"><button aria-pressed="true">Claude Code</button><button aria-pressed="false">Cursor</button><button aria-pressed="false">Another app</button></div>
+            <ol class="setup">
+              <li>Run this in a terminal.<div class="block"><code class="selectable">claude mcp add --scope user \
+  --transport http \
+  openpleat http://127.0.0.1:23847/mcp</code><button class="button" aria-live="polite"><svg class="lucide" width="14" height="14" aria-hidden="true"><use href="#copy"/></svg>Copy</button></div></li>
+              <li>In Claude Code, run <strong>/mcp</strong>, pick <strong>openpleat</strong> and choose <strong>Authenticate</strong>.</li>
+              <li>Choose <strong>Allow</strong> when Openpleat comes forward.</li>
+            </ol>
+          </div>
+          <div class="part">
+            <div class="setting">
+              <label id="always1-label">Always running</label>
+              <p id="always1-text">Starts at login and stays on after you close the window.</p>
+              <button class="switch" role="switch" aria-checked="false" aria-labelledby="always1-label" aria-describedby="always1-text"></button>
+            </div>
+          </div>
+        </div>
+      </div></div></div>
+      <figcaption><strong>Just turned on.</strong> With no app connected, the steps are here at once. Each app has its own text to copy, with the real address in it.</figcaption>
+    </figure>
+    <figure>
+      <div class="stage"><div class="scrim"><div class="dialog" role="dialog" aria-modal="true" aria-label="MCP server">
+        <header class="dialog-head"><h2>MCP server<small><span class="status-mark" data-state="on" aria-hidden="true"></span>Running on this computer</small></h2><button class="switch" role="switch" aria-checked="true" aria-label="MCP server"></button><button aria-label="Close" title="Close"><svg class="lucide" width="16" height="16" aria-hidden="true"><use href="#x"/></svg></button></header>
+        <div class="dialog-body">
+          <div class="part">
+            <div class="part-head"><h3>Connected apps</h3><button class="button"><svg class="lucide" width="14" height="14" aria-hidden="true"><use href="#plus"/></svg>Connect an app</button></div>
+            <ul class="app-list">
+              <li><strong>Claude Code</strong><span>Used 3 hours ago</span><button class="quiet" aria-label="Disconnect Claude Code">Disconnect</button></li>
+              <li><strong>Cursor</strong><span>Not used yet</span><button class="quiet" aria-label="Disconnect Cursor">Disconnect</button></li>
+            </ul>
+          </div>
+          <div class="part">
+            <div class="setting">
+              <label id="always2-label">Always running</label>
+              <p id="always2-text">Starts at login and stays on after you close the window.</p>
+              <button class="switch" role="switch" aria-checked="true" aria-labelledby="always2-label" aria-describedby="always2-text"></button>
+            </div>
+          </div>
+        </div>
+      </div></div></div>
+      <figcaption><strong>Apps connected.</strong> The steps move behind <strong>Connect an app</strong>. Disconnect is quiet until the pointer is on it. It takes effect at once, and the app has to ask again.</figcaption>
+    </figure>
+    <figure>
+      <div class="stage"><div class="scrim"><div class="dialog" role="dialog" aria-modal="true" aria-label="Connect an app">
+        <header class="dialog-head back"><button aria-label="Back" title="Back"><svg class="lucide" width="18" height="18" aria-hidden="true"><use href="#chevron-left"/></svg></button><h2>Connect an app</h2><button aria-label="Close" title="Close"><svg class="lucide" width="16" height="16" aria-hidden="true"><use href="#x"/></svg></button></header>
+        <div class="dialog-body">
+          <div class="part">
+            <div class="segmented" role="group" aria-label="App"><button aria-pressed="false">Claude Code</button><button aria-pressed="true">Cursor</button><button aria-pressed="false">Another app</button></div>
+            <ol class="setup">
+              <li>Open <strong>~/.cursor/mcp.json</strong> and add this.<div class="block"><code class="selectable">{
+  "mcpServers": {
+    "openpleat": {
+      "url": "http://127.0.0.1:23847/mcp"
+    }
+  }
+}</code><button class="button" aria-live="polite"><svg class="lucide" width="14" height="14" aria-hidden="true"><use href="#check"/></svg>Copied</button></div></li>
+              <li>In Cursor, open <strong>Customize</strong>, then <strong>MCPs</strong>, and click <strong>Sign In</strong> on openpleat.</li>
+              <li>Choose <strong>Allow</strong> when Openpleat comes forward.</li>
+            </ol>
+          </div>
+        </div>
+      </div></div></div>
+      <figcaption><strong>Connect another app.</strong> The same steps in the same dialog, with a button back to the list. The text was just copied, and the button says so for a moment.</figcaption>
+    </figure>
+    <figure>
+      <div class="stage"><div class="scrim"><div class="dialog" role="dialog" aria-modal="true" aria-label="Connect an app">
+        <header class="dialog-head back"><button aria-label="Back" title="Back"><svg class="lucide" width="18" height="18" aria-hidden="true"><use href="#chevron-left"/></svg></button><h2>Connect an app</h2><button aria-label="Close" title="Close"><svg class="lucide" width="16" height="16" aria-hidden="true"><use href="#x"/></svg></button></header>
+        <div class="dialog-body">
+          <div class="part">
+            <div class="segmented" role="group" aria-label="App"><button aria-pressed="false">Claude Code</button><button aria-pressed="false">Cursor</button><button aria-pressed="true">Another app</button></div>
+            <ol class="setup">
+              <li>Copy the address.<div class="block"><code class="selectable">http://127.0.0.1:23847/mcp</code><button class="button" aria-live="polite"><svg class="lucide" width="14" height="14" aria-hidden="true"><use href="#copy"/></svg>Copy</button></div></li>
+              <li>Add an MCP server in the app and paste it. Some apps call it a “custom connector”.</li>
+              <li>Choose <strong>Allow</strong> when Openpleat comes forward.</li>
+            </ol>
+          </div>
+        </div>
+      </div></div></div>
+      <figcaption><strong>Any other app.</strong> Only the address, and what to look for in an app we don’t know.</figcaption>
+    </figure>
+    <figure>
+      <div class="stage"><div class="scrim"><div class="dialog" role="dialog" aria-modal="true" aria-label="MCP server">
+        <header class="dialog-head"><h2>MCP server<small class="bad"><span class="status-mark" data-state="error" aria-hidden="true"></span>Not running</small></h2><button class="switch" role="switch" aria-checked="true" aria-label="MCP server"></button><button aria-label="Close" title="Close"><svg class="lucide" width="16" height="16" aria-hidden="true"><use href="#x"/></svg></button></header>
         <div class="dialog-body">
           <div class="notice" role="alert">
-            <strong>The server couldn’t start</strong>
-            <p>Another app is using port 47821. Choose a different one. Apps you connected before will need the new address.</p>
+            <strong>Port 23847 is already in use</strong>
+            <p>Another program has it. Close that program and try again, or give Openpleat another port.</p>
+            <div class="actions"><button class="button"><svg class="lucide" width="14" height="14" aria-hidden="true"><use href="#rotate-ccw"/></svg>Try again</button></div>
+            <hr>
             <form>
-              <label for="port">Port</label>
-              <input class="text-field" id="port" inputmode="numeric" value="47822">
-              <button class="button">Use this port</button>
-              <button class="button" type="button">Try 47821 again</button>
+              <label for="port">Use port</label>
+              <input id="port" inputmode="numeric" value="23848" aria-describedby="port-text">
+              <button class="button" type="button">Change port</button>
             </form>
+            <small id="port-text">The address changes too, so connected apps have to be set up again.</small>
           </div>
-          <section>
-            <h3>Connected apps</h3>
+          <div class="part">
+            <div class="part-head"><h3>Connected apps</h3></div>
             <ul class="app-list">
-              <li><strong>Claude Desktop</strong><span>Last used 2 hours ago</span><button class="danger" aria-label="Disconnect Claude Desktop">Disconnect</button></li>
+              <li><strong>Claude Code</strong><span>Used 3 hours ago</span><button class="quiet" aria-label="Disconnect Claude Code">Disconnect</button></li>
+              <li><strong>Cursor</strong><span>Not used yet</span><button class="quiet" aria-label="Disconnect Cursor">Disconnect</button></li>
             </ul>
-          </section>
-          <section class="setting">
-            <label id="always3-label">Always running</label>
-            <p id="always3-text">Starts when you log in and stays available after you close the window. When off, the server stops with Canvas.</p>
-            <button class="switch" role="switch" aria-checked="false" aria-labelledby="always3-label" aria-describedby="always3-text"></button>
-          </section>
+          </div>
+          <div class="part">
+            <div class="setting">
+              <label id="always3-label">Always running</label>
+              <p id="always3-text">Starts at login and stays on after you close the window.</p>
+              <button class="switch" role="switch" aria-checked="true" aria-labelledby="always3-label" aria-describedby="always3-text"></button>
+            </div>
+          </div>
         </div>
       </div></div></div>
-      <figcaption><strong>Port in use.</strong> The switch stays on, because that is what the person asked for; the message says why nothing runs and holds the way out.</figcaption>
-    </figure>
-    <figure>
-      <div class="stage"><div class="scrim"><div class="dialog" role="dialog" aria-modal="true" aria-label="MCP server">
-        <header class="dialog-head"><h2 id="mcp6">MCP server<small>Running on this computer</small></h2><button class="switch" role="switch" aria-checked="true" aria-label="Enable MCP server"></button><button aria-label="Close" title="Close"><svg class="lucide" width="16" height="16" aria-hidden="true"><use href="#x"/></svg></button></header>
-        <div class="dialog-body">
-          <section>
-            <h3>Connect an app</h3>
-            <div class="copy-field"><code class="selectable">http://127.0.0.1:47821/mcp</code><button class="button" aria-live="polite"><svg class="lucide" width="14" height="14" aria-hidden="true"><use href="#check"/></svg> Copied</button></div>
-            <ol class="steps">
-              <li>Copy the address.</li>
-              <li>In your AI app, add an MCP server (some apps say <strong>custom connector</strong>) and paste it.</li>
-              <li>Canvas asks whether to allow the app. Choose <strong>Allow</strong>.</li>
-            </ol>
-          </section>
-          <section>
-            <h3>Connected apps</h3>
-            <div class="none-yet"><svg class="line-art" width="84" height="40" viewBox="0 0 84 40" aria-hidden="true"><rect class="missing" x="3.500" y="9.500" width="20" height="20" rx="5" /><path class="missing" d="M27 19.500h16" /><path d="M47.500 36.500V5.500H60L68.500 14v6c0 11 5 16.500 15 16.500" /><path d="M60 5.500V14H68.500" /></svg><p>None yet. Apps you allow are listed here.</p></div>
-          </section>
-          <section class="setting">
-            <label id="always5-label">Always running</label>
-            <p id="always5-text">Starts when you log in and stays available after you close the window. When off, the server stops with Canvas.</p>
-            <button class="switch" role="switch" aria-checked="false" aria-labelledby="always5-label" aria-describedby="always5-text"></button>
-          </section>
-        </div>
-      </div></div></div>
-      <figcaption><strong>Just turned on.</strong> No apps yet; the address was just copied. The button says so for two seconds.</figcaption>
-    </figure>
-    <figure>
-      <div class="stage"><div class="scrim"><div class="dialog" role="dialog" aria-modal="true" aria-label="MCP server">
-        <header class="dialog-head"><h2 id="mcp8">MCP server<small>Off</small></h2><button class="switch" role="switch" aria-checked="false" aria-label="Enable MCP server"></button><button aria-label="Close" title="Close"><svg class="lucide" width="16" height="16" aria-hidden="true"><use href="#x"/></svg></button></header>
-        <div class="dialog-body">
-          <section><h3>AI apps can work in Canvas</h3><p>They can read and change your boards and documents, and export them. Each app needs your permission first.</p></section>
-          <section class="setting">
-            <label id="always7-label">Always running</label>
-            <p id="always7-text">Starts when you log in and stays available after you close the window. When off, the server stops with Canvas.</p>
-            <button class="switch" role="switch" aria-checked="false" aria-labelledby="always7-label" aria-describedby="always7-text" disabled></button>
-          </section>
-        </div>
-      </div></div></div>
-      <figcaption><strong>Off.</strong> Nothing that needs a running server is shown. “Always running” stays visible but can’t be changed.</figcaption>
+      <figcaption><strong>Port in use.</strong> The switch stays on, because that is what the person asked for. The message says why nothing runs and holds both ways out: try again, which keeps the address, or change the port. No app can be connected until it runs.</figcaption>
     </figure>
     </div>
   </div>

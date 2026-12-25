@@ -2,7 +2,7 @@ import type { Board, Style } from '../../canvas/board'
 import { flip } from '../../canvas/arrange'
 import { makeDoc } from '../../canvas/CanvasView'
 import { ANCHORS, bendPoint, bendTo, bindPoint, bounds, boxFromPoints, center, fitRings, lineWith, pathRings, resolveBindings, withRoute } from '../../canvas/geometry'
-import { BLENDS, BOLD, CAPS, EFFECTS, FRAME_LINE, isBold, JOINS, MAX_LINE, MAX_LINES, MAX_PATH_POINTS, MAX_SPACING, MAX_STROKE, MAX_STROKES, MAX_SUBPATH_POINTS, MAX_SUBPATHS, MIN_LINE, MIN_SPACING, readFont, REGULAR, SHAPES, uid, weightOf, type Blend, type Corners, type Effect, type Gradient, type Stroke, type Bind, type Box, type Cap, type Dash, type DrawEl, type El, type Join, type LineEl, type PathEl, type PathPt, type Pt, type ShapeEl, type ShapeKind, type TextEl } from '../../canvas/model'
+import { BLENDS, BOLD, CAPS, EFFECTS, FRAME_LINE, isBold, JOINS, MAX_LINE, MAX_LINES, MAX_PATH_POINTS, MAX_SPACING, MAX_STROKE, MAX_STROKES, MAX_SUBPATH_POINTS, MAX_SUBPATHS, MIN_LINE, MIN_SPACING, readFont, REGULAR, uid, weightOf, type Blend, type Corners, type Effect, type Gradient, type Stroke, type Bind, type Box, type Cap, type Dash, type DrawEl, type El, type Join, type LineEl, type PathEl, type PathPt, type Pt, type ShapeEl, type ShapeKind, type TextEl } from '../../canvas/model'
 import { hasCorners, textArea } from '../../canvas/outline'
 import { penStyle, togglePoint } from '../../canvas/pen'
 import { GRID, snapMove } from '../../canvas/snap'
@@ -14,21 +14,12 @@ import { base64 } from '../export'
 import { knownFont, useFonts } from '../fonts'
 import { cut } from './context'
 import { describeLinks, LINK_FIELDS, putLinks, type LinkFields } from './links'
+import { SHAPE_OF, typeOf } from './names'
 import { absolutePath, choice, flag, integer, list, number, object, text, type Schema } from './schema'
 
 /** Translates between board elements and the flat, named fields a client reads and writes. */
 
-export const SHAPE_OF: Record<string, ShapeKind> = Object.fromEntries(SHAPES.map((s) => [s === 'rect' ? 'rectangle' : s, s]))
-const NAME_OF = Object.fromEntries(Object.entries(SHAPE_OF).map(([name, shape]) => [shape, name]))
 export const TYPES = [...Object.keys(SHAPE_OF), 'sticky', 'text', 'frame', 'drawing', 'path', 'line', 'arrow', 'image', 'markdown', 'html']
-
-export function typeOf(e: El): string {
-  if (e.type === 'shape') return NAME_OF[e.shape]
-  if (e.type === 'draw') return 'drawing'
-  if (e.type === 'doc') return e.kind
-  if (e.type === 'line') return e.startArrow || e.endArrow ? 'arrow' : 'line'
-  return e.type
-}
 
 const SIDES: Record<string, [number, number]> = { top: ANCHORS[0], right: ANCHORS[1], bottom: ANCHORS[2], left: ANCHORS[3] }
 export interface End { x?: number; y?: number; element?: string; side?: string }

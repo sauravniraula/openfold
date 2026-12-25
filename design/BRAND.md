@@ -6,7 +6,7 @@ A page that opens out into space without edges. The mark is both in one shape: a
 
 The small mark is the app icon in one colour. It keeps the tile on purpose: without it, the page and its sweep look like a boot.
 
-That turn is called the **sweep**. It is the one gesture of the brand: in the icon, the mark, the foot of the document icons, the banner and the line drawings in the app. A straight edge goes straight down, then flows out to the right and ends level.
+That turn is called the **sweep**. It is the one gesture of the brand: in the icon, the mark, the foot of the document icons and the banner. A straight edge goes straight down, then flows out to the right and ends level.
 
 ## Colour
 
@@ -38,11 +38,11 @@ The disk image is light everywhere because Finder writes file names in black on 
 
 ## Drawings in the app
 
-`LineArt` in `components/Art.tsx` has four: `drop`, `folder`, `apps`, `request`. All are 1.5 px lines that stand on a horizon.
+`LineArt` in `components/Art.tsx` has one, `request`, at the top of the approval dialog: the app that asks, an arrow, and our mark. Its lines are 1.5 px.
 
-- Solid lines are what is there. Dashed lines are what is missing, or not verified. In the approval dialog the asking app is dashed for that reason.
-- They belong in empty places only. Not in errors, loading, full lists or settings that are off, and never beside work.
-- In low windows they give way to words and tools.
+- Solid is what is there. Dashed is what is not verified, which is why the asking app is.
+- Nowhere else. The start screen, the sidebar and MCP settings have none: when they are empty, words say what goes there.
+- In low windows it gives way to the words.
 
 ## A board is not the brand
 

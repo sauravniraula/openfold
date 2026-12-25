@@ -5,7 +5,7 @@ body { background: var(--bar); color: var(--ink); padding: 40px 48px 80px; }
 .ref > header { max-width: 72ch; margin-bottom: 28px; }
 .ref > header h1 { margin: 0 0 6px; font-size: 26px; font-weight: 600; letter-spacing: -0.02em; }
 .ref > header p { margin: 0 0 6px; color: var(--muted); }
-.ref code { font: 0.92em var(--font-code); }
+.ref > header code, .ref figcaption code { font: 0.92em var(--font-code); }
 .states { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 28px 24px; align-items: start; }
 .states.wide { grid-template-columns: repeat(auto-fit, minmax(min(480px, 100%), 1fr)); }
 .states figure, .ref > figure { margin: 0 0 32px; }
@@ -18,10 +18,10 @@ body { background: var(--bar); color: var(--ink); padding: 40px 48px 80px; }
 .frame.window .app { height: 100%; }
 .frame.column { height: 250px; background: var(--bar); overflow: auto; }
 .frame.bar { background: var(--bar); }
-/* Dialogs sit in their scrim here instead of over a window. */
+/* The app shows a native <dialog> with a backdrop. Here a scrim in the page stands for it, so that every state is visible at once. */
 .stage { position: relative; border-radius: 10px; overflow: hidden; background: #f6f7f9; box-shadow: 0 0 0 1px var(--line-strong); }
-.stage .scrim { position: static; padding: 28px 20px; }
-.stage .scrim, .stage .dialog { animation: none; }
+.stage .scrim { display: grid; place-items: center; padding: 28px 20px; background: var(--scrim); }
+.stage .dialog { max-width: 100%; max-height: none; animation: none; }
 /* A piece of board for controls that float over it. */
 .board-ref { position: relative; background: #f6f7f9 radial-gradient(#80848c52 1px, transparent 1.3px) 0 0 / 20px 20px; }
 .board-ref .floating { will-change: auto; }

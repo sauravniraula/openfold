@@ -1,6 +1,7 @@
-import { Component, Layers2, LayoutList, Locate, RotateCcw, Spline, Unlink, X, ArrowDown, ArrowDownToLine, ArrowUp, ArrowUpToLine, ClipboardPaste, Copy, CopyPlus, Eye, EyeOff, CaretsToAxisDashedVertical, CaretsToAxisDashedHorizontal, Group, Lock, LockOpen, PenLine, RotateCw, Scan, Scissors, Shapes, SquareDashedMousePointer, Trash2, Ungroup } from 'lucide-react'
+import { Component, Layers2, LayoutList, Locate, RotateCcw, Spline, Unlink, X, ArrowDown, ArrowDownToLine, ArrowUp, ArrowUpToLine, ClipboardPaste, Copy, CopyPlus, Eye, EyeOff, CaretsToAxisDashedVertical, CaretsToAxisDashedHorizontal, Group, Lock, LockOpen, MessageSquareQuote, PenLine, RotateCw, Scan, Scissors, Shapes, SquareDashedMousePointer, Trash2, Ungroup } from 'lucide-react'
 import { Fragment, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { exportDoc } from '../lib/docs'
+import { copyForAi } from '../lib/selection'
 import { isFolder } from './arrange'
 import type { Board } from './board'
 import { areasIn, offersFlatten } from './combine'
@@ -50,6 +51,7 @@ function menuItems(board: Board, { at, row }: MenuSpot, clipboard: Clipboard): I
     [
       ...only(free.length, item('Cut', Scissors, () => clipboard('cut'), 'Mod+X')),
       ...only(sel.length, item('Copy', Copy, () => clipboard('copy'), 'Mod+C')),
+      ...only(sel.length, item('Copy for AI', MessageSquareQuote, () => void copyForAi(board, exact), 'Shift+Mod+C')),
       ...only(at, item('Paste here', ClipboardPaste, () => clipboard('paste', at!), 'Mod+V')),
       ...only(sel.length, item('Duplicate', CopyPlus, () => board.duplicate(), 'Mod+D')),
       ...only(free.length, { ...item('Delete', Trash2, board.remove, 'Delete'), danger: true })

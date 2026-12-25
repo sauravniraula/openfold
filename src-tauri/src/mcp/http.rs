@@ -32,11 +32,12 @@ pub struct Server {
 }
 
 /// Only this computer can connect. The port is never swapped silently, because apps save the URL.
+/// The first sentence of an error is what went wrong; the MCP dialog shows it as the title.
 pub fn bind(port: u16) -> Result<TcpListener, String> {
     TcpListener::bind((Ipv4Addr::LOCALHOST, port)).map_err(|e| match e.kind() {
-        ErrorKind::AddrInUse => format!("Another program is using port {port}. Close it or choose another port."),
-        ErrorKind::PermissionDenied => format!("This computer does not let {APP} use port {port}. Choose another port."),
-        _ => format!("Could not use port {port}: {e}"),
+        ErrorKind::AddrInUse => format!("Port {port} is already in use. Another program has it. Close that program and try again, or give {APP} another port."),
+        ErrorKind::PermissionDenied => format!("Port {port} can’t be used. This computer does not let {APP} have it. Choose another port."),
+        _ => format!("Port {port} can’t be used. {e}"),
     })
 }
 

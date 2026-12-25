@@ -7,6 +7,7 @@ import { parseBoard, serializeBoard, type DocEl } from '../../canvas/model'
 import { activate, closeDoc, newDoc, openFile, saveDoc, setText, useDocs, type Doc, setAutoSave } from '../docs'
 import { base64, exportBoard, exportText } from '../export'
 import { setTheme, THEMES, useTheme, type Theme } from '../theme'
+import { selectionOf } from '../selection'
 import { useWorkspace } from '../workspace'
 import { boardPicture, REGION, type Region } from './board'
 import { boardOf, cut, docOf, DOCUMENT, elementOf, expand, IDS, textOf } from './context'
@@ -55,6 +56,12 @@ function summary(d: Doc) {
     id: d.id, name: d.name, kind: KIND_NAME[d.kind], path: d.path, unsaved: d.dirty, active: d.id === useDocs.getState().active,
     ...(d.kind === 'canvas' ? { elements: d.board.get().elements.length } : { characters: d.text.length })
   }
+}
+
+/** What the person has selected on the board in front of them, if anything. */
+function picked() {
+  const { docs, active } = useDocs.getState(), d = docs.find((x) => x.id === active)
+  return d?.kind === 'canvas' && d.board.get().selection.length ? { selection: { document: d.id, ...selectionOf(d.board) } } : {}
 }
 
 function checkFree(path: string, kind: DocKind, own?: string) {
@@ -115,8 +122,8 @@ const OVERWRITE = flag('Replace a file that already exists. Without it, an exist
 const ELEMENT = text('Id of a markdown or html card, when the document is a board.')
 
 export const documentCommands: Command[] = [
-  command('get_status', 'Lists the open documents (tabs) with their ids, kind, path and unsaved state, the library (the folder the person keeps documents in), which panels show, the theme, and whether auto save is on. Call this first. Documents are boards (.board, a drawing canvas without edges), markdown (.md) or html (.html).',
-    object({}), async () => ({ documents: useDocs.getState().docs.map(summary), library: useWorkspace.getState().root, panels: panels(), theme: useTheme.getState().theme, auto_save: useDocs.getState().autoSave }), true),
+  command('get_status', 'Lists the open documents (tabs) with their ids, kind, path and unsaved state, the library (the folder the person keeps documents in), which panels show, the theme, and whether auto save is on. selection is what the person has selected on the board in front, which is what they mean by "this"; its ids work in read_elements and every other command. Call this first. Documents are boards (.board, a drawing canvas without edges), markdown (.md) or html (.html).',
+    object({}), async () => ({ documents: useDocs.getState().docs.map(summary), library: useWorkspace.getState().root, panels: panels(), theme: useTheme.getState().theme, auto_save: useDocs.getState().autoSave, ...picked() }), true),
 
   command<{ theme: Theme }>('set_theme', 'Sets the look of the interface. It does not change documents.',
     object({ theme: choice('system follows the computer.', THEMES) }, ['theme']), async (a) => { setTheme(a.theme); return { theme: a.theme } }),

@@ -44,10 +44,9 @@ button.danger:hover { background: var(--danger-soft); }
 /* An inset ring vanishes against a filled control. */
 :is(.button, button.primary):focus-visible { outline-offset: 2px; }
 
-/* Drawings. Solid is what is there, faint what supports it, dashed what is missing or not verified. */
+/* Drawings. Solid is what is there, dashed what is missing or not verified. */
 .mark { flex: none; }
 .line-art { display: block; max-width: 100%; fill: none; stroke: var(--ink); stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
-.line-art .faint { stroke: var(--muted); }
 .line-art .missing { stroke: var(--muted); stroke-dasharray: 3 3.5; }
 .line-art .solid { fill: var(--ink); stroke: none; }
 
@@ -154,37 +153,15 @@ main > section { position: absolute; inset: 0 0 var(--inset); }
 /* Start screen */
 .home { height: 100%; overflow: auto; display: grid; align-content: center; align-content: safe center; justify-content: center; grid-template-columns: minmax(0, 820px); padding: 12px 32px 48px; }
 .home h1 { display: flex; align-items: center; gap: 11px; font-size: var(--text-xl); line-height: 1.2; font-weight: 600; letter-spacing: -0.022em; margin: 0 0 18px; }
-.kinds { display: grid; grid-template-columns: 1.62fr 1fr; grid-template-rows: 1fr 1fr; gap: 12px; }
-.kinds button { overflow: hidden; padding: 0; border-radius: var(--radius-l); background: var(--raised); box-shadow: var(--lift-1); text-align: left; font-weight: 400; }
-.kinds button:hover { background: var(--raised); box-shadow: 0 0 0 1.5px var(--accent), 0 12px 32px -14px var(--shadow); }
-.kinds button:focus-visible { outline-offset: 2px; }
-.kinds [data-kind='canvas'] { grid-row: 1 / 3; flex-direction: column; align-items: stretch; }
-.kinds .art { display: flex; background: var(--art-paper); }
-.kinds .art svg { display: block; width: 100%; height: 100%; fill: none; }
-.kinds [data-kind='canvas'] .art { flex: 1; align-items: center; min-height: 0; background: var(--art-board) radial-gradient(var(--art-dot) 1px, transparent 1.2px) 0 0 / 16px 16px; }
-.kinds :is([data-kind='markdown'], [data-kind='html']) { align-items: stretch; justify-content: flex-start; }
-.kinds :is([data-kind='markdown'], [data-kind='html']) .art { flex: 0 0 128px; border-right: 1px solid var(--line); }
-.kinds .words { padding: 14px 16px; align-self: center; color: var(--muted); }
-.kinds [data-kind='canvas'] .words { align-self: stretch; border-top: 1px solid var(--line); }
-.kinds strong { display: block; font-size: var(--text-l); font-weight: 600; color: var(--ink); margin-bottom: 2px; }
-.art path { stroke-linecap: round; stroke-linejoin: round; }
-.art-link { stroke: var(--art-ink); stroke-width: 2; }
-.art-sheet { fill: var(--art-paper); stroke: var(--art-edge); }
-.art-edge { stroke: var(--art-edge); opacity: 0.7; }
-.art-text { stroke: var(--art-text); stroke-width: 3; }
-.art-title { stroke: var(--art-ink); stroke-width: 5; }
-.art-code { stroke: var(--art-note-ink); stroke-width: 3; }
-.art-button { fill: var(--art-ink); }
-.art-check { fill: var(--accent); }
-.art-box { stroke: var(--art-text); stroke-width: 1.5; }
-.art-circle { fill: var(--art-shape); stroke: var(--accent); stroke-width: 2; }
-.art-note { fill: var(--art-note); }
-.art-note-text { stroke: var(--art-note-ink); stroke-width: 3; }
-/* On hover the note snaps into line with the page, as it would on a board. */
-.art-guide { stroke: var(--art-ink); stroke-dasharray: 3 3; stroke-width: 1; opacity: 0; }
-.art-shape { transform: translate(4px, 11px); }
-.kinds button:is(:hover, :focus-visible) .art-guide { opacity: 1; }
-.kinds button:is(:hover, :focus-visible) .art-shape { transform: none; }
+.kinds { border-radius: var(--radius-l); background: var(--raised); box-shadow: var(--lift-1); }
+.kinds button { width: 100%; height: 56px; gap: 14px; padding: 0 18px; border-radius: 0; font-weight: 400; text-align: left; }
+.kinds button:first-child { border-radius: var(--radius-l) var(--radius-l) 0 0; }
+.kinds button:last-child { border-radius: 0 0 var(--radius-l) var(--radius-l); }
+.kinds button + button { border-top: 1px solid var(--line); }
+.kinds button:focus-visible { position: relative; }
+.kinds strong { flex: none; width: 84px; font-size: var(--text-l); font-weight: 600; }
+.kinds .grow { color: var(--muted); }
+.kinds kbd { flex: none; font-size: var(--text-s); letter-spacing: 0.04em; }
 
 .recent { margin-top: 26px; }
 .recent header { display: flex; align-items: center; gap: 8px; min-height: 30px; margin-bottom: 8px; }
@@ -194,7 +171,6 @@ main > section { position: absolute; inset: 0 0 var(--inset); }
 .recent li strong { flex: none; max-width: 45%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; }
 .recent li :is(.grow, time) { color: var(--muted); font-size: var(--text-s); text-align: left; }
 .recent p { margin: 0; padding: 22px 16px; border-radius: var(--radius-l); background: var(--soft); color: var(--muted); text-align: center; text-wrap: balance; }
-.recent p .line-art { margin: 0 auto 12px; }
 
 /* Something could not be drawn */
 .crash { height: 100%; margin: 0 var(--inset); border-radius: 10px; background: var(--panel); box-shadow: var(--lift-1); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; padding: 24px; text-align: center; }
@@ -534,27 +510,42 @@ main > section { position: absolute; inset: 0 0 var(--inset); }
 .workspace-state { display: grid; justify-items: start; gap: 6px; padding: 8px; color: var(--muted); }
 .workspace-state strong { color: var(--ink); font-weight: 600; }
 .workspace-state p { margin: 0; overflow-wrap: anywhere; }
-.workspace-state .line-art { margin: 2px 0 8px; }
 .workspace-state .actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
 
 /* Dialogs. Reference: design/mcp-settings.html and design/mcp-approval.html */
-.scrim { position: fixed; inset: 0; z-index: 70; display: grid; place-items: center; padding: 24px; background: var(--scrim); }
-.dialog { display: flex; flex-direction: column; width: min(540px, 100%); max-height: 100%; border-radius: 14px; background: var(--raised); box-shadow: var(--lift-3); overflow: hidden; }
-.dialog-head { flex: none; display: flex; align-items: center; gap: 10px; min-height: 56px; padding: 8px 12px 8px 20px; border-bottom: 1px solid var(--line); }
-.dialog-head h2 { flex: 1; margin: 0; font-size: var(--text-l); font-weight: 600; }
-.dialog-head h2 small { display: block; font-size: var(--text-s); font-weight: 400; color: var(--muted); }
-.dialog-body { overflow: auto; padding: 16px; }
+.dialog { display: flex; flex-direction: column; width: min(500px, 100%); max-height: 100%; border-radius: 14px; background: var(--raised); color: var(--ink); box-shadow: var(--lift-3); overflow: hidden; }
+dialog.dialog { margin: auto; padding: 0; border: 0; outline: none; max-width: calc(100vw - 48px); max-height: calc(100vh - 48px); }
+dialog.dialog:not([open]) { display: none; }
+/* Older web views do not hand the tokens to a backdrop. */
+dialog.dialog::backdrop { background: var(--scrim, #16161673); }
+.dialog-head { flex: none; display: flex; align-items: center; gap: 14px; min-height: 64px; padding: 10px 14px 10px 24px; border-bottom: 1px solid var(--line); }
+.dialog-head.back { gap: 8px; padding-left: 14px; }
+.dialog-head h2 { flex: 1; margin: 0; font-size: var(--text-l); line-height: 1.35; font-weight: 600; }
+.dialog-head small { display: flex; align-items: center; gap: 7px; margin-top: 1px; font-size: var(--text-s); font-weight: 400; color: var(--muted); }
+.dialog-head small.bad { color: var(--danger); font-weight: 500; }
+.dialog-body { overflow: auto; padding: 0 24px; }
 .dialog-body h3 { margin: 0 0 6px; font-size: var(--text-m); font-weight: 600; }
 .dialog-body p { margin: 0; color: var(--muted); max-width: 62ch; }
-/* Settings are cards on the desk, one per topic. */
-.dialog-body:has(> section) { display: grid; gap: 10px; background: var(--bar); }
-.dialog-body > section { min-width: 0; padding: 14px 16px; border-radius: 10px; background: var(--raised); box-shadow: var(--lift-1); }
+/* One topic each, with a hairline between them. */
+.part { padding: 20px 0; }
+.part + .part { border-top: 1px solid var(--line); }
+.part-head { display: flex; align-items: center; justify-content: space-between; min-height: 28px; margin-bottom: 6px; }
+.part-head h3, .dialog-body .lead { margin: 0; font-size: var(--text-l); }
+.lead + p { margin-top: 4px; }
+.points { margin: 18px 0 0; padding: 0; list-style: none; display: grid; gap: 12px; }
+.points li { display: grid; grid-template-columns: 16px 1fr; gap: 12px; }
+.points .lucide { width: 16px; height: 16px; margin-top: 1px; color: var(--muted); }
+.foot { flex: none; display: flex; justify-content: flex-end; gap: 8px; padding: 4px 24px 20px; }
+.foot button { min-height: 34px; padding: 4px 16px; }
+/* A dialog is as light as a button in the dark, so its buttons go one step further. */
+:root[data-theme='dark'] .dialog .button { background: linear-gradient(var(--hover), var(--hover)) var(--raised); }
+:root[data-theme='dark'] .dialog .button:hover { background: linear-gradient(var(--accent-soft), var(--accent-soft)) var(--raised); }
+:root[data-theme='dark'] .dialog .button:active { background: linear-gradient(var(--hover), var(--hover)) var(--raised); }
 
-.setting { display: grid; grid-template-columns: 1fr auto; gap: 2px 24px; align-items: center; }
+.setting { display: grid; grid-template-columns: 1fr auto; gap: 3px 32px; align-items: center; }
 .setting label { font-weight: 600; }
 .setting p { grid-column: 1; }
 .setting .switch { grid-column: 2; grid-row: 1 / 3; }
-.setting:has(.switch:disabled) label { color: var(--muted); }
 .switch { position: relative; flex: none; width: 38px; height: 22px; padding: 0; border-radius: 11px; background: none; box-shadow: inset 0 0 0 1.5px var(--muted); }
 .switch::before { content: ''; position: absolute; left: 4px; top: 4px; width: 14px; height: 14px; border-radius: 50%; background: var(--muted); }
 .switch:hover { background: var(--soft); }
@@ -563,48 +554,62 @@ main > section { position: absolute; inset: 0 0 var(--inset); }
 .switch[aria-checked='true']::before { background: var(--on-accent); transform: translateX(16px); }
 .switch:focus-visible { outline-offset: 2px; }
 
-.copy-field { display: flex; align-items: center; gap: 4px; height: 36px; padding: 0 4px 0 12px; border-radius: 7px; background: var(--soft); }
-.copy-field code { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 12.5px/1 var(--font-code); }
-.steps { margin: 12px 0 0; padding: 0 0 0 18px; display: grid; gap: 4px; color: var(--muted); }
-.steps strong { color: var(--ink); font-weight: 500; }
+/* How to connect an app: which one, then numbered steps with the text to copy. */
+.dialog-body .segmented { margin: 14px 0 18px; }
+.dialog-body .segmented:first-child { margin-top: 0; }
+.dialog-body .segmented button { flex: 1; height: 26px; }
+.setup { margin: 0; padding: 0 0 0 20px; display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; color: var(--muted); }
+.setup > li { padding-left: 4px; }
+/* Browsers give list numbers tabular figures, which sets the full stop apart in this typeface. */
+.setup > li::marker { font-variant-numeric: normal; }
+.setup strong { color: var(--ink); font-weight: 500; }
+.block { display: flex; align-items: flex-start; gap: 12px; margin: 8px 0 0 -24px; padding: 10px 10px 10px 14px; border-radius: 10px; background: var(--soft); }
+.block code { flex: 1; min-width: 0; padding: 4px 0; overflow-x: auto; white-space: pre; font: 12px/20px var(--font-code); }
 
-.notice { display: grid; gap: 4px; padding: 14px 16px; border-radius: 10px; background: var(--danger-soft); }
+.notice { display: grid; gap: 4px; margin-top: 20px; padding: 14px 16px; border-radius: 10px; background: var(--danger-soft); }
+.notice:last-child { margin-bottom: 20px; }
+.notice > [role='alert'] { display: grid; gap: 4px; }
 .notice strong { font-weight: 600; color: var(--danger); }
-.notice p { color: var(--ink); }
+.notice p { color: var(--ink); overflow-wrap: anywhere; }
 .notice form, .notice .actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 8px; }
-.text-field { height: var(--control); width: 96px; padding: 0 8px; border: 0; border-radius: var(--radius-s); background: var(--raised); box-shadow: inset 0 0 0 1px var(--line-strong); }
+.notice hr { width: 100%; height: 1px; margin: 12px 0 4px; border: 0; background: var(--line); }
+.notice input { -webkit-appearance: textfield; appearance: textfield; width: 76px; height: var(--control); padding: 0 10px; border: 0; border-radius: 7px; background: var(--raised); box-shadow: inset 0 0 0 1px var(--line-strong); font-variant-numeric: tabular-nums; }
+.notice input::-webkit-inner-spin-button { display: none; }
+.notice small { font-size: var(--text-s); }
+.notice small[role='alert'] { color: var(--danger); font-weight: 500; }
 
 .app-list { list-style: none; margin: 0; padding: 0; }
+.app-list li { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; column-gap: 12px; padding: 11px 0; }
 .app-list li:last-child { padding-bottom: 0; }
-.app-list li { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; column-gap: 12px; padding: 8px 0; }
 .app-list li + li { border-top: 1px solid var(--line); }
 .app-list strong { font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .app-list span { grid-row: 2; color: var(--muted); font-size: var(--text-s); }
 .app-list button { grid-column: 2; grid-row: 1 / 3; }
-
-/* Nothing connected yet: the drawing beside the words, so the card stays low. */
-.none-yet { display: flex; align-items: center; gap: 18px; }
+/* Takes something away, so it stays quiet until it is meant. */
+.quiet { min-height: var(--control); margin-right: -10px; padding: 4px 10px; border-radius: 7px; font-weight: 500; color: var(--muted); }
+.quiet:hover { background: var(--danger-soft); color: var(--danger); }
 
 /* Permission. Both answers have the same weight; neither is the "right" one. */
-.approval { width: min(460px, 100%); }
+.approval { width: min(440px, 100%); }
+.approval.short { width: min(380px, 100%); }
 .approval .dialog-body { padding: 24px 24px 20px; }
+.approval.short .dialog-body { padding-bottom: 16px; }
 /* Who asks, and what it wants to reach. The asker is dashed, because nobody has verified it. */
 .approval .line-art { margin-bottom: 14px; }
-.approval h2 { margin: 0 0 6px; font-size: 19px; line-height: 1.3; font-weight: 600; letter-spacing: -0.01em; overflow-wrap: anywhere; text-wrap: balance; }
-.approval .facts { display: grid; grid-template-columns: auto minmax(0, 1fr); margin: 16px 0 18px; padding: 0 14px; border-radius: 10px; background: var(--soft); }
-.approval .facts > * { padding: 11px 0; }
-.approval .facts dt:not(:first-child), .approval .facts dt:not(:first-child) + dd { border-top: 1px solid var(--line); }
-.approval .facts .address { font: 600 12.5px/1.5 var(--font-code); }
-.approval .facts dt { padding-right: 18px; color: var(--muted); }
-.approval .facts dd { margin: 0; overflow-wrap: anywhere; }
-.approval .facts strong { font-weight: 600; }
-.approval .facts small { display: block; font-size: var(--text-s); color: var(--muted); }
-.approval h3 { margin: 0 0 6px; }
-.approval .grants { margin: 0; padding: 0; list-style: none; display: grid; gap: 7px; }
-.approval .grants li { display: flex; gap: 9px; align-items: flex-start; }
-.approval .grants .lucide { width: 15px; height: 15px; margin-top: 2px; color: var(--muted); }
-.approval .caution { display: flex; gap: 9px; margin-top: 16px; padding: 10px 12px; border-radius: var(--radius-m); background: var(--warn-soft); color: var(--ink); }
-.approval .caution .lucide { width: 16px; height: 16px; margin-top: 1px; color: var(--warn); }
+.approval h2 { margin: 0 0 6px; font-size: 19px; line-height: 1.3; font-weight: 600; letter-spacing: -0.01em; text-wrap: balance; }
+.facts { display: grid; grid-template-columns: auto minmax(0, 1fr); margin: 16px 0 18px; padding: 0 14px; border-radius: 10px; background: var(--soft); }
+.facts > * { padding: 11px 0; }
+.facts dt:not(:first-child), .facts dt:not(:first-child) + dd { border-top: 1px solid var(--line); }
+.facts .address { font: 600 12.5px/1.5 var(--font-code); }
+.facts dt { padding-right: 18px; color: var(--muted); }
+.facts dd { margin: 0; overflow-wrap: anywhere; }
+.facts strong { font-weight: 600; }
+.facts small { display: block; font-size: var(--text-s); color: var(--muted); }
+.approval .points { gap: 9px; margin-top: 8px; }
+.approval .caution { display: flex; gap: 9px; margin-top: 18px; padding: 10px 12px; border-radius: var(--radius-m); background: var(--warn-soft); color: var(--ink); }
+.caution .lucide { width: 16px; height: 16px; margin-top: 1px; color: var(--warn); }
+.caution span { min-width: 0; font-weight: 500; overflow-wrap: anywhere; text-wrap: balance; }
+.approval .waiting { margin-top: 12px; font-size: var(--text-s); }
 .approval-actions { flex: none; display: grid; grid-template-columns: 1fr 1fr; gap: 10px; padding: 14px 24px 20px; border-top: 1px solid var(--line); }
 .approval-actions .button { min-height: 34px; font-weight: 600; }
 
@@ -620,11 +625,10 @@ main > section { position: absolute; inset: 0 0 var(--inset); }
 main[data-size='small'] .segmented button span { display: none; }
 @media (max-height: 640px) {
   /* Facts and tools come before drawings. */
-  :is(.approval, .recent p) .line-art { display: none; }
+  .approval .line-art { display: none; }
   .home { padding-bottom: 24px; }
   .home h1 { font-size: 22px; margin-bottom: 14px; }
-  .kinds { grid-template-rows: repeat(2, 104px); }
-  .kinds [data-kind='canvas'] .words { padding-block: 9px; }
+  .kinds button { height: 48px; }
   .recent { margin-top: 18px; }
   .recent p { padding-block: 14px; }
 }
@@ -642,11 +646,9 @@ main[data-size='small'] .segmented button span { display: none; }
   .tool-split .popup, .color-popup { animation: appear 80ms ease-out; }
   :root[data-opening='files'] .sidebar-body, :root[data-opening='layers'] .layers { animation: open-left 180ms var(--ease); }
   :root[data-opening='properties'] .inspector { animation: open-right 180ms var(--ease); }
-  .modal, .scrim { animation: appear var(--fast) ease-out; }
+  .modal { animation: appear var(--fast) ease-out; }
   .modal-body, .dialog { animation: settle var(--slow) var(--ease); }
   .switch, .switch::before { transition: transform var(--fast) var(--ease), background-color var(--fast); }
-  .art-shape { transition: transform var(--slow) var(--ease); }
-  .art-guide { transition: opacity var(--fast) 80ms; }
   .tree .skeleton::before { animation: wait 1.2s ease-in-out infinite alternate; }
   @keyframes spin { to { transform: rotate(360deg); } }
   .spin { animation: spin 900ms linear infinite; }

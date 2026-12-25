@@ -54,8 +54,6 @@
   --lift-2: 0 1px 2px #18181814, 0 8px 24px -8px #18181840, 0 0 0 1px #1818181a;
   --lift-3: 0 32px 80px -24px #18181880, 0 0 0 1px #1818181a;
   --code-comment: #676767; --code-keyword: #b42350; --code-string: #8a4b08; --code-number: #1d55b5; --code-title: #6a3ab2;
-  /* Drawings on the start screen. */
-  --art-board: #f7f7f7; --art-dot: #18181826; --art-paper: #ffffff; --art-edge: #cccccc; --art-text: #d0d0d0; --art-ink: #1d1d1d; --art-note: #d9d9d9; --art-note-ink: #6e6e6e; --art-shape: #e4e4e4;
   color-scheme: light;
   color: var(--ink);
 }
@@ -80,7 +78,6 @@
   --lift-2: 0 0 0 1px #0b0b0bcc, 0 10px 28px -8px #000000b3, inset 0 0 0 1px #ffffff1a;
   --lift-3: 0 0 0 1px #0b0b0b, 0 32px 80px -20px #000000, inset 0 0 0 1px #ffffff1a;
   --code-comment: #9d9d9d; --code-keyword: #ff9db5; --code-string: #f0b878; --code-number: #a3b8f8; --code-title: #cdb0ff;
-  --art-board: #1c1c1c; --art-dot: #ffffff1f; --art-paper: #2e2e2e; --art-edge: #494949; --art-text: #575757; --art-ink: #dddddd; --art-note: #6a6a6a; --art-note-ink: #c4c4c4; --art-shape: #3a3a3a;
   color-scheme: dark;
 }
 

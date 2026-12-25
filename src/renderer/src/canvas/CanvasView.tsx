@@ -6,6 +6,7 @@ import { DocumentEditor } from '../components/DocumentEditor'
 import { PanelEdge } from '../components/PanelEdge'
 import { LIMITS, resizePanel, showPanel, usePanels, type Panel } from '../lib/panels'
 import { openFile, toast } from '../lib/docs'
+import { copyForAi } from '../lib/selection'
 import { withFrameContents, type Board, type BoardState, type Camera, type Editing } from './board'
 import { bendPoint, bendTo, bounds, boxFromPoints, center, containsPt, corners, distToSegment, hit, intersects, lineWith, nearestAnchor, oddAnchors, onLine, outlines, resizeBox, resizeRotated, rotate, scaleInto, translate, union, withRoute, type Handle } from './geometry'
 import { sizedFrame } from './components'
@@ -984,6 +985,7 @@ export const CanvasView = memo(function CanvasView({ board, active }: { board: B
         if (k === 'z') return run(e.shiftKey ? board.redo : board.undo)
         if (k === 'y') return run(board.redo)
         if (k === 'd') return run(() => board.duplicate())
+        if (k === 'c' && e.shiftKey) return run(() => void copyForAi(board))
         if (k === 'g') return run(e.shiftKey ? board.ungroup : board.group)
         // By key, because Option types another character on a Mac.
         if (e.altKey && e.code === 'KeyK') return run(() => board.createComponent())

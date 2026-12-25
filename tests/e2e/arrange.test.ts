@@ -64,7 +64,7 @@ test.describe('right-click menu', () => {
     await open(app, [rect('a', 0, 0), rect('b', 200, 0), rect('k', 400, 0, 100, 60, { locked: true })])
     await rightClick(page, 'a')
     expect(await selected(page)).toEqual(['a'])
-    expect(await labels(page)).toEqual(['Cut', 'Copy', 'Paste here', 'Duplicate', 'Delete', 'Edit points', ...LINKS, ...ORDER, ...TURNS, 'Lock', 'Hide', 'Select all', 'Zoom to selection', ...EXPORTS])
+    expect(await labels(page)).toEqual(['Cut', 'Copy', 'Copy for AI', 'Paste here', 'Duplicate', 'Delete', 'Edit points', ...LINKS, ...ORDER, ...TURNS, 'Lock', 'Hide', 'Select all', 'Zoom to selection', ...EXPORTS])
     await expect(menu(page).getByRole('menuitem', { name: 'Cut' }).locator('kbd')).toHaveText(process.platform === 'darwin' ? '⌘X' : 'Ctrl+X')
     // Another right-click moves the menu; one inside a larger selection keeps that.
     await page.keyboard.press('Escape')
@@ -77,7 +77,7 @@ test.describe('right-click menu', () => {
     await expect(page.getByRole('treeitem', { name: 'Group' })).toBeVisible()
     // Locked elements offer to be unlocked.
     await rightClick(page, 'k')
-    expect(await labels(page)).toEqual(['Copy', 'Paste here', 'Duplicate', 'Unlock', 'Hide', 'Select all', 'Zoom to selection', ...EXPORTS])
+    expect(await labels(page)).toEqual(['Copy', 'Copy for AI', 'Paste here', 'Duplicate', 'Unlock', 'Hide', 'Select all', 'Zoom to selection', ...EXPORTS])
     await choose(page, 'Unlock')
     expect((await read(app)).k.locked).toBeUndefined()
     // The empty board.
@@ -234,7 +234,7 @@ test.describe('right-click menu', () => {
     await expect(page.locator('[data-element=b]')).toHaveCount(0)
     await page.locator('[data-layer=b]').click({ button: 'right' })
     // Nothing visible to zoom to or export.
-    expect(await labels(page)).toEqual(['Cut', 'Copy', 'Duplicate', 'Delete', 'Rename', ...LINKS, ...ORDER, ...TURNS, 'Lock', 'Show', 'Select all'])
+    expect(await labels(page)).toEqual(['Cut', 'Copy', 'Copy for AI', 'Duplicate', 'Delete', 'Rename', ...LINKS, ...ORDER, ...TURNS, 'Lock', 'Show', 'Select all'])
     await choose(page, 'Show')
     await rightClick(page, 'b')
     await choose(page, 'Delete')

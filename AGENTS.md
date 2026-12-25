@@ -15,6 +15,7 @@ Interface (`src/`):
 | `src/renderer/src/lib/workspace.ts` | The opened folder: listings, selection, file operations |
 | `src/renderer/src/lib/export.ts` | PDF, PNG, SVG and HTML of every document kind |
 | `src/renderer/src/lib/dom-svg.ts` | Laid-out Markdown DOM to plain vector SVG |
+| `src/renderer/src/lib/selection.ts` | What is selected, in words an AI app can look up: Copy for AI and `get_status` |
 | `src/renderer/src/lib/markdown.ts` | Markdown to sanitized HTML |
 | `src/renderer/src/lib/commands/` | The MCP tools: names, input schemas and what they do |
 | `src/renderer/src/components/` | Code editor and previews, folder sidebar, start screen, MCP settings and approval |

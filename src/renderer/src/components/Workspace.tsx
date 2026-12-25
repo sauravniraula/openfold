@@ -6,7 +6,7 @@ import {
   attempt, changeLibrary, confirmAndTrash, createEntry, expand, moveEntry, openEntry, openLibrary, parentOf, reason, rebase, refresh, renameEntry,
   select, startWorkspace, useWorkspace, type NewKind
 } from '../lib/workspace'
-import { LineArt, Mark } from './Art'
+import { Mark } from './Art'
 import { BoardIcon } from './icons'
 import './workspace.css'
 
@@ -346,7 +346,7 @@ export function Workspace() {
           })}
         </div>
         {!rows.length && (dirs[root.path]
-          ? <div className="workspace-state"><LineArt of="folder" /><strong>Nothing here yet</strong><p>Everything you make is saved in this folder.</p></div>
+          ? <div className="workspace-state"><strong>Nothing here yet</strong><p>Everything you make is saved in this folder.</p></div>
           : <p className="workspace-loading">Loading…</p>)}
       </div>
       {drag && <div className={`workspace-ghost ${drag.to || drag.canvas ? '' : 'is-refused'}`} style={{ left: drag.x + 12, top: drag.y + 8 }}>{drag.entry.name}</div>}
