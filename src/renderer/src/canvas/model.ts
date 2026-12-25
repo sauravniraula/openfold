@@ -130,6 +130,8 @@ export interface Group {
   id: string; name: string; parentId?: string
   /** A main component. */
   component?: true
+  /** The main components in this folder are variants of each other. See variants.ts. */
+  variants?: true
   /** The main component this folder is an instance of. */
   instance?: string
   /** For folders inside an instance: the one they copy. */
@@ -373,7 +375,7 @@ const MAX_DEPTH = 100
 function readGroups(list: unknown, els: El[]): { elements: El[]; groups: Group[] } {
   const byId = new Map<string, Group>()
   for (const g of Array.isArray(list) ? list : [])
-    if (isObj(g) && str(g.id) && !byId.has(g.id as string)) byId.set(g.id as string, { ...g, id: g.id as string, name: str(g.name).trim() || 'Group', parentId: str(g.parentId) || undefined, component: g.component === true || undefined, instance: str(g.instance) || undefined, source: str(g.source) || undefined })
+    if (isObj(g) && str(g.id) && !byId.has(g.id as string)) byId.set(g.id as string, { ...g, id: g.id as string, name: str(g.name).trim() || 'Group', parentId: str(g.parentId) || undefined, component: g.component === true || undefined, variants: g.variants === true || undefined, instance: str(g.instance) || undefined, source: str(g.source) || undefined })
   for (const { groupId: id } of els) if (id && !byId.has(id)) byId.set(id, { id, name: 'Group' })
   for (const g of byId.values()) if (g.parentId && !byId.has(g.parentId)) g.parentId = undefined
 

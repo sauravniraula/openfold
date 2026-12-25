@@ -12,6 +12,7 @@ import { looseMasks, masksOf } from './mask'
 import { shapePath, smoothed, straightened } from './pen'
 import { elementLabel, groupPaths, layerElements, layerTree, MAX_ELEMENTS, parseBoard, readColors, readContent, serializeBoard, uid, type Box, type Dash, type El, type FrameEl, type Group, type LayerNode, type LineEl, type PathEl, type PathPt, type Pt, type Tool } from './model'
 import type { AngleGuide, Guide } from './snap'
+import { canCombine, combined, mainsOf, switched, variantsOf } from './variants'
 
 export interface Camera { x: number; y: number; z: number }
 export interface Style { fill: string; stroke: string; strokeWidth: number; dash: Dash; opacity: number }
@@ -261,9 +262,12 @@ export function createBoard(text: string) {
   }
   /** Adds everything in the outermost folders the ids belong to. Locked members stay out; hidden ones still belong to the group. */
   function expandGroups(ids: string[]): string[] {
-    const { elements: els, groups } = get(), s = new Set(ids), path = groupPaths(groups)
-    const roots = new Set(els.flatMap((e) => (e.groupId && s.has(e.id) ? [path(e.groupId)[0]] : [])))
-    return els.filter((e) => s.has(e.id) || (e.groupId && !e.locked && roots.has(path(e.groupId)[0]))).map((e) => e.id)
+    const { elements: els, groups } = get(), s = new Set(ids), path = groupPaths(groups), sets = new Set(groups.flatMap((g) => (g.variants ? [g.id] : [])))
+    // Variants lie in one folder, but each is a thing of its own.
+    const root = (e: El) => (sets.size ? path(e.groupId).find((g) => !sets.has(g)) : path(e.groupId)[0])
+    const roots = new Set(els.flatMap((e) => (e.groupId && s.has(e.id) ? [root(e)] : [])))
+    roots.delete(undefined)
+    return els.filter((e) => s.has(e.id) || (e.groupId && !e.locked && roots.has(root(e)))).map((e) => e.id)
   }
 
   function groupMembers(id: string): string[] {
@@ -287,7 +291,8 @@ export function createBoard(text: string) {
     const link = copyLinks(from, ids, folders, here ? get().groups : [])
     for (const g of from.groups) {
       const id = folders.get(g.id)
-      if (id) minted.set(id, { ...g, ...link.group(g), id, parentId: g.parentId && folders.get(g.parentId) })
+      // Copies of the variants on this board are instances, no variants themselves.
+      if (id) minted.set(id, { ...g, ...link.group(g), variants: here && get().groups.some((x) => x.id === g.id) ? undefined : g.variants, id, parentId: g.parentId && folders.get(g.parentId) })
     }
     return items.map((e) => {
       const copy = { ...translate(e, dx, dy, kept), ...link.element(e), id: ids.get(e.id)!, frameId: e.frameId && ids.get(e.frameId) }
@@ -712,6 +717,26 @@ export function createBoard(text: string) {
       const id = api.group(label || found?.name || (first.type === 'frame' || picked.length === 1 ? elementLabel(first) : 'Component'), { component: true })
       if (id) select([...ids]); else write({ selection })
       return id
+    },
+    /** Makes the selected main components variants of each other. Returns the folder they are in. */
+    combineVariants(): string | null {
+      const { groups, selection } = get(), mains = mainsOf(get(), selected())
+      if (!canCombine(groups, mains)) return null
+      const next = combined(get(), mains)
+      commitLayers(next.elements, next.groups)
+      select(selection)
+      return next.id
+    },
+    /** Makes instances follow another variant of their component. What they have of their own stays where it fits. */
+    switchVariant(main: string, ids: string[] = instances().map((g) => g.id)) {
+      const { groups } = get(), to = groups.find((g) => g.id === main)
+      const of = groups.filter((g) => ids.includes(g.id) && g.instance && g.instance !== main && variantsOf(groups, g.instance).includes(to!)).map((g) => g.id)
+      if (!to || !of.length) return
+      const { selection } = get(), next = switched(get(), of, to)
+      commitLayers(next.elements, next.groups)
+      // Parts the other variant does not have are gone, and those only it has belong to the selection.
+      const all = instances().map((g) => g.id), now = new Set(get().elements.map((e) => e.id)), kept = selection.filter((id) => now.has(id))
+      select([...kept, ...of.filter((id) => all.includes(id) || !kept.length).flatMap(groupMembers).filter((id) => !get().elements.find((e) => e.id === id)!.locked)])
     },
     /** Turns instances into ordinary elements. Instances of other components inside them stay instances. */
     detach(ids: string[] = instances().map((g) => g.id)) {

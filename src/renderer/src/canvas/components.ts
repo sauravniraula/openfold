@@ -216,9 +216,11 @@ export function sync(prev: Layers, next: Layers, live = false, checked = checkLi
       const ids = new Map(mains.map((m) => [m.id, now.get(m.id)?.id ?? was?.get(m.id)?.id ?? fresh(m.id)])), own = new Set(ids.values())
 
       // Where the instance is: compared with the main component before this change, if it was there already.
-      const pairs = was ? wasMain.flatMap((m): [El, El][] => { const i = was.get(m.id); return i ? [[m, i]] : [] }) : mains.flatMap((m): [El, El][] => { const i = now.get(m.id); return i ? [[m, i]] : [] })
+      // One that just became an instance of another component is already where it should be.
+      const before = was ? wasMain.flatMap((m): [El, El][] => { const i = was.get(m.id); return i ? [[m, i]] : [] }) : [], known = before.length > 0
+      const pairs = known ? before : mains.flatMap((m): [El, El][] => { const i = now.get(m.id); return i ? [[m, i]] : [] })
       const [m0, i0] = pairs.find(([m]) => !isGlued(m)) ?? pairs[0] ?? [mains[0], mains[0]], p = pin(i0), q = pin(dress(m0, i0, i0.overrides ?? []))
-      const shift = was ? commonShift(parts.flatMap((e): [El, El][] => { const o = direct.has(e.source!) && !e.locked && old.get(e.id); return o ? [[o, e]] : [] })) : { x: 0, y: 0 }, less = was ? mainShift : { x: 0, y: 0 }
+      const shift = known ? commonShift(parts.flatMap((e): [El, El][] => { const o = direct.has(e.source!) && !e.locked && old.get(e.id); return o ? [[o, e]] : [] })) : { x: 0, y: 0 }, less = known ? mainShift : { x: 0, y: 0 }
       const dx = p.x - q.x + shift.x - less.x, dy = p.y - q.y + shift.y - less.y
       const outer = parts.find((e) => e.frameId && !own.has(e.frameId) && taken.has(e.frameId) && !parts.some((x) => x.id === e.frameId))?.frameId
 

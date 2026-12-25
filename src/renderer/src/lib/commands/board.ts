@@ -230,12 +230,13 @@ export const boardCommands: Command[] = [
       return { changed: idList(changed), bounds: roundBox(union(board.get().elements.filter((e) => core.has(e.id)).map(bounds))!), ...(snapped ? { snapped } : {}) }
     }),
 
-  command<OnBoard & { ids: string[]; action: string }>(
+  command<OnBoard & { ids: string[]; action: string; variant?: string }>(
     'arrange_elements', 'Aligns, evenly spaces, mirrors, turns, matches the size of, or restacks elements in one undo step. A folder, or a frame with its contents, counts as one item. Aligning and matching sizes need 2 items, distributing needs 3. Restacking happens within each folder.',
-    object({ document: DOCUMENT, ids: IDS, action: choice('align_center_x puts centres on one vertical line, align_center_y on one horizontal line. distribute_x makes horizontal gaps equal. flip_horizontal swaps left and right of the whole block, flip_vertical top and bottom; text stays readable. rotate_90 turns the block clockwise. ' + LINK_HELP + ' same_width and same_height match the largest item. close_shape turns drawings into closed paths that can be filled, keeping their ids. shape_to_path turns shapes into paths, keeping their ids, so that update_elements can bend their sides through points; text on a shape becomes a text element grouped with it. curve_path makes paths flow smoothly through their points, straighten_path makes them straight between them.', [...Object.keys(ARRANGE), ...LINK_ACTIONS]) }, ['ids', 'action']),
+    object({ document: DOCUMENT, ids: IDS, action: choice('align_center_x puts centres on one vertical line, align_center_y on one horizontal line. distribute_x makes horizontal gaps equal. flip_horizontal swaps left and right of the whole block, flip_vertical top and bottom; text stays readable. rotate_90 turns the block clockwise. ' + LINK_HELP + ' same_width and same_height match the largest item. close_shape turns drawings into closed paths that can be filled, keeping their ids. shape_to_path turns shapes into paths, keeping their ids, so that update_elements can bend their sides through points; text on a shape becomes a text element grouped with it. curve_path makes paths flow smoothly through their points, straighten_path makes them straight between them.', [...Object.keys(ARRANGE), ...LINK_ACTIONS]), variant: text('For switch_variant: name or id of the variant, such as "Hover".') }, ['ids', 'action']),
     (a) => {
       const { board } = boardOf(a.document), ids = editable(board, a.ids), before = board.get().elements
-      if (LINK_ACTIONS.includes(a.action)) return runLink(board, ids, a.action)
+      if (a.variant !== undefined && a.action !== 'switch_variant') throw new Error(`variant does not apply to action ${a.action}.`)
+      if (LINK_ACTIONS.includes(a.action)) return runLink(board, ids, a.action, a.variant)
       const close = a.action === 'close_shape', inks = close ? before.filter((e) => e.type === 'draw' && ids.includes(e.id)).map((e) => e.id) : []
       if (close && !inks.length) throw new Error('ids: close_shape needs at least one drawing.')
       const needs = a.action === 'shape_to_path' ? 'shape' : a.action === 'curve_path' || a.action === 'straighten_path' ? 'path' : null

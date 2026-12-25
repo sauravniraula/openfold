@@ -1,4 +1,4 @@
-import { AlignCenterHorizontal, AlignCenterVertical, AlignEndHorizontal, AlignEndVertical, AlignStartHorizontal, AlignStartVertical, ArrowDown, ArrowRight, Component, Diamond, LayoutList, Locate, RotateCcw, Scan, Unlink, X } from 'lucide-react'
+import { AlignCenterHorizontal, AlignCenterVertical, AlignEndHorizontal, AlignEndVertical, AlignStartHorizontal, AlignStartVertical, ArrowDown, ArrowRight, Component, Diamond, Layers2, LayoutList, Locate, RotateCcw, Scan, Unlink, X } from 'lucide-react'
 import { useState } from 'react'
 import type { Board } from './board'
 import { instanceAt } from './components'
@@ -6,6 +6,7 @@ import { shortcut } from './ContextMenu'
 import { Num, same } from './fields'
 import { MAX_SPACE, type AutoLayout } from './links'
 import { groupPaths, type El, type FrameEl } from './model'
+import { canCombine, mainsOf, variantName, variantsOf } from './variants'
 
 /** Auto layout and components in the properties panel. `items` are the selected elements an edit would reach. */
 
@@ -61,7 +62,11 @@ export function ComponentControls({ board, items }: { board: Board; items: El[] 
   const { groups } = board.get(), inside = instanceAt(groups), path = groupPaths(groups)
   const instances = items.length && items.every((e) => e.source) ? [...new Set(items.map((e) => inside(e.groupId)))] : []
   const main = !instances.length && items.length ? groups.find((g) => g.component && items.every((e) => path(e.groupId).includes(g.id))) : undefined
+  const mains = !instances.length && !main ? mainsOf(board.get(), items) : []
+  if (canCombine(groups, mains)) return <section role="group" aria-label="Component"><button className="button wide" title="Makes them variants of one component" onClick={() => board.combineVariants()}><Layers2 size={14} />Combine as variants</button></section>
   if (!instances.length && !main) return null
+  // Instances of different variants of one component can be switched together.
+  const used = main ? [main.id] : instances.map((g) => g!.instance!), variants = variantsOf(groups, used[0]), together = variants.length > 0 && used.every((id) => variants.some((v) => v.id === id))
   const of = same(instances.map((g) => g?.instance)), count = main && groups.filter((g) => g.instance === main.id).length
   return (
     <section role="group" aria-label="Component">
@@ -70,6 +75,10 @@ export function ComponentControls({ board, items }: { board: Board; items: El[] 
         <span className="grow">{main ? 'Main component' : of ? `Instance of ${groups.find((g) => g.id === of)!.name}` : `${instances.length} instances`}</span>
         {main && <span className="muted">{count === 1 ? '1 instance' : `${count} instances`}</span>}
       </div>
+      {together && !main && <label className="pick"><span>Variant</span><select aria-label="Variant" value={same(used) ?? ''} onChange={(e) => { board.switchVariant(e.target.value); e.target.blur() }}>
+        <option value="" hidden disabled>Mixed</option>{variants.map((v) => <option key={v.id} value={v.id}>{variantName(groups, v)}</option>)}
+      </select></label>}
+      {together && main && <p className="muted">{variantName(groups, main)}, one of {variants.length} variants</p>}
       {instances.length > 0 && <div className="row">
         <button aria-label="Go to main component" title="Go to main component" disabled={!of} onClick={() => board.goToMain()}><Locate size={16} /></button>
         <button aria-label="Reset overrides" title="Reset overrides" disabled={!items.some((e) => e.overrides)} onClick={() => board.resetOverrides()}><RotateCcw size={16} /></button>
