@@ -1,6 +1,6 @@
 import { bounds, center, lineWith, mapPath, scaleInto, union } from './geometry'
 import { groupPaths, type Bind, type Box, type El, type Group, type LineEl, type PathPt, type Pt, type ShapeKind } from './model'
-import { textHeight } from './svg'
+import { refit } from './svg'
 
 /** Axes along which a shape is its own mirror image. Others keep a mark, so what is drawn can be mirrored. */
 const SYMMETRIC: Partial<Record<ShapeKind, string>> = {
@@ -65,7 +65,6 @@ export function quarterTurn(els: El[], ids: Set<string>, c: Pt): El[] {
 
 /** The element's own side that shows along an axis. Lying on its side, an element's width is its height on screen. */
 const sideOf = (e: El, size: 'w' | 'h') => (Math.round(e.rotation / 90) % 2 ? (size === 'w' ? 'h' : 'w') : size)
-const refit = (e: El): El => (e.type === 'text' ? { ...e, h: textHeight(e.text, e.w, e.fontSize, e.bold, e.font) } : e)
 
 /** Gives every item, an element or a whole folder, the width or height of the largest. Their top left corners stay. */
 export function sameSize(items: El[][], size: 'w' | 'h'): Map<string, El> {

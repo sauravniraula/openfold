@@ -21,7 +21,7 @@ export const LINK_FIELDS: Record<string, Schema> = {
   in_frame: text('Id (or ref) of a frame with layout to put the element in, after its other children. It needs no x and y then. To change the order, use edit_layers with move.')
 }
 
-const FIELD_NAMES: Partial<Record<Override, string>> = { fontSize: 'font_size', color: 'text_color', align: 'text_align', strokeWidth: 'stroke_width', strokeAlign: 'stroke_align', radii: 'corner_radii', startArrow: 'arrows', endArrow: 'arrows', title: 'name' }
+const FIELD_NAMES: Partial<Record<Override, string>> = { fontSize: 'font_size', color: 'text_color', align: 'text_align', weight: 'font_weight', lineHeight: 'line_height', letterSpacing: 'letter_spacing', spans: 'text_runs', strokeWidth: 'stroke_width', strokeAlign: 'stroke_align', radii: 'corner_radii', startArrow: 'arrows', endArrow: 'arrows', title: 'name' }
 
 /** Applies the fields to a changed copy of an element. */
 export function putLinks(n: Record<string, unknown>, e: El, f: LinkFields & { width?: number; height?: number }, at: string, find: (id: string) => El | undefined) {

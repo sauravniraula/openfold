@@ -2,9 +2,10 @@ import { MAX_ZOOM, MIN_ZOOM, moveWith, withFrameContents, type Board } from '../
 import { bounds, center, intersects, lineWith, rotate, scaleInto, union } from '../../canvas/geometry'
 import { masksOf } from '../../canvas/mask'
 import { groupPaths, MAX_ELEMENTS, type Box, type El, type Tool } from '../../canvas/model'
+import { refit } from '../../canvas/svg'
 import { boardSvg } from '../export'
 import { acting, boardOf, DOCUMENT, editable, elementOf, expand, idList, IDS, known, tracked } from './context'
-import { build, change, checkColor, color, describe, FIELDS, load, placed, refit, roundBox, same, SHAPE_OF, SNAP, snapTo, TYPES, typeOf, type Fields, type Loaded, type NewElement, type Snap } from './elements'
+import { build, change, checkColor, color, describe, FIELDS, load, placed, roundBox, same, SHAPE_OF, SNAP, snapTo, TYPES, typeOf, type Fields, type Loaded, type NewElement, type Snap } from './elements'
 import { checkFolder, checkPart, checkTransform, describeFolder, LINK_ACTIONS, LINK_HELP, runLink } from './links'
 import { choice, command, flag, integer, list, number, object, text, type Command } from './schema'
 

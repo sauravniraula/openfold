@@ -1,12 +1,13 @@
 import type { Board, Style } from '../../canvas/board'
 import { flip } from '../../canvas/arrange'
 import { makeDoc } from '../../canvas/CanvasView'
-import { ANCHORS, bendPoint, bendTo, bindPoint, bounds, boxFromPoints, center, fitRings, lineWith, pathRings, resizeTo, resolveBindings, withRoute } from '../../canvas/geometry'
-import { BLENDS, EFFECTS, MAX_PATH_POINTS, MAX_SUBPATH_POINTS, MAX_SUBPATHS, readFont, SHAPES, uid, type Blend, type Corners, type Effect, type Gradient, type Bind, type Box, type Dash, type DrawEl, type El, type LineEl, type PathEl, type PathPt, type Pt, type ShapeEl, type ShapeKind, type TextEl } from '../../canvas/model'
+import { ANCHORS, bendPoint, bendTo, bindPoint, bounds, boxFromPoints, center, fitRings, lineWith, pathRings, resolveBindings, withRoute } from '../../canvas/geometry'
+import { BLENDS, BOLD, EFFECTS, isBold, MAX_LINE, MAX_PATH_POINTS, MAX_SPACING, MAX_SUBPATH_POINTS, MAX_SUBPATHS, MIN_LINE, MIN_SPACING, readFont, REGULAR, SHAPES, uid, weightOf, type Blend, type Corners, type Effect, type Gradient, type Bind, type Box, type Dash, type DrawEl, type El, type LineEl, type PathEl, type PathPt, type Pt, type ShapeEl, type ShapeKind, type TextEl } from '../../canvas/model'
 import { hasCorners, textArea } from '../../canvas/outline'
 import { penStyle, togglePoint } from '../../canvas/pen'
 import { GRID, snapMove } from '../../canvas/snap'
-import { fitText, measureText, TEXT_PAD, textBox, textHeight } from '../../canvas/svg'
+import { fitText, LINE_HEIGHT, refit, REFLOWS, restyle, TEXT_PAD, textBox } from '../../canvas/svg'
+import { MAX_SPANS, pieces, shiftSpans, type Span } from '../../canvas/text'
 import { base64 } from '../export'
 import { knownFont, useFonts } from '../fonts'
 import { cut } from './context'
@@ -32,9 +33,10 @@ export interface End { x?: number; y?: number; element?: string; side?: string }
 /** A point of a drawing, `[x, y, pressure?]`, or of a path: a corner `[x, y]`, or an object when the line curves there. */
 type Point = number[] | { x: number; y: number; in?: Pt; out?: Pt; smooth?: boolean }
 type Route = 'straight' | 'curve' | 'elbow'
+interface TextRun { text: string; font_weight?: number; text_color?: string; underline?: boolean; strikethrough?: boolean }
 export interface Fields extends LinkFields {
   name?: string; x?: number; y?: number; width?: number; height?: number; rotation?: number; opacity?: number; locked?: boolean; hidden?: boolean
-  text?: string; font_size?: number; text_color?: string; text_align?: 'left' | 'center' | 'right'; bold?: boolean; font?: string
+  text?: string; text_runs?: TextRun[]; font_size?: number; text_color?: string; text_align?: 'left' | 'center' | 'right'; bold?: boolean; font_weight?: number; line_height?: number; letter_spacing?: number; font?: string
   fill?: string; stroke?: string; stroke_width?: number; dash?: Dash; radius?: number; corner_radii?: number[]; stroke_align?: 'inside' | 'center' | 'outside'
   gradient?: { type?: Gradient['type']; angle?: number; stops: { at: number; color: string }[] }; blend?: Blend
   effects?: { type: string; x?: number; y?: number; blur?: number; spread?: number; color?: string; opacity?: number }[]; flip?: 'none' | 'horizontal' | 'vertical' | 'both'
@@ -71,8 +73,14 @@ export const FIELDS: Record<string, Schema> = {
   rotation: number('Degrees clockwise around the centre.'), opacity: number('0 to 1.', 0, 1),
   locked: flag('Locked elements cannot be changed or selected by clicking.'), hidden: flag('Hidden elements are not drawn or exported.'),
   text: text('Text of a shape, sticky or text element. It wraps to the width.'),
+  text_runs: list('The text in parts, of which some look different, such as a bold word or a link: [{text: "Read "}, {text: "more", underline: true, text_color: "#2f5bea"}]. Used instead of text. Whatever a part does not set is that of the element.', object({
+    text: text('Words of this part, with the spaces around them.'), font_weight: number('Weight.', 1, 1000), text_color: color('Color.'), underline: flag('A line under it.'), strikethrough: flag('A line through it.')
+  }, ['text']), 1, MAX_SPANS),
   font_size: number('Text size.', 1, 2000), text_color: color('Text color, such as "#1f2430".'),
-  text_align: choice('Text alignment.', ['left', 'center', 'right']), bold: flag('Bold text.'), font: text('Font family of the text, such as "Georgia". list_fonts has the names, change_fonts adds more. Empty for the usual font.'),
+  text_align: choice('Text alignment.', ['left', 'center', 'right']), bold: flag('Bold text, the same as font_weight 600. false is 400.'),
+  font_weight: number('Weight of the text: 400 regular, 500 medium, 600 bold, up to 1000. Counts over bold. A font without this weight shows its closest one.', 1, 1000),
+  line_height: number('Distance of the lines as a multiple of font_size. 1.35 when new.', MIN_LINE, MAX_LINE),
+  letter_spacing: number('Space added between characters as a share of font_size, such as -0.02 for tight headings. 0 when new.', MIN_SPACING, MAX_SPACING), font: text('Font family of the text, such as "Georgia". list_fonts has the names, change_fonts adds more. Empty for the usual font.'),
   fill: color('Fill color of a shape, path, sticky or frame, such as "#dbe7ff". Shapes and paths also accept "none". A path only shows it while closed.'),
   stroke: color('Color of an outline, line, path or drawing.'), stroke_width: number('In board units. 0 removes the outline of a shape or closed path; anything else is at least 0.5.', 0, 1000),
   dash: choice('Line style of shapes, paths, lines and arrows.', ['solid', 'dashed', 'dotted']), radius: number('Corner radius in board units, of a rectangle, frame, image, path or any shape with straight sides. A rectangle has 6 when new; use 24 for a rounded one like in the toolbar.', 0),
@@ -102,7 +110,7 @@ export const FIELDS: Record<string, Schema> = {
 }
 
 const COMMON = ['name', 'opacity', 'blend', 'locked', 'hidden'], BOX = ['x', 'y', 'width', 'height', 'rotation', 'in_frame']
-const TEXT = ['text', 'font_size', 'text_color', 'text_align', 'bold', 'font'], PAINT = ['stroke', 'stroke_width']
+const TEXT = ['text', 'text_runs', 'font_size', 'text_color', 'text_align', 'bold', 'font_weight', 'line_height', 'letter_spacing', 'font'], PAINT = ['stroke', 'stroke_width']
 const SHAPE = [...BOX, ...TEXT, 'fill', 'gradient', ...PAINT, 'stroke_align', 'dash', 'flip', 'effects'], LINE = ['from', 'to', 'arrows', 'route', 'bend', ...PAINT, 'dash', 'effects'], CARD = [...BOX, 'content', 'path']
 const ACCEPTS: Record<string, string[]> = {
   ...Object.fromEntries(Object.keys(SHAPE_OF).map((name) => [name, hasCorners(SHAPE_OF[name]) ? [...SHAPE, 'radius'] : SHAPE])), rectangle: [...SHAPE, 'radius', 'corner_radii'],
@@ -119,6 +127,7 @@ export function checkFields(type: string, f: Fields, at: string) {
     throw new Error(`${at2(at, k)} does not apply to type ${type}.${hint} It accepts: ${[...COMMON, ...ACCEPTS[type]].join(', ')}.`)
   }
   for (const k of ['fill', 'stroke', 'text_color'] as const) if (f[k] !== undefined) checkColor(f[k], at2(at, k), k === 'fill' && (type in SHAPE_OF || type === 'path'))
+  f.text_runs?.forEach((s, i) => { if (s.text_color !== undefined) checkColor(s.text_color, `${at2(at, 'text_runs')}[${i}].text_color`) })
   f.gradient?.stops.forEach((s, i) => checkColor(s.color, `${at2(at, 'gradient')}.stops[${i}].color`))
   f.effects?.forEach((e, i) => { if (e.color !== undefined) checkColor(e.color, `${at2(at, 'effects')}[${i}].color`) })
   if (f.src !== undefined && f.path !== undefined) throw new Error(`${at}: give either src or path, not both.`)
@@ -204,20 +213,16 @@ function reshape(e: PathEl, f: Fields): PathEl {
 const sameStroke = (e: DrawEl, pts: number[][]) =>
   pts.length === e.points.length && e.points.every(([x, y, p], i) => near({ x: e.x + x * e.w, y: e.y + y * e.h }, { x: pts[i][0], y: pts[i][1] }) && Math.abs(p - (pts[i][2] ?? 0.5)) < 0.006)
 
-/** What the inspector does when the size or weight of a text changes: lines that fitted keep fitting. */
-function restyle(e: TextEl, { fontSize, bold, font }: TextEl): TextEl {
-  const widest = (size: number, b?: boolean, f?: string) => Math.max(...e.text.split('\n').map((l) => measureText(l, size, b, f)))
-  const scaled = (e.w * fontSize) / e.fontSize, w = widest(e.fontSize, e.bold, e.font) <= e.w + 0.5 ? Math.max(scaled, Math.ceil(widest(fontSize, bold, font)) + 2) : scaled
-  return { ...e, fontSize, bold, font, ...resizeTo(e, e.rotation, 'se', { w, h: textHeight(e.text, w, fontSize, bold, font) }) }
-}
+const faceOf = (e: TextEl) => Object.fromEntries(REFLOWS.map((k) => [k, e[k]])) as Partial<TextEl>
 /** Refits an element to its new words as the interface does, but keeps every number the caller gave. */
 function reword<E extends Extract<El, { text: string }>>(e: E, next: E, f: Fields): E {
-  const restyled = next.fontSize !== e.fontSize || !!next.bold !== !!e.bold || next.font !== e.font
+  const restyled = REFLOWS.some((k) => next[k] !== e[k])
   let n = next
   if (n.type === 'text') {
     if (f.width === undefined) {
-      const old = { ...n, text: e.text, fontSize: e.fontSize, bold: e.bold, font: e.font } as TextEl, styled = restyled ? restyle(old, n) : old
-      n = (n.text === e.text ? styled : fitText(styled, { ...styled, text: n.text })) as E & TextEl
+      const words = n.text !== e.text, old = { ...n, text: e.text, ...faceOf(e as TextEl) } as TextEl, look = { ...faceOf(n), ...(words ? { spans: e.spans } : {}) }
+      const styled = restyled ? restyle(old, look) : old
+      n = (words ? fitText(styled, { ...styled, text: n.text, spans: n.spans }) : styled) as E & TextEl
     }
     n = refit(n) as typeof n
   } else if (f.height === undefined && (restyled || n.text !== e.text)) n = fitText(e, n)
@@ -247,7 +252,10 @@ export function change(e: El, f: Fields, at: string, find: Find): El {
   put('opacity', f.opacity)
   if (f.locked !== undefined) n.locked = f.locked || undefined
   if (f.hidden !== undefined) n.hidden = f.hidden || undefined
-  if (f.bold !== undefined) n.bold = f.bold || undefined
+  const weight = f.font_weight ?? (f.bold === undefined ? undefined : f.bold ? BOLD : REGULAR)
+  if (weight !== undefined) n.weight = Math.round(weight) === REGULAR ? undefined : Math.round(weight)
+  if (f.line_height !== undefined) n.lineHeight = f.line_height === LINE_HEIGHT ? undefined : f.line_height
+  if (f.letter_spacing !== undefined) n.letterSpacing = f.letter_spacing || undefined
   if (f.font !== undefined) n.font = fontFor(f.font, at)
   put('fill', f.fill); put('stroke', f.stroke); put('dash', f.dash); put('radius', f.radius)
   if (f.radius !== undefined && n.radii) n.radii = undefined
@@ -260,7 +268,16 @@ export function change(e: El, f: Fields, at: string, find: Find): El {
     const type = v.type.replace('_', '-') as Effect['type'], blur = v.blur ?? (type === 'background-blur' ? 16 : 8)
     return type === 'layer-blur' || type === 'background-blur' ? { type, blur } : { type, x: v.x ?? 0, y: v.y ?? 4, blur, spread: v.spread ?? 0, color: v.color ?? '#000000', opacity: v.opacity ?? 0.25 }
   }) : undefined
-  put('text', f.text); put('fontSize', f.font_size); put('color', f.text_color); put('align', f.text_align)
+  const words = f.text_runs ? f.text_runs.map((r) => r.text).join('') : f.text
+  if (f.text_runs) {
+    let at = 0
+    const spans = f.text_runs.flatMap((r): Span[] => {
+      const from = at, look = { ...(r.font_weight ? { weight: Math.round(r.font_weight) } : {}), ...(r.text_color ? { color: r.text_color } : {}), ...(r.underline ? { underline: true as const } : {}), ...(r.strikethrough ? { strike: true as const } : {}) }
+      return (at += r.text.length) > from && Object.keys(look).length ? [{ from, to: at, ...look }] : []
+    })
+    n.spans = spans.length ? spans : undefined
+  } else if (f.text !== undefined && 'text' in e && e.spans) n.spans = shiftSpans(e.spans, e.text, f.text)
+  put('text', words); put('fontSize', f.font_size); put('color', f.text_color); put('align', f.text_align)
   put('content', f.content); put('src', f.src)
   if (f.stroke_width !== undefined) n.strokeWidth = e.type === 'shape' || (e.type === 'path' && (f.closed ?? e.closed)) ? f.stroke_width : Math.max(THINNEST, f.stroke_width)
   if (e.type === 'path') { const { x, y, w, h, points, subpaths, closed } = reshape(e, f); Object.assign(n, { x, y, w, h, points, closed, ...(subpaths || e.subpaths ? { subpaths } : {}) }) }
@@ -279,12 +296,11 @@ export function change(e: El, f: Fields, at: string, find: Find): El {
     // Asking the board's own flip leaves out the axes on which a shape is symmetric.
     if (!!n[key] !== (f.flip === way || f.flip === 'both')) n[key] = (flip([{ ...next, rotation: 0 } as El], new Set([e.id]), axis, center(next)[axis])[0] as ShapeEl)[key]
   }
-  if (next.type === 'text' && f.text !== undefined && !next.text.trim()) throw new Error(`${at2(at, 'text')} must not be empty, because nothing would show. Use delete_elements to remove a text.`)
+  if (next.type === 'text' && words !== undefined && !next.text.trim()) throw new Error(`${at2(at, 'text')} must not be empty, because nothing would show. Use delete_elements to remove a text.`)
   if (next.type === 'line') next = reroute(next, f, at, find)
-  else if ('text' in next && 'text' in e && [f.text, f.font_size, f.bold, f.font, f.width, f.height].some((v) => v !== undefined)) next = reword(e, next as typeof e, f)
+  else if ('text' in next && 'text' in e && (REFLOWS.some((k) => (next as TextEl)[k] !== (e as TextEl)[k]) || [words, f.width, f.height].some((v) => v !== undefined))) next = reword(e, next as typeof e, f)
   return same(e, next) ? e : next
 }
-export const refit = (e: El): El => (e.type === 'text' ? { ...e, h: textHeight(e.text, e.w, e.fontSize, e.bold, e.font) } : e)
 /** An unchanged element must keep its identity, or it would cost an undo step that does nothing. */
 export const same = (a: El, b: El) => {
   const p = a as unknown as Record<string, unknown>, q = b as unknown as Record<string, unknown>
@@ -339,7 +355,7 @@ export async function load(type: string, f: Fields, at: string): Promise<Loaded>
 export function build(f: NewElement, got: Loaded, style: Style, at: string, find: Find): El {
   const base = { id: uid(), x: 0, y: 0, w: 0, h: 0, rotation: 0, opacity: 1 }
   const words = { text: '', fontSize: 16, color: '#1f2430' }
-  const need = (k: 'text' | 'points' | 'from' | 'to') => { if (f[k] === undefined) throw new Error(`${at2(at, k)} is required for type ${f.type}.`) }
+  const need = (k: 'text' | 'points' | 'from' | 'to') => { if (f[k] === undefined && !(k === 'text' && f.text_runs)) throw new Error(`${at2(at, k)} is required for type ${f.type}.`) }
   if ((f.x === undefined) !== (f.y === undefined)) throw new Error(`${at}: give both x and y, or neither to have the element placed for you.`)
   const { path: _, ...given } = f
   const fields: Fields = { ...given, ...(got.src ? { src: got.src } : {}), ...(got.content !== undefined ? { content: got.content } : {}) }
@@ -388,12 +404,15 @@ export function describe(e: El, z: number, full: boolean, alone = false): Record
   }
   const out: Record<string, unknown> = { ...placed(e), z, name: e.type === 'doc' ? e.title : e.name, folder: e.groupId, rotation: e.rotation ? r(e.rotation) : undefined, locked: e.locked, hidden: e.hidden, mask: e.mask, ...describeLinks(e) }
   if ('text' in e && e.text) out.text = full ? e.text : clip(e.text, PREVIEW)
+  if ('text' in e && e.spans && full) {
+    out.text_runs = pieces(e.text, e.spans).map(({ from, to, look: l }) => ({ text: e.text.slice(from, to), ...(l.weight ? { font_weight: l.weight } : {}), ...(l.color ? { text_color: l.color } : {}), ...(l.underline ? { underline: true } : {}), ...(l.strike ? { strikethrough: true } : {}) }))
+  }
   if (e.type === 'line') Object.assign(out, { from: point(e.a, e.aBind), to: point(e.b, e.bBind), arrows: e.startArrow ? (e.endArrow ? 'both' : 'start') : e.endArrow ? 'end' : 'none', ...(e.route || full ? { route: e.route ?? 'straight' } : {}), ...(e.route === 'curve' ? { bend: point(bendPoint(e)) } : {}) })
   if (e.type === 'path') out.closed = e.closed
   if (e.type === 'doc') Object.assign(out, { content: clip(e.content, full ? FULL : PREVIEW), content_characters: e.content.length })
   if (full) {
     out.opacity = e.opacity
-    if ('fontSize' in e) Object.assign(out, { font_size: e.fontSize, text_color: e.color, text_align: e.align, bold: !!e.bold, ...(e.font ? { font: e.font } : {}) })
+    if ('fontSize' in e) Object.assign(out, { font_size: e.fontSize, text_color: e.color, text_align: e.align, bold: isBold(e), font_weight: weightOf(e), line_height: e.lineHeight ?? LINE_HEIGHT, letter_spacing: e.letterSpacing ?? 0, ...(e.font ? { font: e.font } : {}) })
     if ('fill' in e) out.fill = e.fill
     if ('stroke' in e) Object.assign(out, { stroke: e.stroke, stroke_width: e.strokeWidth })
     if ('dash' in e) out.dash = e.dash

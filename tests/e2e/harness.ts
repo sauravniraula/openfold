@@ -340,7 +340,7 @@ export class Harness {
    */
   private clipboard = (type: 'copy' | 'cut' | 'paste', data: { text?: string; file?: { name: string; type: string; content: string } } = {}) =>
     this.page.evaluate(({ type, data }) => {
-      const focus = document.activeElement, field = !!focus?.closest('input, textarea, [contenteditable=true]'), selection = getSelection()
+      const focus = document.activeElement, field = !!focus?.closest('input, textarea, [contenteditable]:not([contenteditable=false])'), selection = getSelection()
       const node = selection?.focusNode, target = (field ? focus : node instanceof Element ? node : node?.parentElement) ?? document.body
       const claimed = !target.dispatchEvent(new Event(`before${type}`, { bubbles: true, cancelable: true }))
       if (!claimed && !field && (type === 'paste' || selection?.isCollapsed !== false)) return null

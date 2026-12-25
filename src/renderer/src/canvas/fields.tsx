@@ -36,7 +36,8 @@ function Field({ value, name, onCommit, onStep, ...rest }: { value: string | nul
 }
 
 /** `name` is what assistive technology reads when the label is terse. */
-export function Num({ label, name = label, value, onChange, min = -Infinity, disabled }: { label: string; name?: string; value: number | null; onChange: (v: number) => void; min?: number; disabled?: boolean }) {
+/** `step` is what an arrow key adds. */
+export function Num({ label, name = label, value, onChange, min = -Infinity, max = Infinity, step = 1, disabled }: { label: string; name?: string; value: number | null; onChange: (v: number) => void; min?: number; max?: number; step?: number; disabled?: boolean }) {
   const parse = (s: string | null) => {
     const v = s?.trim() ? Number(s) : NaN
     // Larger numbers lose whole-pixel precision and can overflow to Infinity, which a board file cannot store.
@@ -44,7 +45,7 @@ export function Num({ label, name = label, value, onChange, min = -Infinity, dis
   }
   const apply = (v: number | null) => {
     if (v === null) return
-    const next = Math.max(min, v)
+    const next = Math.max(min, Math.min(max, v))
     if (value === null || round(next) !== round(value)) onChange(next)
   }
   return (
@@ -52,7 +53,7 @@ export function Num({ label, name = label, value, onChange, min = -Infinity, dis
       <span>{label}</span>
       <Field
         name={name} disabled={disabled} inputMode="decimal" value={value === null ? null : String(round(value))} onCommit={(s) => apply(parse(s))}
-        onStep={(by, draft) => { const from = parse(draft) ?? value; if (from !== null) apply(round(from + by)) }}
+        onStep={(by, draft) => { const from = parse(draft) ?? value; if (from !== null) apply(round(from + by * step)) }}
       />
     </label>
   )

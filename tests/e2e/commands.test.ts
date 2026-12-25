@@ -370,7 +370,7 @@ test('gives every type back in the fields that create the same element again', a
     { type: 'frame', ref: 'f', name: 'Area', x: -20, y: -20, width: 3000, height: 200, fill: '#eeeeee' },
     ...SHAPES.map((type, i) => ({ type, ref: type, x: i * 170, y: 0, width: 141.37, height: 90, rotation: i * 10, flip: ['none', 'horizontal', 'vertical', 'both'][i % 4], text: type, bold: i % 2 > 0, fill: i % 3 ? '#ffd9d6' : 'none', stroke_width: i % 5, dash: ['solid', 'dashed', 'dotted'][i % 3], opacity: 0.5 })),
     { type: 'rectangle', ref: 'round', x: 0, y: 300, radius: 24, name: 'Round', locked: true }, { type: 'sticky', x: 200, y: 300, text: 'Note', text_align: 'right', rotation: 30 },
-    { type: 'text', x: 400, y: 300, text: 'Two\nlines', font_size: 33, text_color: '#d93a34' }, { type: 'text', x: 600, y: 300, width: 90, text: 'wraps in a narrow box' },
+    { type: 'text', x: 400, y: 300, text: 'Two\nlines', font_size: 33, text_color: '#d93a34', font_weight: 650, line_height: 1.06, letter_spacing: -0.032 }, { type: 'text', x: 600, y: 300, width: 90, text: 'wraps in a narrow box' },
     { type: 'drawing', points: [[800, 300, 0.2], [830.123, 350, 0.9], [860, 310, 0.5]], rotation: 45, stroke: '#1e9e62', stroke_width: 7 }, { type: 'drawing', points: [[900, 300], [990, 300]] }, { type: 'drawing', points: [[1000, 300]] },
     { type: 'path', ref: 'wave', points: WAVE, x: 1100, y: 300, rotation: 20, stroke: '#7c3aed' }, { type: 'path', points: WAVE, closed: true, fill: '#ffe58a', dash: 'dotted', stroke_width: 0 },
     { type: 'path', points: [[1400, 300], [1500, 300]] }, { type: 'path', closed: true, points: [[1600, 300], { x: 1700, y: 310.5, smooth: true }, [1650, 400]], fill: 'none' },

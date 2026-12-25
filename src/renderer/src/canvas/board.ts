@@ -26,6 +26,8 @@ export interface BoardState {
   viewport: { w: number; h: number }
   tool: Tool
   editing: Editing
+  /** What is selected in the text being edited. The two are the same where there is only a caret. */
+  textRange: { id: string; from: number; to: number } | null
   expanded: string | null
   snapObjects: boolean
   snapGrid: boolean
@@ -113,7 +115,7 @@ export function createBoard(text: string) {
   const file = parseBoard(text), initial = { ...file, ...opened(file) }
   const store = createStore<BoardState>(() => ({
     elements: initial.elements, groups: initial.groups, background: initial.background, selection: [], camera: { x: -400, y: -300, z: 1 }, viewport: { w: 0, h: 0 },
-    tool: 'select', editing: null, expanded: null, snapObjects: true, snapGrid: false, guides: [], marquee: null, pen: null, penCurved: false,
+    tool: 'select', editing: null, textRange: null, expanded: null, snapObjects: true, snapGrid: false, guides: [], marquee: null, pen: null, penCurved: false,
     style: { fill: 'none', stroke: '#2f5bea', strokeWidth: 2, dash: 'solid', opacity: 1 }, canUndo: false, canRedo: false
   }))
   const { getState: get, setState: write } = store
@@ -402,6 +404,15 @@ export function createBoard(text: string) {
       past = [...past, snapshot()]
       before = null; lastKey = ''
       apply(s)
+    },
+    /** The latest step in the history, to `squash` everything after it into it. */
+    point: (): Snap | undefined => past.at(-1),
+    squash(to: Snap | undefined) {
+      const i = to ? past.lastIndexOf(to) : -1
+      if (i < 0 || i === past.length - 1) return
+      past = past.slice(0, i + 1)
+      before = null; lastKey = ''
+      write(flags())
     },
     /** Drops the redo steps, after undoing something that should leave no trace. */
     forgetRedo() { future = []; write(flags()) },

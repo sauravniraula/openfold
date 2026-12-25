@@ -24,7 +24,7 @@ describe('board files', () => {
   const all: El[] = [
     frame('f', 0, 0), rect('r', 10, 10, 50, 50, { name: 'Box', groupId: 'g', locked: true }),
     { id: 's', type: 'sticky', x: 0, y: 0, w: 1, h: 1, rotation: 0, opacity: 1, text: 'hi', fontSize: 16, color: '#111111', align: 'left', fill: '#ffe58a' },
-    { id: 't', type: 'text', x: 1e9, y: -1e9, w: 1, h: 1, rotation: 45, opacity: 0.5, text: 'x', fontSize: 20, color: '#111111', align: 'right', bold: true },
+    { id: 't', type: 'text', x: 1e9, y: -1e9, w: 1, h: 1, rotation: 45, opacity: 0.5, text: 'x', fontSize: 20, color: '#111111', align: 'right', weight: 600 },
     { id: 'd', type: 'draw', x: 0, y: 0, w: 1, h: 1, rotation: 0, opacity: 1, points: [[0, 0, 0.5], [1, 1, 0.7]], stroke: '#000', strokeWidth: 3 },
     line('l', { a: { x: 60, y: 35 }, b: { x: 200, y: 0 }, x: 60, y: 0, w: 140, h: 35, aBind: right('r') }),
     { id: 'i', type: 'image', x: 0, y: 0, w: 1, h: 1, rotation: 0, opacity: 1, src: 'data:image/png;base64,AA==' },

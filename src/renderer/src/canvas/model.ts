@@ -1,5 +1,6 @@
 import { readLayout, readOverrides, type AutoLayout, type Override } from './links'
 import { fitPath, lineWith, pathPoints, resolveBindings } from './geometry'
+import { MAX_SPANS, paintSpans, type Span } from './text'
 
 export type ShapeKind =
   | 'rect' | 'ellipse' | 'diamond' | 'triangle' | 'star' | 'right-triangle' | 'pentagon' | 'hexagon' | 'octagon' | 'parallelogram' | 'trapezoid'
@@ -58,7 +59,22 @@ interface Paint {
 }
 /** The drawing is mirrored inside its box. Text in it never is. */
 interface Flip { flipX?: boolean; flipY?: boolean }
-export interface TextStyle { text: string; fontSize: number; color: string; align: 'left' | 'center' | 'right'; bold?: boolean; /** A font family. Without one, the font of the interface is used. */ font?: string }
+export interface TextStyle {
+  text: string; fontSize: number; color: string; align: 'left' | 'center' | 'right'
+  /** From 1 to 1000. 400 when absent. */
+  weight?: number
+  /** Distance of the lines as a multiple of the font size. 1.35 when absent. */
+  lineHeight?: number
+  /** Space added after each character as a share of the font size, or taken away when negative. */
+  letterSpacing?: number
+  /** Parts with a weight, colour or line of their own. */
+  spans?: Span[]
+  /** A font family. Without one, the font of the interface is used. */
+  font?: string
+}
+export const REGULAR = 400, BOLD = 600
+export const weightOf = (e: { weight?: number }): number => e.weight ?? REGULAR
+export const isBold = (e: { weight?: number }): boolean => weightOf(e) >= BOLD
 
 /** A family name that is safe to put into CSS and SVG, or none. */
 export function readFont(v: unknown): string | undefined {
@@ -119,8 +135,13 @@ export interface Group {
 
 export interface BoardFile { type: 'canvas-board'; version: 1; elements: El[]; background: string; groups?: Group[] }
 
+/** Versions up to 0.3 only know bold text, so it is still written for them. The weight counts where there is one. */
+function withBold(e: El): El {
+  const bold = 'text' in e && isBold(e), over = e.overrides?.includes('weight')
+  return bold || over ? ({ ...e, ...(bold ? { bold } : {}), ...(over ? { overrides: [...e.overrides!, 'bold'] } : {}) } as El) : e
+}
 export const serializeBoard = (elements: El[], background: string, groups: Group[] = []) =>
-  JSON.stringify({ type: 'canvas-board', version: 1, background, ...(groups.length ? { groups } : {}), elements } satisfies BoardFile, null, 1)
+  JSON.stringify({ type: 'canvas-board', version: 1, background, ...(groups.length ? { groups } : {}), elements: elements.map(withBold) } satisfies BoardFile, null, 1)
 
 /** Folder ids from the outermost to the given one. Repeated lookups return the same array. */
 export function groupPaths(groups: Group[]): (id?: string) => string[] {
@@ -236,15 +257,31 @@ function gradientOf(v: unknown): Gradient | undefined {
 const paintOf = (e: Raw) => ({ gradient: gradientOf(e.gradient), strokeAlign: e.strokeAlign === 'inside' || e.strokeAlign === 'outside' ? (e.strokeAlign as 'inside' | 'outside') : undefined })
 const radiusOf = (e: Raw) => (isNum(e.radius) && e.radius > 0 ? e.radius : undefined)
 const radiiOf = (e: Raw) => (Array.isArray(e.radii) && e.radii.length === 4 && e.radii.every(isNum) ? (e.radii.map((r: number) => Math.max(0, r)) as Corners) : undefined)
+/** Files of version 0.3 and older have `bold` instead of a weight. */
+function weightFrom(e: Raw): number | undefined {
+  const w = isNum(e.weight) ? Math.round(between(e.weight, 1, 1000, REGULAR)) : e.bold === true ? BOLD : REGULAR
+  return w === REGULAR ? undefined : w
+}
+function spansOf(v: unknown, text: string): Span[] | undefined {
+  let out: Span[] | undefined
+  // Half a character cannot have a look of its own.
+  const at = (n: unknown) => { const i = Math.round(between(n, 0, text.length, 0)); return /[\udc00-\udfff]/.test(text[i] ?? '') ? i - 1 : i }
+  for (const s of Array.isArray(v) ? v.slice(0, MAX_SPANS) : [])
+    if (isObj(s)) out = paintSpans(text, out, at(s.from), at(s.to), { ...(isNum(s.weight) ? { weight: Math.round(between(s.weight, 1, 1000, REGULAR)) } : {}), ...(s.color ? { color: color(s.color, '') } : {}), ...(s.underline === true ? { underline: true } : {}), ...(s.strike === true ? { strike: true } : {}) })
+  return out
+}
+export const MIN_LINE = 0.5, MAX_LINE = 10, MIN_SPACING = -1, MAX_SPACING = 10
 const textOf = (e: Raw, align: TextStyle['align']) => ({
   text: str(e.text), fontSize: isNum(e.fontSize) && e.fontSize > 0 ? e.fontSize : 16, color: color(e.color, '#1f2430'),
-  align: oneOf<TextStyle['align']>(e.align, ['left', 'center', 'right'], align), bold: e.bold === true || undefined, font: readFont(e.font)
+  align: oneOf<TextStyle['align']>(e.align, ['left', 'center', 'right'], align), font: readFont(e.font), spans: spansOf(e.spans, str(e.text)),
+  weight: weightFrom(e), lineHeight: isNum(e.lineHeight) ? between(e.lineHeight, MIN_LINE, MAX_LINE, 1) : undefined,
+  letterSpacing: (isNum(e.letterSpacing) && between(e.letterSpacing, MIN_SPACING, MAX_SPACING, 0)) || undefined
 })
 const bindOf = (v: unknown): Bind | undefined =>
   isObj(v) && typeof v.id === 'string' && isNum(v.nx) && isNum(v.ny) ? { id: v.id, nx: v.nx, ny: v.ny } : undefined
 
 const TYPE_FIELDS = new Set([
-  'shape', 'radius', 'fill', 'stroke', 'strokeWidth', 'dash', 'text', 'fontSize', 'color', 'align', 'bold', 'font', 'points',
+  'shape', 'radius', 'fill', 'stroke', 'strokeWidth', 'dash', 'text', 'fontSize', 'color', 'align', 'bold', 'weight', 'lineHeight', 'letterSpacing', 'spans', 'font', 'points',
   'a', 'b', 'aBind', 'bBind', 'startArrow', 'endArrow', 'route', 'bend', 'via', 'closed', 'src', 'kind', 'title', 'content', 'flipX', 'flipY',
   'radii', 'gradient', 'strokeAlign', 'subpaths', 'mask', 'layout'
 ])
