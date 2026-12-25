@@ -171,6 +171,56 @@ test('fields that the layout decides cannot be typed in', async () => {
   expect([await at('b'), await at('f')]).toEqual([[20, 120, 100, 40], [0, 0, 140, 230]])
 })
 
+test('a child fills its frame when told to, until it is given a size', async () => {
+  await app.openBoard([frame('f', { w: 400, h: 300, layout: { ...LAYOUT, width: 'fixed', height: 'fixed' } }), ...LIST.slice(1)])
+  await click(70, 40)
+  const width = props().getByLabel('Element width'), height = props().getByLabel('Element height')
+  await width.selectOption('fill')
+  await height.selectOption('fill')
+  expect([await at('a'), await at('b'), await at('c')]).toEqual([[20, 20, 360, 160], [20, 190, 100, 40], [20, 240, 100, 40]])
+  expect(await shown('b')).toEqual([20, 190])
+  await undo()
+  await expect(height).toHaveValue('fixed')
+  await type('Width', '200')
+  await expect(width).toHaveValue('fixed')
+  expect((await byId()).a).not.toHaveProperty('fillWidth')
+  // In a frame that hugs its children there is no height left, but there is a widest child.
+  await click(390, 1)
+  await layout().getByLabel('Frame height').selectOption('hug')
+  await layout().getByLabel('Frame width').selectOption('hug')
+  await click(70, 90)
+  await expect(height.locator('option[value=fill]')).toBeDisabled()
+  await width.selectOption('fill')
+  expect([await at('f'), await at('b')]).toEqual([[0, 0, 240, 180], [20, 70, 200, 40]])
+  // Outside of a frame there is nothing to choose.
+  await click(450, 40)
+  await expect(props().getByLabel('Width', { exact: true })).toBeVisible()
+  await expect(width).toHaveCount(0)
+})
+
+test('the title of a frame can be hidden, on the board and in files', async () => {
+  await app.openBoard([frame('f', { name: 'Home screen' })])
+  await click(70, 1)
+  const title = page.locator('[data-element=f] text'), box = props().getByRole('checkbox', { name: 'Show title' })
+  await expect(title).toHaveText('Home screen')
+  expect(String(await app.exportAs('svg'))).toContain('Home screen</text>')
+  await expect(box).toBeChecked()
+  await box.click()
+  await expect(title).toHaveCount(0)
+  expect((await byId()).f).toMatchObject({ name: 'Home screen', hideTitle: true })
+  expect(String(await app.exportAs('svg'))).not.toContain('Home screen</text>')
+  for (const format of ['png', 'pdf'] as const) { await app.exportAs(format); expect(app.converted.at(-1)!.svg).not.toContain('Home screen</text>') }
+  await undo()
+  await expect(title).toHaveText('Home screen')
+  const get = async () => (await app.call('read_elements', { ids: ['f'], detail: 'full' })).elements[0]
+  expect(await get()).not.toHaveProperty('hide_title')
+  await app.call('update_elements', { updates: [{ ids: ['f'], hide_title: true }] })
+  expect(await get()).toMatchObject({ name: 'Home screen', hide_title: true })
+  await expect(title).toHaveCount(0)
+  await app.call('update_elements', { updates: [{ ids: ['f'], hide_title: false }] })
+  expect((await byId()).f).not.toHaveProperty('hideTitle')
+})
+
 test('AI apps can make, read, fill and rearrange a frame with layout', async () => {
   await app.call('create_document', { kind: 'board' })
   const { created } = await app.call('create_elements', { elements: [

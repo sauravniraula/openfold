@@ -13,12 +13,12 @@ export const same = <T,>(values: T[]): T | null => (values.length && values.ever
 export const Palette = createContext<{ colors: BoardColor[]; add: (color: string, use: (id: string) => void) => void } | null>(null)
 
 /** A text field that commits on Enter and blur and cancels on Escape. `value` is null when the selection has mixed values. */
-export function Field({ value, name, onCommit, onStep, ...rest }: { value: string | null; name: string; onCommit: (text: string) => void; onStep?: (by: number, draft: string | null) => void } & Pick<React.ComponentProps<'input'>, 'inputMode' | 'disabled'>) {
+export function Field({ value, name, placeholder, onCommit, onStep, ...rest }: { value: string | null; name: string; onCommit: (text: string) => void; onStep?: (by: number, draft: string | null) => void } & Pick<React.ComponentProps<'input'>, 'inputMode' | 'disabled' | 'placeholder'>) {
   const [draft, setDraft] = useState<string | null>(null)
   const cancelled = useRef(false)
   return (
     <input
-      {...rest} type="text" value={draft ?? value ?? ''} placeholder={value === null ? 'Mixed' : undefined} aria-label={name} spellCheck={false}
+      {...rest} type="text" value={draft ?? value ?? ''} placeholder={value === null ? 'Mixed' : placeholder} aria-label={name} spellCheck={false}
       onChange={(e) => setDraft(e.target.value)}
       onBlur={() => {
         setDraft(null)
@@ -41,8 +41,8 @@ export function Field({ value, name, onCommit, onStep, ...rest }: { value: strin
 }
 
 /** `name` is what assistive technology reads when the label is terse. */
-/** `step` is what an arrow key adds. */
-export function Num({ label, name = label, value, onChange, min = -Infinity, max = Infinity, step = 1, disabled }: { label: string; name?: string; value: number | null; onChange: (v: number) => void; min?: number; max?: number; step?: number; disabled?: boolean }) {
+/** `step` is what an arrow key adds. With `none`, zero shows as that word, and emptying the field sets it. */
+export function Num({ label, name = label, value, onChange, min = -Infinity, max = Infinity, step = 1, none, disabled }: { label: string; name?: string; value: number | null; onChange: (v: number) => void; min?: number; max?: number; step?: number; none?: string; disabled?: boolean }) {
   const parse = (s: string | null) => {
     const v = s?.trim() ? Number(s) : NaN
     // Larger numbers lose whole-pixel precision and can overflow to Infinity, which a board file cannot store.
@@ -57,7 +57,7 @@ export function Num({ label, name = label, value, onChange, min = -Infinity, max
     <label className="num">
       <span>{label}</span>
       <Field
-        name={name} disabled={disabled} inputMode="decimal" value={value === null ? null : String(round(value))} onCommit={(s) => apply(parse(s))}
+        name={name} disabled={disabled} inputMode="decimal" placeholder={none} value={value === null ? null : none && !value ? '' : String(round(value))} onCommit={(s) => apply(none && !s.trim() ? 0 : parse(s))}
         onStep={(by, draft) => { const from = parse(draft) ?? value; if (from !== null) apply(round(from + by * step)) }}
       />
     </label>

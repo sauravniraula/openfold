@@ -1,4 +1,4 @@
-import { Component, Layers2, LayoutList, Locate, RotateCcw, Spline, Unlink, X, ArrowDown, ArrowDownToLine, ArrowUp, ArrowUpToLine, ClipboardPaste, Copy, CopyPlus, Eye, EyeOff, CaretsToAxisDashedVertical, CaretsToAxisDashedHorizontal, Group, Lock, LockOpen, PenLine, RotateCw, Scan, Scissors, SquareDashedMousePointer, Trash2, Ungroup } from 'lucide-react'
+import { Component, Layers2, LayoutList, Locate, RotateCcw, Spline, Unlink, X, ArrowDown, ArrowDownToLine, ArrowUp, ArrowUpToLine, ClipboardPaste, Copy, CopyPlus, Eye, EyeOff, CaretsToAxisDashedVertical, CaretsToAxisDashedHorizontal, Group, Lock, LockOpen, PenLine, RotateCw, Scan, Scissors, Shapes, SquareDashedMousePointer, Trash2, Ungroup } from 'lucide-react'
 import { Fragment, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { exportDoc } from '../lib/docs'
 import { isFolder } from './arrange'
@@ -8,8 +8,9 @@ import { maskFor, masksIn, unmask } from './mask'
 import { freedom, isMain } from './components'
 import type { Pt } from './model'
 import { editPoints } from './pen'
-import { COMBINE, tryCombine, FLATTEN, MASK_KEYS, useMask } from './ShapeControls'
+import { COMBINE, convertToShapes, tryCombine, FLATTEN, MASK_KEYS, useMask } from './ShapeControls'
 import { MASK_ICON } from './shape-icons'
+import { canConvert } from './svg-import'
 import { canCombine, mainsOf } from './variants'
 
 /** Where the menu opens and what for. It acts on the selection. */
@@ -55,6 +56,7 @@ function menuItems(board: Board, { at, row }: MenuSpot, clipboard: Clipboard): I
     ],
     [
       ...only(sel.length === 1 && free.length && !sel[0].hidden && (sel[0].type === 'shape' || sel[0].type === 'path') && !sel[0].source, item('Edit points', Spline, () => editPoints(board, sel[0]))),
+      ...only(free.some(canConvert), item('Convert to shapes', Shapes, () => convertToShapes(board))),
       ...only(free.length > 1 && !isFolder(elements, groups, free.map((e) => e.id)), item('Group', Group, () => board.group(), 'Mod+G')),
       ...only(free.some((e) => e.groupId), item('Ungroup', Ungroup, () => board.ungroup(exact), 'Shift+Mod+G')),
       ...only(maskFor(sel), item('Use as mask', MASK_ICON as typeof Copy, () => useMask(board), MASK_KEYS)),

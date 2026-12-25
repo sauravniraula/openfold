@@ -8,6 +8,7 @@ import { LIMITS, resizePanel, showPanel, usePanels, type Panel } from '../lib/pa
 import { openFile, toast } from '../lib/docs'
 import { withFrameContents, type Board, type BoardState, type Camera, type Editing } from './board'
 import { bendPoint, bendTo, bounds, boxFromPoints, center, containsPt, corners, distToSegment, hit, intersects, lineWith, nearestAnchor, oddAnchors, onLine, outlines, resizeBox, resizeRotated, rotate, scaleInto, translate, union, withRoute, type Handle } from './geometry'
+import { sizedFrame } from './components'
 import { ContextMenu, isMenuKey, shortcut, type MenuSpot } from './ContextMenu'
 import { ElementView } from './ElementView'
 import { Inspector } from './Inspector'
@@ -17,7 +18,7 @@ import { FRAME_LINE, SHAPES, uid, type Bind, type Box, type DocEl, type El, type
 import { angleStep } from './outline'
 import { Overlay } from './Overlay'
 import { dragTarget, finishPen, nudgeAt, pullHandles, readTarget, removeAt, toggleAt } from './pen'
-import { shapeKey } from './ShapeControls'
+import { pasteSvg, shapeKey } from './ShapeControls'
 import { GRID, snapAngle, snapMove, snapPoint, snapSpot, type Guide, type SnapOpts, type Turned } from './snap'
 import { backdropBlur, LINE_HEIGHT, measureText, refit, textHeight } from './svg'
 import { Toolbar, ZoomBar } from './Toolbar'
@@ -499,8 +500,8 @@ export const CanvasView = memo(function CanvasView({ board, active }: { board: B
   }
 
   function grabHandle(handle: string, p: Pt, begin: (a: Action) => Gesture) {
-    // The size and angle of the parts of an instance follow from its main component.
-    const picked = board.selected().filter((x) => !x.locked && !x.source), one = picked.length === 1 ? picked[0] : null
+    // The size and angle of the parts of an instance follow from its main component, except for a frame that holds them all.
+    const free = board.selected().filter((x) => !x.locked), own = sizedFrame(board.get(), free), picked = own ? [own] : free.filter((x) => !x.source), one = picked.length === 1 ? picked[0] : null
     if (!picked.length) return
     // Keep the distance between the pointer and the handle, so grabbing its edge does not move it.
     const offset = (to: Pt): Pt => ({ x: to.x - p.x, y: to.y - p.y })
@@ -530,7 +531,7 @@ export const CanvasView = memo(function CanvasView({ board, active }: { board: B
       return void begin({ type: 'rotate', items: elements.filter((x) => ids.has(x.id)), c, from: Math.atan2(p.y - c.y, p.x - c.x), base, reach: Math.hypot(box.w, box.h) / 2, others })
     }
     const nx = handle.includes('e') ? 1 : handle.includes('w') ? 0 : 0.5, ny = handle.includes('s') ? 1 : handle.includes('n') ? 0 : 0.5
-    begin({ type: 'resize', handle: handle as Handle, grab: offset(rotate({ x: box.x + nx * box.w, y: box.y + ny * box.h }, c, one?.rotation ?? 0)), items: picked, ids: new Set(picked.map((x) => x.id)), box })
+    begin({ type: 'resize', handle: handle as Handle, grab: offset(rotate({ x: box.x + nx * box.w, y: box.y + ny * box.h }, c, one?.rotation ?? 0)), items: picked, ids: new Set((own ? free : picked).map((x) => x.id)), box })
   }
 
   function draw(g: Gesture, samples: PointerEvent[]) {
@@ -1034,7 +1035,7 @@ export const CanvasView = memo(function CanvasView({ board, active }: { board: B
       if (files.length) return void addFiles(board, files, at)
       const text = data.getData('text/plain').replace(/\r\n?/g, '\n').trimEnd()
       if (!text) return
-      if (!board.pasteText(text, at)) {
+      if (!board.pasteText(text, at) && !pasteSvg(board, text, at)) {
         const w = Math.min(600, Math.ceil(measureText(text, { fontSize: 18 })) + 2)
         board.add([{ id: uid(), type: 'text', text, fontSize: 18, color: '#1f2430', align: 'left', x: at.x, y: at.y, w, h: textHeight(text, w, { fontSize: 18 }), rotation: 0, opacity: 1 }])
       }

@@ -284,6 +284,28 @@ export function createBoard(text: string) {
     if (opts.select !== false) select(items.map((e) => e.id))
   }
 
+  /** Adds elements that come with folders of their own, on top or in the place of an element, and selects them. One undo step. */
+  function insert(parts: (Layers & { instead?: string })[]): boolean {
+    const { elements: els, groups } = get(), swap = new Map(parts.flatMap((p) => (p.instead ? [[p.instead, p.elements] as const] : []))), all = parts.flatMap((p) => p.elements)
+    if (!all.length || !hasRoom(all.length)) return false
+    commitLayers([...els.flatMap((e) => [e, ...(swap.get(e.id) ?? [])]), ...parts.flatMap((p) => (p.instead ? [] : p.elements))], [...groups, ...parts.flatMap((p) => p.groups)])
+    if (swap.size) {
+      // What is replaced goes last. A component that is nothing but that would otherwise be empty for a moment, and lose its instances.
+      const start = past.at(-1)
+      commit((now) => now.filter((e) => !swap.has(e.id)))
+      squash(start)
+    }
+    select(all.map((e) => e.id))
+    return true
+  }
+  function squash(to: Snap | undefined) {
+    const i = to ? past.lastIndexOf(to) : -1
+    if (i < 0 || i === past.length - 1) return
+    past = past.slice(0, i + 1)
+    before = null; lastKey = ''
+    write(flags())
+  }
+
   /** Copies with fresh ids, keeping connectors and completely copied folders intact. Other copies leave their folder. */
   function cloneElements(items: El[], dx: number, dy: number, from: Layers = get(), here = true): El[] {
     const ids = new Map(items.map((e) => [e.id, uid()])), kept = new Set(ids.keys())
@@ -403,7 +425,7 @@ export function createBoard(text: string) {
   }
 
   const api = {
-    store, get, set, mark, settle, cancel, update, instances, mainOfSelection, commit, patch, selected, editable, viewBox, select, expandGroups, add, cloneElements, setCamera, zoomAt, fit,
+    store, get, set, mark, settle, cancel, update, instances, mainOfSelection, commit, patch, selected, editable, viewBox, select, expandGroups, add, insert, cloneElements, setCamera, zoomAt, fit,
     /** During a gesture this abandons the gesture instead. */
     undo() {
       if (gesture === 'live') return cancel()
@@ -428,13 +450,7 @@ export function createBoard(text: string) {
     },
     /** The latest step in the history, to `squash` everything after it into it. */
     point: (): Snap | undefined => past.at(-1),
-    squash(to: Snap | undefined) {
-      const i = to ? past.lastIndexOf(to) : -1
-      if (i < 0 || i === past.length - 1) return
-      past = past.slice(0, i + 1)
-      before = null; lastKey = ''
-      write(flags())
-    },
+    squash,
     /** Changes the named colours, and with them everything that uses them. What used one that is gone keeps its look. `live` is for the steps of a drag. */
     setColors(colors: BoardColor[], { key = '', live = false } = {}) {
       const cur = get(), left = new Set(colors.map((c) => c.id)), gone = new Set(cur.colors.flatMap((c) => (left.has(c.id) ? [] : [c.id])))

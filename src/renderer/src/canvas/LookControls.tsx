@@ -1,7 +1,7 @@
 import { Plus, Scan, X } from 'lucide-react'
 import { colored } from './colors'
 import { Color, Num, same } from './fields'
-import { BLENDS, MAX_STROKE, MAX_STROKES, type Blend, type Dash, type Corners as Radii, type Effect, type El, type FrameEl, type Gradient, type ImageEl, type PathEl, type ShapeEl, type Sides, type Stroke } from './model'
+import { BLENDS, MAX_STROKE, MAX_STROKES, type Blend, type Cap, type Dash, type Corners as Radii, type Effect, type El, type FrameEl, type Gradient, type ImageEl, type Join, type LineEl, type PathEl, type ShapeEl, type Sides, type Stroke } from './model'
 import { cornerRadii, hasCorners } from './outline'
 
 /** Corners, gradients, effects and blending in the properties panel. `items` are the selected elements an edit would reach. */
@@ -107,6 +107,25 @@ export function Strokes({ items, change, onPick }: Props) {
       </div>
       <label className="pick"><span>Position</span><select aria-label={`Stroke ${i + 2} position`} value={s.align ?? 'center'} onChange={(e) => { const at = e.target.value; set(i, 'align', { align: at === 'inside' || at === 'outside' ? at : undefined }); done(e) }}><option value="inside">Inside</option><option value="center">Center</option><option value="outside">Outside</option></select></label>
     </div>)}
+  </>
+}
+
+const ENDS: [Cap, string][] = [['butt', 'Flat'], ['round', 'Round'], ['square', 'Square']], TURNS: [Join, string][] = [['miter', 'Pointed'], ['round', 'Round'], ['bevel', 'Cut off']]
+/** Ends and corners of lines and paths. What is not set shows as it is drawn. */
+export function LineEnds({ items, change }: Props) {
+  type Lined = LineEl | PathEl
+  const lines = items.filter((e): e is Lined => e.type === 'line' || e.type === 'path')
+  const ended = lines.filter((e) => e.type === 'line' || !e.closed || e.dash !== 'solid' || e.strokes?.some((s) => s.dash !== 'solid')), turning = lines.filter((e) => e.type === 'path' || e.route === 'elbow' || e.startArrow || e.endArrow)
+  const row = (key: 'cap' | 'join', label: string, of: Lined[], now: (e: Lined) => string, options: [string, string][]) => of.length > 0 && (
+    <label className="pick"><span>{label}</span><select aria-label={`Line ${label.toLowerCase()}`} value={same(of.map(now)) ?? ''} onChange={(ev) => {
+      const v = ev.target.value, ids = new Set(of.map((e) => e.id))
+      change(key, (e) => (ids.has(e.id) ? ({ ...e, [key]: v } as El) : e))
+      done(ev)
+    }}><option value="" hidden disabled>Mixed</option>{options.map(([v, text]) => <option key={v} value={v}>{text}</option>)}</select></label>
+  )
+  return <>
+    {row('cap', 'Ends', ended, (e) => e.cap ?? (e.dash === 'dashed' ? 'butt' : 'round'), ENDS)}
+    {row('join', 'Corners', turning, (e) => e.join ?? 'round', TURNS)}
   </>
 }
 

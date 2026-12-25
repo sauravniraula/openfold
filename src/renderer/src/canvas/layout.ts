@@ -1,8 +1,9 @@
 import { moveWith, withFrameContents } from './board'
 import { canHold, instanceAt } from './components'
-import { bounds, center, containsPt, inFrame, lineWith, rotate, union } from './geometry'
-import { NEW_LAYOUT, type AutoLayout, type Layers } from './links'
+import { bounds, center, containsPt, inFrame, lineWith, rotate, scaleInto, union } from './geometry'
+import { NEW_LAYOUT, OVERRIDABLE, type AutoLayout, type Layers } from './links'
 import { FRAME_LINE, groupPaths, uid, type Box, type El, type FrameEl, type Group, type Pt } from './model'
+import { refit, REFLOWS } from './svg'
 
 /**
  * Auto layout. A frame arranges its children, and each child names its frame in `frameId`. Elsewhere a frame holds whatever
@@ -10,9 +11,13 @@ import { FRAME_LINE, groupPaths, uid, type Box, type El, type FrameEl, type Grou
  * shrinks, would drop children just by arranging them. Being moved or added by someone is what makes an element join or leave.
  */
 
-type AutoFrame = FrameEl & { layout: AutoLayout }
+export type AutoFrame = FrameEl & { layout: AutoLayout }
 const NONE: ReadonlySet<string> = new Set()
-const EPS = 1e-6
+export const EPS = 1e-6
+/** The sides of a box, and what the settings of a frame and of its children call them. */
+export const SIDES = ['w', 'h'] as const
+type Side = (typeof SIDES)[number]
+export const SIZE = { w: 'width', h: 'height' } as const, FILL = { w: 'fillWidth', h: 'fillHeight' } as const
 export const isAuto = (e?: El): e is AutoFrame => e?.type === 'frame' && !!e.layout
 export const isGlued = (e: El) => e.type === 'line' && !!(e.aBind || e.bBind)
 
@@ -86,50 +91,107 @@ function boxIn(f: FrameEl, e: El): Box {
   return bounds({ ...e, x: c.x - e.w / 2, y: c.y - e.h / 2, rotation: (e.rotation - f.rotation) % 360 })
 }
 
-/** Gives a frame another size. Its top left corner stays where it is on screen. */
-function resized<F extends FrameEl>(f: F, w: number, h: number): F {
+/** Gives a frame, or anything else with a box, another size. Its top left corner stays where it is on screen. */
+export function resized<E extends El>(f: E, w: number, h: number): E {
   if (Math.abs(w - f.w) < EPS && Math.abs(h - f.h) < EPS) return f
   const c = rotate({ x: f.x + w / 2, y: f.y + h / 2 }, center(f), f.rotation)
   return { ...f, w, h, x: f.rotation ? c.x - w / 2 : f.x, y: f.rotation ? c.y - h / 2 : f.y }
 }
 
-/** Where the boxes go in a frame, and how large it then is. */
-function plan(f: AutoFrame, boxes: Box[]): { w: number; h: number; at: Pt[] } {
+const boxesIn = (f: AutoFrame, list: Unit[], now: Map<string, El>) => list.map((u) => union(shown(u).map((e) => boxIn(f, now.get(e.id)!)))!)
+/** Whether a side of a frame goes the way in which its children follow each other. */
+const isAlong = (f: AutoFrame, k: Side) => (f.layout.direction === 'vertical') === (k === 'h')
+const padOf = ({ layout: { padding: [top, right, bottom, left] } }: AutoFrame, k: Side) => (k === 'w' ? left + right : top + bottom)
+
+/** Whether an element can fill a side of its frame. Turned differently, its sides are not those of the frame, and the height of a text follows from its words. */
+export function canFill(f: FrameEl, e: El, k: Side): boolean {
+  if (e.type === 'text' && k === 'h') return false
+  if (e.type === 'line') return !f.rotation && !e.route && e[k] > 0
+  const turn = Math.abs(e.rotation - f.rotation) % 360
+  return turn < EPS || turn > 360 - EPS
+}
+/** The element of a unit that does. Several in a folder keep their sizes. */
+function filler(f: FrameEl, u: Unit, k: Side): El | undefined {
+  const [e, more] = shown(u)
+  return !more && e[FILL[k]] && canFill(f, e, k) ? e : undefined
+}
+const withSide = (e: El, k: Side, to: number): El =>
+  Math.abs(e[k] - to) < EPS ? e : e.type === 'line' ? scaleInto(e, e, { x: e.x, y: e.y, w: e.w, h: e.h, [k]: to }) : refit(resized(e, k === 'w' ? to : e.w, k === 'h' ? to : e.h))
+
+/**
+ * Works out how large the frames are, and what fills them. Frames hug their children from the inside out. Then the space left
+ * in each goes to the children that fill it, from the outside in. Widths come first, because the height of text follows from them.
+ */
+function sizeAll(now: Map<string, El>, frames: AutoFrame[], lists: Map<string, Unit[]>) {
+  const filled = frames.some((f) => lists.get(f.id)!.some((u) => SIDES.some((k) => filler(f, u, k))))
+  /** Sides that were given by the frame around. */
+  const given = new Set<string>(), get = (id: string) => now.get(id) as AutoFrame
+  // A locked frame keeps its size.
+  const hugs = (f: AutoFrame, k: Side) => f.layout[SIZE[k]] === 'hug' && !f.locked
+  const hug = (sides: readonly Side[]) => {
+    for (const { id } of frames.toReversed()) {
+      const f = get(id), list = lists.get(id)!, boxes = boxesIn(f, list, now)
+      const size = (k: Side) => {
+        if (!sides.includes(k) || !hugs(f, k)) return f[k]
+        if (isAlong(f, k)) return Math.max(1, padOf(f, k) + boxes.reduce((s, b) => s + b[k], 0) + f.layout.gap * (boxes.length - 1))
+        // What fills the frame does not make it larger, unless it hugs content of its own or there is nothing else to go by.
+        const own = boxes.filter((_, i) => { const e = filler(f, list[i], k), n = e && now.get(e.id)!; return !n || (isAuto(n) && lists.has(n.id) && hugs(n, k)) })
+        return Math.max(1, padOf(f, k) + Math.max(...(own.length ? own : boxes).map((b) => b[k])))
+      }
+      now.set(id, resized(f, size('w'), size('h')))
+    }
+  }
+  const fill = (k: Side) => {
+    for (const { id } of frames) {
+      const f = get(id), list = lists.get(id)!, kids = list.map((u) => filler(f, u, k)), count = kids.filter(Boolean).length, along = isAlong(f, k)
+      // A frame that hugs its children in the direction they follow each other has no space left.
+      if (!count || (along && hugs(f, k) && !given.has(k + id))) continue
+      const taken = along ? boxesIn(f, list, now).reduce((s, b, i) => (kids[i] ? s : s + b[k]), f.layout.gap * (list.length - 1)) : 0
+      const to = Math.max(1, (f[k] - padOf(f, k) - taken) / (along ? count : 1))
+      for (const e of kids) if (e) { now.set(e.id, withSide(now.get(e.id)!, k, to)); given.add(k + e.id) }
+    }
+  }
+  const round = () => { given.clear(); hug(SIDES); if (filled) { fill('w'); hug(['h']); fill('h') } }
+  round()
+  // The width of a frame that is turned inside another follows from its height, so every such level takes one more round.
+  if (filled && frames.some((f) => f.rotation)) for (let i = 0; i < 20; i++) {
+    const was = frames.map((f) => get(f.id))
+    round()
+    if (was.every((f) => SIDES.every((k) => Math.abs(f[k] - get(f.id)[k]) < EPS))) break
+  }
+}
+
+/** Where the boxes go in a frame. */
+function places(f: AutoFrame, boxes: Box[]): Pt[] {
   const { direction, gap, padding: [top, right, bottom, left], align, distribute } = f.layout, across = direction === 'vertical'
   const long = (b: { w: number; h: number }) => (across ? b.h : b.w), wide = (b: { w: number; h: number }) => (across ? b.w : b.h)
-  const sum = boxes.reduce((s, b) => s + long(b), 0), natural = sum + gap * (boxes.length - 1), widest = Math.max(...boxes.map(wide))
-  // A locked frame keeps its size.
-  const hug = (k: 'width' | 'height') => f.layout[k] === 'hug' && !f.locked
-  const w = hug('width') ? Math.max(1, left + right + (across ? widest : natural)) : f.w, h = hug('height') ? Math.max(1, top + bottom + (across ? natural : widest)) : f.h
-  const room = { w: w - left - right, h: h - top - bottom }, free = long(room) - sum
+  const sum = boxes.reduce((s, b) => s + long(b), 0), natural = sum + gap * (boxes.length - 1)
+  const room = { w: f.w - left - right, h: f.h - top - bottom }, free = long(room) - sum
   const step = distribute === 'space-between' && boxes.length > 1 ? Math.max(0, free / (boxes.length - 1)) : gap
   let main = distribute === 'center' ? (long(room) - natural) / 2 : distribute === 'end' ? long(room) - natural : 0
-  const at = boxes.map((b) => {
+  return boxes.map((b) => {
     const cross = align === 'center' ? (wide(room) - wide(b)) / 2 : align === 'end' ? wide(room) - wide(b) : 0, here = main
     main += long(b) + step
     return { x: f.x + left + (across ? cross : here), y: f.y + top + (across ? here : cross) }
   })
-  return { w, h, at }
 }
 
 /**
- * Arranges every auto layout frame. Sizes come from the inside out, so that each frame knows the size of its children; then
- * everything moves by what its frame does and what that frame is in. Arranging again changes nothing. `held` is being dragged:
- * its place is kept free and it stays under the pointer.
+ * Arranges every auto layout frame. Sizes come first; then everything moves by what its frame does and what that frame is in.
+ * Arranging again changes nothing. `held` is being dragged: its place is kept free and it stays under the pointer.
  */
 export function arrange(els: El[], groups: Group[], held = NONE): El[] {
-  const frames = els.filter(isAuto)
-  if (!frames.length) return els
-  const now = new Map(els.map((e) => [e.id, e])), units = flow({ elements: els, groups }), own = new Map<string, Pt>(), along = new Map<string, string>()
-  // Children stack above their frame, so going down the stack meets them first.
-  for (const { id } of frames.reverse()) {
-    const f = now.get(id) as AutoFrame, list = (units.get(id) ?? []).filter(arranged)
-    // With nothing in it, a frame keeps its size: there has to be somewhere to drop things.
-    if (!list.length) continue
-    const boxes = list.map((u) => union(shown(u).map((e) => boxIn(f, now.get(e.id)!)))!), to = plan(f, boxes)
-    now.set(id, resized(f, to.w, to.h))
+  const all = els.filter(isAuto)
+  if (!all.length) return els
+  const now = new Map(els.map((e) => [e.id, e])), own = new Map<string, Pt>(), along = new Map<string, string>()
+  const lists = new Map([...flow({ elements: els, groups })].map(([id, list]) => [id, list.filter(arranged)]))
+  // With nothing in it, a frame keeps its size: there has to be somewhere to drop things.
+  const frames = all.filter((f) => lists.get(f.id)?.length)
+  sizeAll(now, frames, lists)
+  for (const { id } of frames) {
+    const f = now.get(id) as AutoFrame, list = lists.get(id)!, boxes = boxesIn(f, list, now), at = places(f, boxes)
     list.forEach((u, i) => {
-      const dx = to.at[i].x - boxes[i].x, dy = to.at[i].y - boxes[i].y
+      const dx = at[i].x - boxes[i].x, dy = at[i].y - boxes[i].y
       if ((Math.abs(dx) < EPS && Math.abs(dy) < EPS) || (!held.has(id) && u.kids.some((e) => held.has(e.id)))) return
       const d = rotate({ x: dx, y: dy }, { x: 0, y: 0 }, f.rotation)
       for (const e of u.kids) own.set(e.id, d)
@@ -229,20 +291,41 @@ export function moversOf(prev: El[], next: El[]): Set<string> {
   return out
 }
 
-/** A frame that someone gave another size stops hugging its content in that direction. `now` is what the board shows: during a drag only that tells a new size from one the layout gave. */
+const layoutOf = (e: El) => (e.type === 'frame' ? e.layout : undefined)
+/** Other words or type need other room. That changes a size as well, without anyone choosing it. */
+const reworded = (p: El, n: El) => 'text' in p && 'text' in n && (['text', ...REFLOWS] as const).some((k) => p[k] !== n[k])
+/**
+ * What someone gave another size keeps it: a frame stops hugging its content in that direction, a child stops filling its frame,
+ * and the frame of an instance stops following the main component. `now` is what the board shows: during a drag only that tells
+ * a new size from one the layout gave.
+ */
 export function keepSizes(prev: El[], now: El[], next: El[]): El[] {
   const old = new Map(prev.map((e) => [e.id, e])), live = prev === now ? old : new Map(now.map((e) => [e.id, e]))
   let changed = false
   const out = next.map((e): El => {
     const p = old.get(e.id), l = live.get(e.id)
-    if (e === p || e === l || !isAuto(e) || !isAuto(p) || p.layout !== e.layout) return e
-    const other = (k: 'w' | 'h') => Math.abs(p[k] - e[k]) > EPS && !(isAuto(l) && l.layout === e.layout && l[k] === e[k])
-    const w = e.layout.width === 'hug' && other('w'), h = e.layout.height === 'hug' && other('h')
-    if (!w && !h) return e
-    changed = true
-    return { ...e, layout: { ...e.layout, ...(w ? { width: 'fixed' } : {}), ...(h ? { height: 'fixed' } : {}) } }
+    if (!p || e === p || e === l || !(isAuto(e) || e.fillWidth || e.fillHeight) || layoutOf(p) !== layoutOf(e)) return e
+    let n = e
+    for (const k of SIDES) {
+      const arranged = l && l[k] === e[k] && layoutOf(l) === layoutOf(e) && l[FILL[k]] === e[FILL[k]]
+      if (Math.abs(p[k] - e[k]) > EPS && !arranged && p[FILL[k]] === e[FILL[k]] && !reworded(p, e)) n = withSizing(n, k, 'fixed')
+    }
+    if (n !== e) changed = true
+    return n
   })
   return changed ? out : next
+}
+
+/** What decides a side of an element. */
+export type Sizing = 'fixed' | 'hug' | 'fill'
+export const sizingOf = (e: El, k: Side): Sizing => (e[FILL[k]] ? 'fill' : isAuto(e) ? e.layout[SIZE[k]] : 'fixed')
+/** Changes that, and keeps the size it has now. A size that is kept in an instance is one of its own. */
+export function withSizing(e: El, k: Side, to: Sizing): El {
+  if (sizingOf(e, k) === to && (to !== 'fixed' || !e.source || e.overrides?.includes(k))) return e
+  const n: El = { ...e, [FILL[k]]: to === 'fill' || undefined }
+  if (isAuto(n) && to !== 'fill') n.layout = { ...n.layout, [SIZE[k]]: to }
+  if (e.source) n.overrides = OVERRIDABLE.filter((o) => (o === k ? to === 'fixed' : e.overrides?.includes(o)))
+  return n
 }
 
 const holdsPoint = (f: FrameEl, p: Pt) => containsPt(f, rotate(p, center(f), -f.rotation))

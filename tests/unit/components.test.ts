@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { createBoard } from '../../src/renderer/src/canvas/board'
-import { canHold, instanceAt, roleOf } from '../../src/renderer/src/canvas/components'
+import { canHold, instanceAt, roleOf, sizedFrame } from '../../src/renderer/src/canvas/components'
 import { follow } from '../../src/renderer/src/canvas/follow'
 import { groupPaths, serializeBoard, type El, type Group, type LineEl } from '../../src/renderer/src/canvas/model'
 
@@ -283,6 +283,109 @@ describe('with auto layout', () => {
   })
 })
 
+describe('instances with a size of their own', () => {
+  /** A row with an icon, a part that fills the rest and a button at the end. */
+  const row = (root: object = {}) => {
+    const b = open([frame('f', 0, 0, { layout: { ...LAYOUT, direction: 'horizontal', width: 'fixed' }, ...root }), rect('i', 0, 0, { w: 20, frameId: 'f' }), rect('m', 0, 0, { frameId: 'f', fillWidth: true }), rect('z', 0, 0, { w: 30, frameId: 'f' })])
+    const { main, copy } = component(b, 'f')
+    return { b, main, one: copy() }
+  }
+  const box = (b: B, i: string, source: string) => { const e = part(b, i, source), f = part(b, i, 'f'); return [e.x - f.x, e.w] }
+  it('arranges the parts again inside, and goes on following the main component', () => {
+    const { b, one } = row(), f = part(b, one, 'f').id
+    expect(box(b, one, 'm')).toEqual([40, 110])
+    set(b, f, { w: 400 })
+    expect(get(b, f)).toMatchObject({ w: 400, h: 60, x: 500, y: 500, overrides: ['w'] })
+    expect([box(b, one, 'm'), box(b, one, 'z')]).toEqual([[40, 310], [360, 30]])
+    sound(b)
+    set(b, 'i', { w: 50, fill: '#ff0000' }); set(b, 'z', { h: 90 }); set(b, 'f', { w: 250, fill: '#eeeeee' })
+    expect(part(b, one, 'i')).toMatchObject({ w: 50, fill: '#ff0000' })
+    expect(get(b, f)).toMatchObject({ w: 400, h: 110, fill: '#eeeeee' })
+    expect(box(b, one, 'm')).toEqual([70, 280])
+    // A new part of the main component finds its place in it.
+    b.add([rect('n', 60, 30, { w: 10 })])
+    expect(get(b, 'n').frameId).toBe('f')
+    expect(box(b, one, 'm')[1]).toBe(260)
+    sound(b)
+  })
+  it('keeps it when copied, saved, moved and undone, until it is reset', () => {
+    const { b, main, one } = row(), f = part(b, one, 'f').id, was = b.serialize()
+    set(b, f, { w: 400, h: 100 })
+    const two = copyOf(b, one)
+    expect(part(b, two, 'f')).toMatchObject({ w: 400, h: 100, overrides: ['w', 'h'] })
+    expect(createBoard(b.serialize()).get().elements.find((e) => e.id === f)).toMatchObject({ w: 400, h: 100, overrides: ['w', 'h'] })
+    b.select(b.groupMembers(main)); b.nudge(7, 7)
+    expect(get(b, f)).toMatchObject({ x: 500, y: 500, w: 400 })
+    b.undo(); b.undo(); b.undo()
+    expect(b.serialize()).toBe(was)
+    b.redo()
+    b.select(b.groupMembers(one)); b.resetOverrides()
+    expect(get(b, f)).toMatchObject({ w: 200, h: 60, x: 500 })
+    expect(get(b, f).overrides).toBeUndefined()
+    // Given the size of the main component again, there is nothing of its own.
+    set(b, f, { w: 300 }); set(b, f, { w: 200 })
+    expect(get(b, f).overrides).toBeUndefined()
+    sound(b)
+  })
+  it('moves the side that is dragged, also when turned, and starts over with every step', () => {
+    for (const rotation of [0, 90]) {
+      const { b, one } = row({ rotation }), f = part(b, one, 'f') as Extract<El, { type: 'frame' }>, before = b.get().elements
+      const end = (e: El) => ({ x: e.x + e.w / 2 + (rotation ? 0 : e.w / 2), y: e.y + e.h / 2 + (rotation ? e.w / 2 : 0) })
+      b.mark()
+      for (const by of [10, 60, 60, 100]) b.update(() => before.map((e) => (e.id === f.id ? ({ ...e, w: e.w + by, x: e.x - (rotation ? by / 2 : by), y: e.y - (rotation ? by / 2 : 0) } as El) : e)))
+      b.settle()
+      const now = get(b, f.id)
+      expect(now).toMatchObject({ w: 300, overrides: ['w'] })
+      expect(end(now)).toEqual({ x: expect.closeTo(end(f).x), y: expect.closeTo(end(f).y) })
+      sound(b)
+      b.undo()
+      expect(b.get().elements).toEqual(before)
+    }
+  })
+  it('fills a frame it is in, which nothing the main component fills changes', () => {
+    const { b, main, one } = row(), two = copyOf(b, main), f = part(b, one, 'f').id
+    b.select([...b.groupMembers(one), ...b.groupMembers(two)])
+    const list = b.autoLayout()!
+    set(b, list, { w: 632 })
+    set(b, f, { fillWidth: true })
+    expect([get(b, f).w, box(b, one, 'm')[1], part(b, two, 'f').w]).toEqual([600, 510, 200])
+    set(b, 'i', { fill: '#ff0000' }); set(b, 'f', { w: 220 })
+    expect([get(b, f).w, part(b, two, 'f').w]).toEqual([600, 220])
+    expect(get(b, f).overrides).toBeUndefined()
+    sound(b)
+    set(b, f, { w: 250 })
+    expect(get(b, f)).toMatchObject({ w: 250, fillWidth: undefined, overrides: ['w'] })
+    sound(b)
+  })
+  it('goes with an instance in another component, and stays when that is detached', () => {
+    const { b, one } = row(), f = part(b, one, 'f').id
+    set(b, f, { w: 400 })
+    b.select(b.groupMembers(one)); b.autoLayout()
+    const outer = b.createComponent()!, copy = copyOf(b, outer), inner = part(b, copy, f)
+    expect(inner).toMatchObject({ w: 400 })
+    set(b, inner.id, { w: 10 })
+    expect(get(b, inner.id).w).toBe(400)
+    set(b, 'z', { w: 60 })
+    expect(part(b, copy, part(b, one, 'm').id).w).toBe(280)
+    b.detach([copy])
+    set(b, 'f', { w: 240 })
+    expect(get(b, inner.id)).toMatchObject({ w: 400, source: 'f', overrides: ['w'] })
+    sound(b)
+  })
+  it('is only for components that are one frame with layout, and for one whole instance at a time', () => {
+    const { b, one } = row(), all = parts(b, one), f = part(b, one, 'f')
+    const sized = (els: El[]) => sizedFrame(b.get(), els)?.id
+    expect([sized(all), sized([f]), sized([all[1]]), sized(all.slice(0, 2)), sized([get(b, 'f')]), sized([])]).toEqual([f.id, f.id, undefined, undefined, undefined, undefined])
+    set(b, f.id, { w: 400 })
+    b.setLayout(['f'], null)
+    expect(part(b, one, 'f')).toMatchObject({ w: 200, overrides: undefined })
+    expect(sized(parts(b, one))).toBeUndefined()
+    sound(b)
+    const c = pair()
+    expect(sizedFrame(c.b.get(), parts(c.b, c.one))).toBeUndefined()
+  })
+})
+
 describe('copying and files', () => {
   it('pastes an instance on the same board', () => {
     const { b, main, one } = pair()
@@ -400,8 +503,9 @@ it('stays sound through random edits, and undo returns every state exactly', () 
       ;[
         () => b.createComponent(), () => b.createComponent(), () => b.duplicate(rnd(300)), () => b.duplicate(rnd(300)), () => b.nudge(rnd(500) - 250, rnd(500) - 250), () => set(b, e.id, { w: 30 + k }), () => set(b, e.id, { fill: `#${100000 + k}` }),
         () => b.group(), () => b.ungroup(), () => b.remove(), () => b.detach(), () => b.resetOverrides(), () => b.setFlag([e.id], 'hidden', !e.hidden), () => b.moveInLayers([e.id], { groupId: g?.id ?? null, before: null }),
-        () => g && b.moveInLayers([g.id], { groupId: groups[rnd(groups.length)].id, before: null }), () => b.order('front'), () => b.autoLayout(), () => b.pasteText(b.copyText() ?? '', { x: rnd(900), y: rnd(900) }), () => b.turn(), () => b.add([rect(`n${round}-${k}`, rnd(600), rnd(600))])
-      ][rnd(20)]()
+        () => g && b.moveInLayers([g.id], { groupId: groups[rnd(groups.length)].id, before: null }), () => b.order('front'), () => b.autoLayout(), () => b.pasteText(b.copyText() ?? '', { x: rnd(900), y: rnd(900) }), () => b.turn(), () => b.add([rect(`n${round}-${k}`, rnd(600), rnd(600))]),
+        () => set(b, e.id, { fillWidth: true }), () => set(b, e.id, { h: 50 + k }), () => b.setLayout([e.id], { width: 'fixed' })
+      ][rnd(23)]()
       if (b.get().elements.length > 400) { b.undo(); continue }
       sound(b)
       if (b.serialize() !== states.at(-1)) states.push(b.serialize())

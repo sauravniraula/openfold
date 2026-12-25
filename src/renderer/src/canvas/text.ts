@@ -69,6 +69,8 @@ export function shiftSpans(spans: Span[] | undefined, was: string, now: string, 
     ...all.map((p) => ({ ...p, from: Math.max(p.from, start + gone) + by, to: p.to + by }))
   ])
 }
+/** The parts of the start of a text that ends in "…" instead, which looks like the letter before it. */
+export const cutSpans = (spans: Span[] | undefined, at: number): Span[] | undefined => spans?.flatMap((s) => (s.from < at ? [{ ...s, to: s.to < at ? s.to : at + 1 }] : []))
 /** An element with other words. */
 export const withText = <T extends Worded>(e: T, text: string, caret?: number): T => ({ ...e, text, ...(e.spans ? { spans: shiftSpans(e.spans, e.text, text, caret) } : {}) })
 

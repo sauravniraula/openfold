@@ -96,7 +96,7 @@ test('every element type offers the controls that work on it', async () => {
   await open(EVERY)
   const groups = () => props().getByRole('group').evaluateAll((g) => g.map((e) => e.getAttribute('aria-label')))
   const fields = () => props().locator('input[inputmode=decimal]').evaluateAll((g) => g.map((e) => e.getAttribute('aria-label')))
-  const letters = ['Text size', 'Text weight', 'Line height', 'Letter spacing'], step: Record<string, number> = { 'Text weight': 100, 'Line height': 0.05, 'Letter spacing': 0.5 }
+  const letters = ['Text size', 'Text weight', 'Line height', 'Letter spacing', 'Maximum lines'], step: Record<string, number> = { 'Text weight': 100, 'Line height': 0.05, 'Letter spacing': 0.5 }
   const at = ['X', 'Y', 'Width', 'Height', 'Rotation'], arrange = 'Flip, rotate and match size'
   const expected: Record<string, [string[], string[]]> = {
     frame: [[arrange, 'Fill', 'Stroke'], [...at, 'Radius', 'Stroke width']],
@@ -233,7 +233,9 @@ test('locked elements cannot be changed, and the rest of a selection can', async
 test('a slider or colour picker drag is one undo step', async () => {
   await open([rect('a')])
   await row('a').click()
-  const slider = props().getByLabel('Opacity'), b = (await slider.boundingBox())!
+  const slider = props().getByLabel('Opacity')
+  await slider.scrollIntoViewIfNeeded()
+  const b = (await slider.boundingBox())!
   const pull = async (from: number, to: number) => {
     await page.mouse.move(b.x + b.width * from, b.y + b.height / 2)
     await page.mouse.down()

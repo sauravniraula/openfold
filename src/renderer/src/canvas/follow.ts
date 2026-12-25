@@ -49,7 +49,8 @@ export function follow(prev: Layers, next: Layers, { known, live, held, movers, 
     if (!synced) return prev
     all = synced
   }
-  const elements = resolveBindings(arrange(all.elements, all.groups, held))
+  const alone = (e: El): El => ((e.fillWidth || e.fillHeight) && !e.frameId ? { ...e, fillWidth: undefined, fillHeight: undefined } : e)
+  const elements = resolveBindings(arrange(all.elements.map(alone), all.groups, held))
   const old = new Map(prev.elements.map((e) => [e.id, e])), older = reuse === prev.elements ? old : new Map(reuse.map((e) => [e.id, e]))
   const keep = (e: El) => [older.get(e.id), old.get(e.id)].find((o) => o && alike(o, e)) ?? e, oldGroups = new Map(prev.groups.map((g) => [g.id, g]))
   return {

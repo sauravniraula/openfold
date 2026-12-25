@@ -43,6 +43,10 @@ PDF and PNG files show PingFang, which Apple stores in a format of its own, in a
 
 The app only contacts Google when you open the font list or pick a Google font.
 
+## SVG
+
+Paste SVG markup on a board, such as an icon copied from a site or a design tool, and it becomes ordinary shapes, paths and lines in one folder, ready to recolour and edit. An SVG file dropped on a board stays an image; right-click it and choose **Convert to shapes** to do the same with it. A message names what a board has no equivalent for, such as filters, patterns, masks and text.
+
 ## Testing
 
 ```sh

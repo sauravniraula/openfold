@@ -3,18 +3,20 @@ import { memo, useRef } from 'react'
 import { isFolder } from './arrange'
 import { ArrangeActions, GroupActions } from './ArrangeActions'
 import { withFrameContents, type Board, type BoardState } from './board'
-import { freedom, isMain } from './components'
+import { freedom, isMain, sizedFrame } from './components'
 import { shortcut } from './ContextMenu'
 import { bounds, center, rotate, scaleInto, translate, union } from './geometry'
+import { isAuto } from './layout'
 import { ComponentControls, LayoutControls } from './LinkControls'
-import { BOLD, MAX_LINE, MAX_SPACING, MIN_LINE, MIN_SPACING, SHAPES, type Box, type Dash, type El, type TextEl } from './model'
+import { BOLD, MAX_LINE, MAX_LINES, MAX_SPACING, MIN_LINE, MIN_SPACING, SHAPES, type Box, type Dash, type El, type TextEl } from './model'
 import { fitText, LINE_HEIGHT, refit, REFLOWS, restyle } from './svg'
 import { byPointer, panelInput, sameState } from './Toolbar'
 import { BoardColors, ThemeControl, WithPalette } from './ColorControls'
 import { colored } from './colors'
 import { Color, Num, same } from './fields'
 import { FontPicker } from './FontPicker'
-import { BlendControl, Corners, Effects, FillType, hasRadius, Strokes, StrokeSide } from './LookControls'
+import { SizeControls, TitleControl } from './FrameControls'
+import { BlendControl, Corners, Effects, FillType, hasRadius, LineEnds, Strokes, StrokeSide } from './LookControls'
 import { ClipControl, ImageControls } from './ImageControls'
 import { ShapeActions } from './ShapeControls'
 import { looks } from './text'
@@ -88,8 +90,9 @@ export const Inspector = memo(function Inspector({ board, state }: { board: Boar
   const btn = (label: string, Icon: typeof Copy, fn: () => void, { pressed, disabled }: { pressed?: boolean; disabled?: boolean } = {}) =>
     <button key={label} title={label} aria-label={label} aria-pressed={pressed} disabled={disabled} onClick={fn}><Icon size={16} /></button>
 
-  // A single element shows its own box. Several show the box around them, as on the canvas.
-  const box: Box | null = one ? (one.type === 'line' ? null : one) : union(items.map(bounds))
+  // A single element shows its own box, and an instance that can have a size of its own that of its frame. Several show the box around them, as on the canvas.
+  const own = sizedFrame(state, items)
+  const box: Box | null = own ?? (one ? (one.type === 'line' ? null : one) : union(items.map(bounds)))
   const move = (key: 'x' | 'y', to: number) => {
     // Whatever sits on a frame moves with it, as when dragging.
     const moving = withFrameContents(board.get().elements, ids)
@@ -98,7 +101,8 @@ export const Inspector = memo(function Inspector({ board, state }: { board: Boar
   }
   const size = (key: 'w' | 'h', to: number) => {
     const from = box!
-    if (one) change(key, (e) => refit(resized(e, key === 'w' ? to : e.w, key === 'h' ? to : e.h)))
+    if (own) board.patch([own.id], (e) => resized(e, key === 'w' ? to : e.w, key === 'h' ? to : e.h), `${key}:${own.id}`)
+    else if (one) change(key, (e) => refit(resized(e, key === 'w' ? to : e.w, key === 'h' ? to : e.h)))
     else if (from[key]) change(key, (e) => refit(scaleInto(e, from, { x: from.x, y: from.y, w: from.w, h: from.h, [key]: to })))
   }
   const smallest = one?.type === 'doc' ? 120 : 1
@@ -150,13 +154,16 @@ export const Inspector = memo(function Inspector({ board, state }: { board: Boar
           {box && <div className="grid2">
             <Num label="X" value={box.x} disabled={!can.move} onChange={(v) => move('x', v)} />
             <Num label="Y" value={box.y} disabled={!can.move} onChange={(v) => move('y', v)} />
-            <Num label="W" name="Width" value={box.w} min={smallest} disabled={!can.size} onChange={(v) => size('w', v)} />
+            <Num label="W" name="Width" value={box.w} min={smallest} disabled={!can.size && !own} onChange={(v) => size('w', v)} />
             {/* The height of a text box follows from its text. */}
-            {one?.type !== 'text' && <Num label="H" name="Height" value={box.h} min={smallest} disabled={!can.size} onChange={(v) => size('h', v)} />}
+            {one?.type !== 'text' && <Num label="H" name="Height" value={box.h} min={smallest} disabled={!can.size && !own} onChange={(v) => size('h', v)} />}
             {one && <Num label="Angle" name="Rotation" value={one.rotation} disabled={!can.size} onChange={(v) => change('rotation', (e) => ({ ...e, rotation: ((v % 360) + 360) % 360 }))} />}
             {rounded.length > 0 && <Num label="Radius" value={rounded.some((e) => 'radii' in e && e.radii) ? null : same(rounded.map((e) => e.radius ?? 0))} min={0} onChange={(radius) => change('radius', (e) => (hasRadius(e) ? ({ ...e, radius, ...('radii' in e ? { radii: undefined } : {}) } as El) : e))} />}
           </div>}
+          {/* Frames with auto layout have this among its settings. */}
+          {(own || (can.size && !items.some(isAuto))) && <SizeControls board={board} items={own ? [own] : items} of="Element" />}
           <Corners items={rounded} change={change} />
+          <TitleControl items={items} change={change} />
         </section>}
         {sel.length > 0 && <LayoutControls board={board} items={items} />}
         {(drawing ? SHAPE_TOOLS.has(tool) : fills.length > 0) && <section><FillType items={fills} change={change} onPick={endDrag} />{!fills.some((e) => 'gradient' in e && e.gradient) && <Color label="Fill" none={drawing || fills.some(isArea)} value={drawing ? style.fill : same(fills.map((e) => e.fill))} link={drawing ? undefined : same(fills.map((e) => e.refs?.fill))} onPick={endDrag} onChange={(fill, live, ref) => {
@@ -184,6 +191,7 @@ export const Inspector = memo(function Inspector({ board, state }: { board: Boar
           </div>
           <StrokeSide items={drawing ? [] : items.filter(canBeBare)} change={change} />
           {!drawing && <Strokes items={items} change={change} onPick={endDrag} />}
+          <LineEnds items={drawing ? [] : items} change={change} />
           <VectorControls board={board} state={state} items={items} />
           {lines.length > 0 && <div className="checks">
             {(['startArrow', 'endArrow'] as const).map((k) => {
@@ -206,6 +214,7 @@ export const Inspector = memo(function Inspector({ board, state }: { board: Boar
             <Num label="Weight" name="Text weight" value={weight} min={1} max={1000} step={100} onChange={(w) => paint('weight', { weight: Math.round(w) })} />
             <Num label="Line" name="Line height" value={same(texts.map((e) => e.lineHeight ?? LINE_HEIGHT))} min={MIN_LINE} max={MAX_LINE} step={0.05} onChange={(lineHeight) => setText('lineHeight', { lineHeight: lineHeight === LINE_HEIGHT ? undefined : lineHeight })} />
             <Num label="Space %" name="Letter spacing" value={same(texts.map((e) => (e.letterSpacing ?? 0) * 100))} min={MIN_SPACING * 100} max={MAX_SPACING * 100} step={0.5} onChange={(v) => setText('letterSpacing', { letterSpacing: v / 100 || undefined })} />
+            <Num label="Lines" name="Maximum lines" none="All" value={same(texts.map((e) => e.maxLines ?? 0))} min={0} max={MAX_LINES} onChange={(v) => setText('maxLines', { maxLines: Math.round(v) || undefined })} />
           </div>
           <div className="row">
             {btn('Bold', Bold, () => toggleText(board, 'bold'), { pressed: look.every((l) => (l.weight ?? 0) >= BOLD) })}

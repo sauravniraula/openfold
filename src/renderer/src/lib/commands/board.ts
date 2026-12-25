@@ -1,5 +1,7 @@
 import { MAX_ZOOM, MIN_ZOOM, moveWith, withFrameContents, type Board } from '../../canvas/board'
+import { sizedFrame } from '../../canvas/components'
 import { bounds, center, intersects, lineWith, rotate, scaleInto, union } from '../../canvas/geometry'
+import { resized, SIDES, SIZE, withSizing } from '../../canvas/layout'
 import { masksOf } from '../../canvas/mask'
 import { MAX_COLORS } from '../../canvas/colors'
 import { cropFor, pictureSize } from '../../canvas/images'
@@ -176,7 +178,7 @@ export const boardCommands: Command[] = [
         for (const id of ids) {
           const e = next.get(id) ?? elementOf(board, id, `${at(i)}.ids`)
           if (e.locked && f.locked !== false && Object.keys(f).some((k) => !['name', 'locked', 'hidden'].includes(k))) throw new Error(`${at(i)}.ids: "${id}" is locked. Set locked to false in the same update to change it.`)
-          checkPart(e, fields, at(i))
+          checkPart(board, e, fields, at(i))
           let n = change(e, fields, at(i), (x) => next.get(x))
           const size = f.image_fit === 'crop' && !f.crop ? (got[i].size ?? sizes.get(id)) : undefined
           if (size && n.type === 'image' && !n.crop) n = { ...n, fit: undefined, crop: cropFor(n, size) }
@@ -192,7 +194,7 @@ export const boardCommands: Command[] = [
     'transform_elements', 'Moves, resizes and rotates elements together as one block, in one undo step. Moving or rotating a frame takes its contents along (resizing it does not), and attached connectors follow. A connector moved without the elements it is attached to comes loose. x, y, width and height describe the rectangle around the whole block.',
     object({
       document: DOCUMENT, ids: IDS, dx: number('Move right by this much.'), dy: number('Move down by this much.'), x: number('Move so the left edge is here.'), y: number('Move so the top edge is here.'),
-      width: number('New width. Give only width or only height to keep proportions, which also scales the font size of text elements.', 1), height: number('New height.', 1),
+      width: number('New width. Give only width or only height to keep proportions, which also scales the font size of text elements. An instance only changes the side you give, and its parts keep their font size.', 1), height: number('New height.', 1),
       rotate_by: number('Degrees clockwise around the centre of the block.'), snap: SNAP
     }, ['ids']),
     (a) => {
@@ -204,7 +206,12 @@ export const boardCommands: Command[] = [
       const next = new Map(els.map((e) => [e.id, e])), block = () => ids.map((id) => next.get(id)!)
       const edit = (fn: (e: El) => El) => { for (const id of ids) next.set(id, fn(next.get(id)!)) }
 
-      if (a.width !== undefined || a.height !== undefined) {
+      const own = a.width !== undefined || a.height !== undefined ? sizedFrame(board.get(), block()) : undefined
+      if (own) {
+        // Its parts are arranged in the new size. A side that is not given goes on following the content or the main component.
+        const n = resized(own, a.width ?? own.w, a.height ?? own.h)
+        next.set(own.id, SIDES.reduce<El>((e, k) => (a[SIZE[k]] === undefined ? e : withSizing(e, k, 'fixed')), n))
+      } else if (a.width !== undefined || a.height !== undefined) {
         const [one, more] = block(), box: Box = more || one.type === 'line' ? union(block().map(bounds))! : { x: one.x, y: one.y, w: one.w, h: one.h }
         if ((a.width === undefined && !box.h) || (a.height === undefined && !box.w)) throw new Error('The block is a flat line in that direction and cannot be scaled in proportion.')
         const kx = a.width !== undefined ? a.width / (box.w || 1) : a.height! / box.h, even = a.width === undefined || a.height === undefined

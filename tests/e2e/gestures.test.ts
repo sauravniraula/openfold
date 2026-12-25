@@ -604,6 +604,7 @@ test.describe('keyboard', () => {
   test('shortcuts work again right after using a slider', async () => {
     await open([rect('a', 0, 0)])
     await click(50, 40)
+    await page.getByLabel('Opacity').scrollIntoViewIfNeeded()
     const s = (await page.getByLabel('Opacity').boundingBox())!
     await page.mouse.click(s.x + s.width / 2, s.y + s.height / 2)
     expect((await byId()).a.opacity).toBeLessThan(0.7)

@@ -8,6 +8,9 @@ export type ShapeKind =
   | 'rect' | 'ellipse' | 'diamond' | 'triangle' | 'star' | 'right-triangle' | 'pentagon' | 'hexagon' | 'octagon' | 'parallelogram' | 'trapezoid'
   | 'cylinder' | 'cloud' | 'speech-bubble' | 'heart' | 'cross' | 'block-arrow'
 export type Dash = 'solid' | 'dashed' | 'dotted'
+export const CAPS = ['butt', 'round', 'square'] as const, JOINS = ['miter', 'round', 'bevel'] as const
+export type Cap = (typeof CAPS)[number]
+export type Join = (typeof JOINS)[number]
 export interface Pt { x: number; y: number }
 export interface Box { x: number; y: number; w: number; h: number }
 
@@ -50,6 +53,9 @@ interface Base extends Box {
   frameId?: string
   /** Which named colours the fill, the stroke and the text are. See colors.ts. */
   refs?: Refs
+  /** Takes the free space of that frame, along or across its direction, instead of having a size of its own. */
+  fillWidth?: boolean
+  fillHeight?: boolean
   /** In an instance of a component: the element this one copies, and which fields are its own. */
   source?: string
   overrides?: Override[]
@@ -69,6 +75,8 @@ interface Paint {
 }
 /** Boxes can have a stroke of another width on each side. `strokeWidth` is the widest then, for versions that do not know this. */
 interface Sided { strokeWidths?: Sides }
+/** How a line ends and turns. Without them corners are round, and so are ends, except those of dashes. */
+interface Ends { cap?: Cap; join?: Join }
 /** The drawing is mirrored inside its box. Text in it never is. */
 interface Flip { flipX?: boolean; flipY?: boolean }
 export interface TextStyle {
@@ -79,6 +87,8 @@ export interface TextStyle {
   lineHeight?: number
   /** Space added after each character as a share of the font size, or taken away when negative. */
   letterSpacing?: number
+  /** Shows only this many lines and ends the last one in "…". `text` keeps all of it. */
+  maxLines?: number
   /** Parts with a weight, colour or line of their own. */
   spans?: Span[]
   /** A font family. Without one, the font of the interface is used. */
@@ -97,12 +107,12 @@ export function readFont(v: unknown): string | undefined {
 export interface ShapeEl extends Base, Paint, Sided, TextStyle, Flip { type: 'shape'; shape: ShapeKind; radius: number; radii?: Corners }
 export interface StickyEl extends Base, TextStyle { type: 'sticky'; fill: string }
 export interface TextEl extends Base, TextStyle { type: 'text' }
-export interface FrameEl extends Base, Paint, Sided, Rounded { type: 'frame'; layout?: AutoLayout; /** Which values named colours have on it. That of the frame around it when absent. */ theme?: 'light' | 'dark'; /** Shows what is on it only inside its outline. See mask.ts. */ clip?: true }
+export interface FrameEl extends Base, Paint, Sided, Rounded { type: 'frame'; layout?: AutoLayout; /** Which values named colours have on it. That of the frame around it when absent. */ theme?: 'light' | 'dark'; /** Shows what is on it only inside its outline. See mask.ts. */ clip?: true; /** Leaves out the title above it. */ hideTitle?: boolean }
 /** The outline of a new frame. Files of version 0.3 and older do not have one, because it could not be changed. */
 export const FRAME_LINE = { stroke: '#c9ced8', strokeWidth: 1, dash: 'solid' } as const
 /** Points are relative to x/y and normalized to the box, so resizing just scales them. */
 export interface DrawEl extends Base { type: 'draw'; points: [number, number, number][]; stroke: string; strokeWidth: number }
-export interface LineEl extends Base {
+export interface LineEl extends Base, Ends {
   type: 'line'; a: Pt; b: Pt; aBind?: Bind; bBind?: Bind
   stroke: string; strokeWidth: number; dash: Dash; startArrow: boolean; endArrow: boolean
   /** Straight when absent. */
@@ -116,7 +126,7 @@ export interface LineEl extends Base {
   via?: Pt[]
 }
 /** Points are normalized to the box like those of a drawing. The box is the exact extent of the curves; control points may lie outside. */
-export interface PathEl extends Base, Paint {
+export interface PathEl extends Base, Paint, Ends {
   type: 'path'; points: PathPt[]; closed: boolean; /** Rounds the corners between straight pieces. */ radius?: number
   /** More outlines, such as holes and separate parts, in the same space as `points`. A hole runs the other way round than what is around it. */
   subpaths?: PathPt[][]
@@ -265,6 +275,7 @@ const color = (v: unknown, or: string) => (typeof v === 'string' && /^[#\w(),.%\
 const strokeOf = (e: Raw) => ({ stroke: color(e.stroke, '#1f2430'), strokeWidth: atLeast(e.strokeWidth, 0, 2) })
 const flipOf = (e: Raw) => ({ flipX: e.flipX === true || undefined, flipY: e.flipY === true || undefined })
 const dashOf = (e: Raw) => oneOf<Dash>(e.dash, ['solid', 'dashed', 'dotted'], 'solid')
+const endsOf = (e: Raw) => ({ cap: CAPS.find((c) => c === e.cap), join: JOINS.find((j) => j === e.join) })
 const between = (v: unknown, min: number, max: number, or: number) => (isNum(v) ? Math.max(min, Math.min(max, v)) : or)
 /** Links to named colours. Whether they hold is checked with the list of colours. */
 const refOf = (v: Raw) => (typeof v.ref === 'string' && v.ref ? { ref: v.ref } : {})
@@ -324,12 +335,13 @@ function spansOf(v: unknown, text: string): Span[] | undefined {
     if (isObj(s)) out = paintSpans(text, out, at(s.from), at(s.to), { ...(isNum(s.weight) ? { weight: Math.round(between(s.weight, 1, 1000, REGULAR)) } : {}), ...(s.color ? { color: color(s.color, ''), ...refOf(s) } : {}), ...(s.underline === true ? { underline: true } : {}), ...(s.strike === true ? { strike: true } : {}) })
   return out
 }
-export const MIN_LINE = 0.5, MAX_LINE = 10, MIN_SPACING = -1, MAX_SPACING = 10
+export const MIN_LINE = 0.5, MAX_LINE = 10, MIN_SPACING = -1, MAX_SPACING = 10, MAX_LINES = 1000
 const textOf = (e: Raw, align: TextStyle['align']) => ({
   text: str(e.text), fontSize: isNum(e.fontSize) && e.fontSize > 0 ? e.fontSize : 16, color: color(e.color, '#1f2430'),
   align: oneOf<TextStyle['align']>(e.align, ['left', 'center', 'right'], align), font: readFont(e.font), spans: spansOf(e.spans, str(e.text)),
   weight: weightFrom(e), lineHeight: isNum(e.lineHeight) ? between(e.lineHeight, MIN_LINE, MAX_LINE, 1) : undefined,
-  letterSpacing: (isNum(e.letterSpacing) && between(e.letterSpacing, MIN_SPACING, MAX_SPACING, 0)) || undefined
+  letterSpacing: (isNum(e.letterSpacing) && between(e.letterSpacing, MIN_SPACING, MAX_SPACING, 0)) || undefined,
+  maxLines: isNum(e.maxLines) && e.maxLines >= 1 ? Math.min(MAX_LINES, Math.round(e.maxLines)) : undefined
 })
 const bindOf = (v: unknown): Bind | undefined =>
   isObj(v) && typeof v.id === 'string' && isNum(v.nx) && isNum(v.ny) ? { id: v.id, nx: v.nx, ny: v.ny } : undefined
@@ -337,7 +349,7 @@ const bindOf = (v: unknown): Bind | undefined =>
 const TYPE_FIELDS = new Set([
   'shape', 'radius', 'fill', 'stroke', 'strokeWidth', 'dash', 'text', 'fontSize', 'color', 'align', 'bold', 'weight', 'lineHeight', 'letterSpacing', 'spans', 'font', 'points',
   'a', 'b', 'aBind', 'bBind', 'startArrow', 'endArrow', 'route', 'bend', 'via', 'closed', 'src', 'kind', 'title', 'content', 'flipX', 'flipY',
-  'radii', 'gradient', 'strokeAlign', 'strokeWidths', 'strokes', 'subpaths', 'mask', 'layout', 'theme', 'clip', 'fit', 'crop'
+  'radii', 'gradient', 'strokeAlign', 'strokeWidths', 'strokes', 'subpaths', 'mask', 'layout', 'theme', 'clip', 'fit', 'crop', 'cap', 'join', 'maxLines', 'hideTitle'
 ])
 
 /**
@@ -352,6 +364,7 @@ function readElement(e: unknown): El | null {
   const base = {
     ...rest, name: str(e.name) || undefined, groupId: str(e.groupId) || undefined,
     frameId: str(e.frameId) || undefined, refs: refsOf(e.refs), source: str(e.source) || undefined, overrides: readOverrides(e.overrides),
+    fillWidth: e.fillWidth === true || undefined, fillHeight: e.fillHeight === true || undefined,
     effects: effectsOf(e.effects), blend: e.blend === 'normal' ? undefined : BLENDS.find((b) => b === e.blend),
     opacity: Math.min(1, atLeast(e.opacity, 0, 1)), locked: e.locked === true || undefined, hidden: e.hidden === true || undefined,
     // It belongs to a folder. Without one it would do nothing, and come to life when put into some folder later.
@@ -364,7 +377,7 @@ function readElement(e: unknown): El | null {
       return { ...base, type: 'shape', shape: oneOf(e.shape, SHAPES, 'rect'), fill: color(e.fill, '#ffffff'), ...strokeOf(e), dash: dashOf(e), radius: atLeast(e.radius, 0, 0), radii: radiiOf(e), ...paintOf(e), ...(e.shape === 'rect' ? { strokeWidths: sidesOf(e) } : {}), ...textOf(e, 'center'), ...flipOf(e) }
     case 'sticky': return { ...base, type: 'sticky', fill: color(e.fill, '#ffe58a'), ...textOf(e, 'left') }
     case 'text': return { ...base, type: 'text', ...textOf(e, 'left') }
-    case 'frame': return { ...base, type: 'frame', fill: color(e.fill, '#ffffff'), stroke: color(e.stroke, FRAME_LINE.stroke), strokeWidth: atLeast(e.strokeWidth, 0, FRAME_LINE.strokeWidth), dash: dashOf(e), ...paintOf(e), strokeWidths: sidesOf(e), radius: radiusOf(e), radii: radiiOf(e), layout: readLayout(e.layout), theme: e.theme === 'light' || e.theme === 'dark' ? e.theme : undefined, clip: e.clip === true || undefined }
+    case 'frame': return { ...base, type: 'frame', fill: color(e.fill, '#ffffff'), stroke: color(e.stroke, FRAME_LINE.stroke), strokeWidth: atLeast(e.strokeWidth, 0, FRAME_LINE.strokeWidth), dash: dashOf(e), ...paintOf(e), strokeWidths: sidesOf(e), radius: radiusOf(e), radii: radiiOf(e), layout: readLayout(e.layout), theme: e.theme === 'light' || e.theme === 'dark' ? e.theme : undefined, clip: e.clip === true || undefined, hideTitle: e.hideTitle === true || undefined }
     case 'draw': {
       const all: unknown = e.points
       if (!Array.isArray(all) || !all.length || !all.every((p) => Array.isArray(p) && isNum(p[0]) && isNum(p[1]))) return null
@@ -374,7 +387,7 @@ function readElement(e: unknown): El | null {
     }
     case 'line': {
       if (!isPt(e.a) || !isPt(e.b)) return null
-      const line: LineEl = { ...base, type: 'line', a: e.a, b: e.b, aBind: bindOf(e.aBind), bBind: bindOf(e.bBind), ...strokeOf(e), dash: dashOf(e), startArrow: e.startArrow === true, endArrow: e.endArrow === true }
+      const line: LineEl = { ...base, type: 'line', a: e.a, b: e.b, aBind: bindOf(e.aBind), bBind: bindOf(e.bBind), ...strokeOf(e), dash: dashOf(e), ...endsOf(e), startArrow: e.startArrow === true, endArrow: e.endArrow === true }
       if (e.route === 'curve') Object.assign(line, { route: 'curve', bend: isPt(e.bend) ? near(e.bend, 1e4) : undefined })
       if (e.route === 'elbow') line.route = 'elbow'
       return lineWith(line, near(line.a), near(line.b))
@@ -391,7 +404,7 @@ function readElement(e: unknown): El | null {
       let room = MAX_SUBPATH_POINTS
       // A damaged outline is left out, the rest of the path is still worth having.
       const more = (Array.isArray(e.subpaths) ? e.subpaths.slice(0, MAX_SUBPATHS) : []).filter((r: unknown): r is PathPt[] => Array.isArray(r) && r.length > 1 && r.length <= MAX_PATH_POINTS && r.every(isPt) && (room -= r.length) >= 0)
-      const path: PathEl = { ...base, ...near(base), w: Math.max(0.01, Math.min(FAR, base.w)), h: Math.max(0.01, Math.min(FAR, base.h)), type: 'path', points, subpaths: more.length ? more.map((r) => r.map(read)) : undefined, closed: e.closed === true, fill: color(e.fill, 'none'), ...strokeOf(e), dash: dashOf(e), radius: radiusOf(e), ...paintOf(e) }
+      const path: PathEl = { ...base, ...near(base), w: Math.max(0.01, Math.min(FAR, base.w)), h: Math.max(0.01, Math.min(FAR, base.h)), type: 'path', points, subpaths: more.length ? more.map((r) => r.map(read)) : undefined, closed: e.closed === true, fill: color(e.fill, 'none'), ...strokeOf(e), dash: dashOf(e), ...endsOf(e), radius: radiusOf(e), ...paintOf(e) }
       // Hit testing and snapping rely on the box, so one that does not fit its curves is measured again.
       const fit = fitPath(path, pathPoints(path)), off = (p: number, q: number, size: number) => Math.abs(p - q) > Math.max(0.02, size * 1e-3)
       return off(fit.x, path.x, path.w) || off(fit.y, path.y, path.h) || off(fit.w, path.w, path.w) || off(fit.h, path.h, path.h) ? fit : path
