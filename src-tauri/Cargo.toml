@@ -3,6 +3,7 @@ name = "openfold"
 version = "0.1.0"
 description = "Desktop editor for Markdown, HTML and edgeless canvas documents"
 authors = ["Saurav Niraula"]
+license = "MIT"
 edition = "2021"
 
 [lib]

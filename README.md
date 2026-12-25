@@ -113,3 +113,7 @@ The Export menu saves the current document as PDF, PNG, SVG or HTML. On a board 
 | HTML | A4 pages | One tall image, 2560 pixels wide | One image of the page inside an SVG file | The document itself; files it links to are not included |
 
 Very large boards are scaled down to fit the limits of PDF pages and PNG images.
+
+## License
+
+[MIT](LICENSE). The interface font, Schibsted Grotesk, has its own license, the [SIL Open Font License](src/renderer/src/fonts/OFL.txt).

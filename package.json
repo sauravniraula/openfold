@@ -3,6 +3,7 @@
   "version": "0.1.0",
   "description": "Desktop editor for Markdown, HTML and edgeless canvas documents",
   "author": "Saurav Niraula",
+  "license": "MIT",
   "private": true,
   "scripts": {
     "dev": "tauri dev",
