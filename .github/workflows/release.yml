@@ -91,6 +91,8 @@ jobs:
           EOF
           xvfb-run -a -s '-screen 0 1360x860x24' dbus-run-session -- bash open.sh || { cat app.log; exit 1; }
           cat app.log
+          # The app makes its library on first start, also where no documents folder was set up.
+          test -d "$HOME/Documents/Openfold"
           # An empty window has next to no colours.
           test "$(identify -format %k screen.png)" -gt 100
 
@@ -104,7 +106,8 @@ jobs:
 
   release:
     name: Publish the release
-    if: startsWith(github.ref, 'refs/tags/')
+    # GitHub does not always have a Mac to spare. The release then comes out without the .dmg, which can be added later.
+    if: always() && startsWith(github.ref, 'refs/tags/')
     needs: build
     runs-on: ubuntu-latest
     permissions:
@@ -118,6 +121,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           cd installers
+          # Only builds that passed every step leave installers. Both Linux ones have to be there.
+          test "$(ls *.deb *.rpm *.AppImage | wc -l)" -eq 6
           sha256sum * > SHA256SUMS.txt
           cat SHA256SUMS.txt
           gh release create "$GITHUB_REF_NAME" * --title "Openfold ${GITHUB_REF_NAME#v}" --notes-file ../.github/release-notes.md --verify-tag

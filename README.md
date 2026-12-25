@@ -56,7 +56,7 @@ node --test --test-concurrency=1 tests/native/*.test.mjs
 npm run tauri build
 ```
 
-This builds an installer for the system it runs on. To publish a release, set the version in `package.json`, `src-tauri/Cargo.toml` and `src-tauri/tauri.conf.json`, describe it in `.github/release-notes.md`, and push a tag such as `v0.2.0`. GitHub then builds, tests and publishes all installers. The app icon is drawn in `build/icon.svg`; `build/icon.png` is the 1024 × 1024 version that the platform icons are generated from.
+This builds an installer for the system it runs on. To publish a release, set the version in `package.json`, `src-tauri/Cargo.toml` and `src-tauri/tauri.conf.json`, describe it in `.github/release-notes.md`, and push a tag such as `v0.2.0`. GitHub then builds, tests and publishes the installers. When it has no Mac free, the release comes out without the `.dmg`; build it on a Mac and add it with `gh release upload`, along with a new `SHA256SUMS.txt`. The app icon is drawn in `build/icon.svg`; `build/icon.png` is the 1024 × 1024 version that the platform icons are generated from.
 
 ## AI apps (MCP)
 

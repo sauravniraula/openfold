@@ -368,7 +368,9 @@ fn place(app: &AppHandle) -> Reply<PathBuf> {
     if std::env::var_os("OPENFOLD_DATA_DIR").is_some() {
         return Ok(crate::data_dir(app)?.join(name));
     }
-    app.path().document_dir().map(|d| d.join(name)).map_err(|e| e.to_string())
+    // Linux only knows the documents folder once a desktop has set it up. Without that, it is where it usually is.
+    let documents = app.path().document_dir().or_else(|_| app.path().home_dir().map(|home| home.join("Documents")));
+    documents.map(|d| d.join(name)).map_err(|e| e.to_string())
 }
 
 fn open(app: &AppHandle, path: &Path) -> Reply<Workspace> {
