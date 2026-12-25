@@ -270,6 +270,32 @@ native('stays running in the background when asked to', {}, async (app) => {
   assert.equal(existsSync(plist), false)
 })
 
+native('adds a font file, shows and measures text in it, and keeps it', {}, async (app) => {
+  await app.menu('New Canvas')
+  await until('a board', () => app.eval(`!!document.querySelector('.canvas')`))
+  const { system } = await app.run('return window.api.fontList()')
+  assert.ok(system.includes('Helvetica') && system.includes('Courier New') && !system.some((n) => n.startsWith('.')), 'the installed fonts are listed')
+  // A copy under a name of its own, so that nothing on this Mac can stand in for it.
+  const file = join(app.data, 'Own.ttf'), bytes = readFileSync('/System/Library/Fonts/Supplemental/Courier New.ttf')
+  const own = Buffer.from(bytes.toString('latin1').replaceAll('C\0o\0u\0r\0i\0e\0r\0 \0N\0e\0w', 'O\0p\0e\0n\0f\0o\0l\0d\0 \0O\0w').replaceAll('Courier New', 'Openfold Ow'), 'latin1')
+  writeFileSync(file, own)
+  await app.run('window.picked = window.api.fontImport(); return true')
+  await app.choose(file)
+  assert.deepEqual(await app.run('return window.picked'), ['Openfold Ow'])
+  assert.deepEqual((await app.run('return window.api.fontList()')).added.map((f) => [f.family, f.source, f.faces.length]), [['Openfold Ow', 'file', 1]])
+  const svg = (font) => `<svg xmlns="http://www.w3.org/2000/svg" width="300" height="40"><text x="5" y="28" font-size="24" font-family="'${font}', sans-serif">iiii WWWW</text></svg>`
+  const png = (font) => app.run(`return [...await window.api.svgToPng(${JSON.stringify(svg(font))}, 1)].join()`)
+  assert.equal(await png('Openfold Ow'), await png('Courier New'))
+  assert.notEqual(await png('Openfold Ow'), await png('No Such Font'))
+  // The page finds it by itself when it starts again.
+  await app.eval('location.reload()')
+  await sleep(1500)
+  await until('the font in the page', () => app.eval(`[...document.fonts].some((f) => f.family.includes('Openfold Ow') && f.status === 'loaded')`))
+  await until('the font in the measuring frame', () => app.eval(`[...document.querySelectorAll('iframe[aria-hidden]')].some((f) => [...f.contentDocument.fonts].some((x) => x.family.includes('Openfold Ow') && x.status === 'loaded'))`))
+  await app.run(`await window.api.fontRemove('Openfold Ow'); return true`)
+  assert.deepEqual((await app.run('return window.api.fontList()')).added, [])
+})
+
 // Only here: the web view of macOS has missed style changes that the one in the interface tests notices.
 native('panels hide and show, from their buttons and from the menu', {}, async (app) => {
   await app.menu('New Canvas')

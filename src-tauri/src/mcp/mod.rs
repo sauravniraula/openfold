@@ -226,6 +226,12 @@ pub fn mcp_read_file(mcp: State<Mcp>, path: String) -> Reply<tauri::ipc::Respons
     read_image(&agent_path(&mcp, &path)?).map(tauri::ipc::Response::new)
 }
 
+/// Adds a font file and returns the names of its families.
+#[tauri::command(async)]
+pub fn mcp_add_font(app: AppHandle, mcp: State<Mcp>, path: String) -> Reply<Vec<String>> {
+    crate::typefaces::add_path(&app, agent_path(&mcp, &path)?)
+}
+
 fn read_image(path: &Path) -> Reply<Vec<u8>> {
     // A link is judged by the file it leads to.
     let real = std::fs::canonicalize(path).map_err(|e| describe(path, &e))?;

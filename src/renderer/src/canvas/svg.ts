@@ -7,7 +7,10 @@ import { boxSegs, cornerRadii, isCurved, lidSegs, outlineSegs, roundSegs, shapeP
 
 export { shapePoints }
 
-export const FONT = `Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif`
+/** Only fonts that come with a system: any other name could be added by the person, and would then change all text. */
+export const FONT = `-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Helvetica Neue', Arial, sans-serif`
+/** The CSS list for a chosen family. What it lacks, or all of it where it is not installed, falls back to the usual font. */
+export const fontStack = (font?: string) => (font ? `'${font}', ${FONT}` : FONT)
 export const LINE_HEIGHT = 1.35
 export const TEXT_PAD = 12
 /** Text boxes stop growing sideways here and wrap instead. */
@@ -23,11 +26,14 @@ const n = (v: number) => String(Math.round(v * 100) / 100)
 const fine = (v: number) => String(Math.round(v * 1e4) / 1e4)
 
 /** One look for the editing textarea and the layout probe, so text never moves when editing starts or ends. */
-export const textCss = (e: Pick<TextStyle, 'fontSize' | 'bold' | 'align'>) => ({
-  font: `${e.bold ? 600 : 400} ${e.fontSize}px/${LINE_HEIGHT} ${FONT}`, textAlign: e.align,
+type Face = Pick<TextStyle, 'fontSize' | 'bold' | 'align' | 'font'>
+export const textCss = (e: Face) => ({
+  font: `${e.bold ? 600 : 400} ${e.fontSize}px/${LINE_HEIGHT} ${fontStack(e.font)}`, textAlign: e.align,
   whiteSpace: 'pre-wrap', overflowWrap: 'break-word', hyphens: 'none', WebkitHyphens: 'none', tabSize: 8,
   // Keeps glyph widths identical at every zoom level.
-  textRendering: 'geometricPrecision'
+  textRendering: 'geometricPrecision',
+  // The exporters do not thicken a font that has no bold, so the screen does not either.
+  fontSynthesis: e.font ? 'none' : 'weight style'
 }) as const
 
 /** A piece of a line that is placed on its own. `y` is the baseline. */
@@ -60,8 +66,8 @@ function createProbe(): HTMLElement {
  * Lays text out with the browser's own engine, since only that breaks lines exactly like the textarea
  * does (CJK, emoji, hyphens, tabs, bidi). Without a width it only breaks at newlines.
  */
-function layoutText(text: string, width: number | null, style: Pick<TextStyle, 'fontSize' | 'bold' | 'align'>): Layout {
-  const key = `${width}|${style.fontSize}|${!!style.bold}|${style.align}|${text}`
+function layoutText(text: string, width: number | null, style: Face): Layout {
+  const key = `${width}|${style.fontSize}|${!!style.bold}|${style.align}|${style.font ?? ''}|${text}`
   const known = layouts.get(key)
   if (known) return known
   probe ??= createProbe()
@@ -123,12 +129,19 @@ function layoutText(text: string, width: number | null, style: Pick<TextStyle, '
   return layout
 }
 
-/** Width of the longest line. */
-export const measureText = (text: string, size: number, bold?: boolean): number =>
-  layoutText(text, null, { fontSize: size, bold, align: 'left' }).width
+/** The frame text is measured in. It has fonts of its own. */
+export function measuringWindow(): Window & typeof globalThis {
+  probe ??= createProbe()
+  return probe.ownerDocument.defaultView!
+}
+export const forgetMeasured = (): void => layouts.clear()
 
-export const textHeight = (text: string, width: number, size: number, bold?: boolean): number =>
-  Math.ceil(layoutText(text, width, { fontSize: size, bold, align: 'left' }).height)
+/** Width of the longest line. */
+export const measureText = (text: string, size: number, bold?: boolean, font?: string): number =>
+  layoutText(text, null, { fontSize: size, bold, font, align: 'left' }).width
+
+export const textHeight = (text: string, width: number, size: number, bold?: boolean, font?: string): number =>
+  Math.ceil(layoutText(text, width, { fontSize: size, bold, font, align: 'left' }).height)
 
 type TextualEl = Extract<El, { text: string }>
 
@@ -147,10 +160,10 @@ export function textBox(e: TextualEl): Layout & { x: number; y: number; w: numbe
 export function fitText<T extends TextualEl>(from: T, to: T, minH = to.h): T {
   let w = to.w, h: number
   if (to.type === 'text') {
-    const hug = (e: TextualEl) => Math.min(TEXT_MAX, Math.ceil(measureText(e.text, e.fontSize, e.bold)) + 2)
+    const hug = (e: TextualEl) => Math.min(TEXT_MAX, Math.ceil(measureText(e.text, e.fontSize, e.bold, e.font)) + 2)
     // Scaling a box by its corner scales the spare 2px as well, hence the tolerance.
     if (Math.abs(from.w - hug(from)) <= 2 + from.fontSize * 0.12) w = hug(to)
-    h = textHeight(to.text, w, to.fontSize, to.bold)
+    h = textHeight(to.text, w, to.fontSize, to.bold, to.font)
   } else {
     // Some shapes keep only a part of their height free for text.
     const share = to.type === 'shape' && to.h ? textArea(to.shape, to.w, to.h).h / to.h : 1
@@ -174,7 +187,7 @@ function textSvg(e: TextualEl): string {
     const length = IS_WIDE.test(r.text) ? ` textLength="${n(r.right - r.left)}"` : ''
     return `<tspan x="${n(box.x + x)}" y="${n(box.y + r.y)}"${length}>${esc(r.text)}</tspan>`
   }).join('')
-  return `<text font-family="${esc(FONT)}" font-size="${esc(e.fontSize)}" font-weight="${e.bold ? 600 : 400}" fill="${esc(e.color)}" text-anchor="${anchor}" text-rendering="geometricPrecision" xml:space="preserve">${spans}</text>`
+  return `<text font-family="${esc(fontStack(e.font))}" font-size="${esc(e.fontSize)}" font-weight="${e.bold ? 600 : 400}" fill="${esc(e.color)}" text-anchor="${anchor}" text-rendering="geometricPrecision"${e.font ? ' style="font-synthesis:none"' : ''} xml:space="preserve">${spans}</text>`
 }
 
 /** Dashes are stretched slightly to fit the length: lines start and end on one, closed outlines show no seam. */

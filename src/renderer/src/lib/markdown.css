@@ -2,7 +2,7 @@
    solid backgrounds, borders, radii, text and images: no pseudo-elements, shadows, gradients or background images.
    The --md-* values exist only in the dark preview pane (theme.css). Everywhere else the light fallback applies. */
 .markdown-body {
-  font: 15px/1.6 Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+  font: 15px/1.6 -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Helvetica Neue', Arial, sans-serif;
   color: var(--md-ink, #222222);
   overflow-wrap: break-word;
 }

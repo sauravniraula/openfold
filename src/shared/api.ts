@@ -63,6 +63,14 @@ export interface McpApprovalRequest {
   expires: number
 }
 
+export interface AddedFont {
+  family: string
+  source: 'file' | 'google'
+  /** One file for each weight and slant. A variable font covers a range of weights. */
+  faces: { file: string; from: number; to: number; italic: boolean }[]
+}
+export interface GoogleFont { family: string; category: string }
+
 export interface Api {
   openDialog(): Promise<OpenedFile[]>
   /** Reads a file the user dropped on the window. */
@@ -99,6 +107,17 @@ export interface Api {
   onCommand(cb: (cmd: MenuCommand) => void): () => void
   onOpenFile(cb: (file: OpenedFile) => void): () => void
   onCloseRequest(cb: () => void): () => void
+  /** Installed families by name, and the fonts added to the app. */
+  fontList(): Promise<{ system: string[]; added: AddedFont[] }>
+  /** The bytes of a face of an added font. */
+  fontFile(file: string): Promise<Uint8Array>
+  /** Asks for font files and returns the families that were added. */
+  fontImport(): Promise<string[]>
+  fontRemove(family: string): Promise<void>
+  /** Families of Google Fonts, most used first. */
+  fontCatalog(): Promise<GoogleFont[]>
+  /** Downloads a family from Google Fonts and returns its exact name. */
+  fontGoogle(family: string): Promise<string>
   /** Newest first, without files that no longer exist. */
   recentFiles(): Promise<RecentFile[]>
   /** Puts an open document at the top and returns the new list. */
@@ -144,6 +163,8 @@ export interface Api {
   mcpApprovalReply(reply: { id: number; allow: boolean }): Promise<void>
   /** These take any full path and work only while an MCP call is running. */
   mcpOpenPath(path: string): Promise<OpenedFile>
+  /** Adds a font file. */
+  mcpAddFont(path: string): Promise<string[]>
   /** Images only. */
   mcpReadFile(path: string): Promise<Uint8Array>
   mcpWritePath(path: string, data: Uint8Array | string, overwrite: boolean): Promise<{ path: string; name: string; version?: string }>

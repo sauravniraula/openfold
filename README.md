@@ -21,6 +21,12 @@ npm install
 npm run tauri dev
 ```
 
+## Fonts
+
+Text on boards can use any font that is installed on your computer. The font list in the properties panel also adds your own `.ttf` and `.otf` files, and families from Google Fonts. Those are downloaded once, when you pick them, and work offline from then on. Added fonts are kept in the app, travel inside exported PDF, SVG and HTML files, and can be removed from the same list. A board opened on a computer without its font shows the usual one, and the list says that it is missing.
+
+The app only contacts Google when you open the font list or pick a Google font.
+
 ## Testing
 
 ```sh

@@ -292,7 +292,7 @@ fn measure(text: &str, runs: &[Run], attrs: &[String], look: &Look, fonts: &Font
         let _ = write!(svg, r#"<text id="{i}"{attrs}>{}</text>"#, escape(&text[run.range.clone()]));
     }
     svg.push_str("</svg>");
-    let options = usvg::Options { fontdb: fonts.db.clone(), font_resolver: super::fonts::resolver(), ..Default::default() };
+    let options = usvg::Options { fontdb: fonts.db.clone(), font_resolver: fonts.resolver(), ..Default::default() };
     let tree = usvg::Tree::from_str(&svg, &options).map_err(|e| format!("The text could not be measured: {e}"))?;
 
     let spacing = |run: &Run| look.spacing + fonts.tracking(run.font.id, look.size) * look.size;

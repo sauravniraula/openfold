@@ -1,0 +1,19 @@
+Openfold is an editor for Markdown, HTML and edgeless boards, with a built-in MCP server.
+
+**New**
+
+- Fonts for text on boards: every font installed on your computer, your own `.ttf` and `.otf` files, and Google Fonts. Google fonts are downloaded once and then work offline. Exported files keep the fonts you added.
+- Linux builds, for x86_64 and ARM64.
+
+**Which file**
+
+| System | File |
+| --- | --- |
+| Mac with Apple silicon, macOS 13 or later | `.dmg` |
+| Debian, Ubuntu | `.deb`: `amd64` for Intel and AMD, `arm64` for ARM |
+| Fedora, openSUSE | `.rpm`: `x86_64` for Intel and AMD, `aarch64` for ARM |
+| Other Linux | `.AppImage`: `amd64` or `aarch64`. Make it executable, then run it |
+
+Apple has not checked this app, so macOS stops it the first time. Open System Settings > Privacy & Security and choose Open Anyway.
+
+The Linux builds are new and have been tried much less than the Mac one. Please report what does not work.

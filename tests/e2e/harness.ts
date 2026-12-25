@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSy
 import { tmpdir } from 'node:os'
 import { basename, dirname, join } from 'node:path'
 import { build } from 'vite'
-import type { DocKind, Entry, ExportFormat, McpStatus, McpTool, MenuCommand, OpenedFile } from '../../src/shared/api'
+import type { AddedFont, DocKind, Entry, ExportFormat, McpStatus, McpTool, MenuCommand, OpenedFile } from '../../src/shared/api'
 import { kindFromName } from '../../src/shared/api'
 
 /**
@@ -45,6 +45,13 @@ export class Harness {
   tools: McpTool[] = []
   /** How often the page asked for the window to come forward. */
   shown = 0
+  /** Installed font families, and those added to the app. Every added file holds the interface font. */
+  systemFonts: string[] = ['Courier New', 'Georgia', 'Times New Roman']
+  addedFonts: AddedFont[] = []
+  /** Families in the files that the next font dialog picks. */
+  pickedFonts: string[] = []
+  /** Google Fonts cannot be reached while this is set. */
+  fontFailure: string | null = null
   private recent: string[] = []
   private previews = new Map<string, { html: string; dir: string | null }>()
   private dropped = new Map<string, string>()
@@ -72,7 +79,25 @@ export class Harness {
       writeFileSync(path, content)
       return path
     }
+    const addFont = (family: string, source: 'file' | 'google') => {
+      const faces = [400, 700].map((w) => ({ file: `${family}-${w}.ttf`, from: w, to: w, italic: false }))
+      this.addedFonts = [...this.addedFonts.filter((f) => f.family !== family), { family, source, faces }]
+      return family
+    }
     const calls: Record<string, (...a: never[]) => unknown> = {
+      fontList: () => ({ system: this.systemFonts, added: this.addedFonts }),
+      fontFile: () => readFileSync('src/renderer/src/fonts/schibsted-grotesk-latin-wght-normal.woff2').toString('base64'),
+      fontImport: () => this.pickedFonts.map((f) => addFont(f, 'file')),
+      fontRemove: (family: string) => { this.addedFonts = this.addedFonts.filter((f) => f.family !== family) },
+      fontCatalog: () => {
+        if (this.fontFailure) throw new Error(this.fontFailure)
+        return [{ family: 'Roboto', category: 'Sans Serif' }, { family: 'Lobster', category: 'Display' }, { family: 'Lobster Two', category: 'Display' }, ...Array.from({ length: 1500 }, (_, i) => ({ family: `Family ${i}`, category: 'Serif' }))]
+      },
+      fontGoogle: (family: string) => {
+        if (this.fontFailure) throw new Error(this.fontFailure)
+        return addFont(family, 'google')
+      },
+      mcpAddFont: (path: string) => [addFont(basename(path).replace(/\.[^.]+$/, ''), 'file')],
       save: ({ path, name, kind, content, choose, quiet }: { path: string | null; name: string; kind: DocKind; content: string; choose: boolean; quiet?: boolean }) => {
         this.saves.push({ path, quiet: !!quiet })
         if (quiet && this.quietError) throw new Error(this.quietError)
@@ -199,7 +224,7 @@ export class Harness {
           openExternal: (u: string) => void native('openExternal', u),
           setDirty: () => {}, setTheme: () => {}, setAutoSave: () => {}, finishClose: () => {}, closeWindow: () => {},
           onCommand: on('command'), onOpenFile: on('open-file'), onCloseRequest: on('close-request'),
-          ...Object.fromEntries(['library', 'listDir', 'createEntry', 'createDocument', 'renameEntry', 'moveEntry', 'trashEntry', 'confirmTrash', 'openPath', 'revealEntry', 'mcpRegister', 'mcpOpenPath', 'showWindow', 'recentFiles', 'noteRecent', 'openRecent']
+          ...Object.fromEntries(['fontList', 'fontImport', 'fontRemove', 'fontCatalog', 'fontGoogle', 'mcpAddFont', 'library', 'listDir', 'createEntry', 'createDocument', 'renameEntry', 'moveEntry', 'trashEntry', 'confirmTrash', 'openPath', 'revealEntry', 'mcpRegister', 'mcpOpenPath', 'showWindow', 'recentFiles', 'noteRecent', 'openRecent']
             .map((name) => [name, (...a: unknown[]) => native(name, ...a)])),
           dropEntry: async (path: string, clientX: number, clientY: number) => {
             const name = path.split('/').pop()!, bytes = Uint8Array.from(atob(await native('readEntry', path)), (c) => c.charCodeAt(0))
@@ -208,6 +233,7 @@ export class Harness {
             document.elementFromPoint(clientX, clientY)!.dispatchEvent(new DragEvent('drop', { bubbles: true, cancelable: true, clientX, clientY, dataTransfer }))
           },
           onWorkspaceChange: on('workspace-change'),
+          fontFile: async (file: string) => Uint8Array.from(atob(await native('fontFile', file)), (c) => c.charCodeAt(0)),
           mcpReadFile: async (path: string) => Uint8Array.from(atob(await native('mcpReadFile', path)), (c) => c.charCodeAt(0)),
           mcpWritePath: (path: string, data: Uint8Array | string, overwrite: boolean) => native('mcpWritePath', path, b64(data), overwrite),
           onMcpCall: on('mcp-call'),

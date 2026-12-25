@@ -3,6 +3,7 @@ import { boxFromPoints, center, rotate, strokeReach, union } from '../canvas/geo
 import { DOC_HEADER, type Box, type DocEl, type El } from '../canvas/model'
 import { NO_MASKS, type Masks } from '../canvas/mask'
 import { backdropBlur, effectReach, elementSvg, esc, FONT, measureText, plainSvg, withEffects } from '../canvas/svg'
+import { embeddedFonts, fontsReady } from './fonts'
 import { domToSvg, placeText, plainColor, plainWeight } from './dom-svg'
 import { renderMarkdown } from './markdown'
 import mdCss from './markdown.css?inline'
@@ -143,7 +144,7 @@ function drawn(els: El[], font: string): { markup: string; box: Box }[] {
     const r = e.x + Math.max(e.w, b.x + b.width) + s, d = e.y + Math.max(e.h, b.y + b.height) + s
     const c = center(e), box = boxFromPoints([{ x, y }, { x: r, y }, { x: r, y: d }, { x, y: d }].map((p) => rotate(p, c, e.rotation)))
     return {
-      markup: withEffects(e, e.type === 'image' ? markup[i] : placeText(markup[i], groups[i], font), `e${i}`),
+      markup: withEffects(e, e.type === 'image' ? markup[i] : placeText(markup[i], groups[i], font, 'text' in e ? e.font : undefined), `e${i}`),
       box: { x: box.x - far, y: box.y - far, w: box.w + far * 2, h: box.h + far * 2 }
     }
   }))
@@ -163,6 +164,7 @@ const MAX_BACKDROPS = 6
 
 /** Draws the elements, cropped to `region` when given. */
 export async function boardSvg(all: El[], background: string, region?: Box, font = FONT, masks = NO_MASKS): Promise<string> {
+  await fontsReady()
   const els = unmasked(all, masks), items = drawn(els, font), a = region ?? area(els, items.map((i) => i.box), masks), { hex, alpha } = plainColor(safeColor(background))
   const paper = alpha ? `<rect width="${a.w}" height="${a.h}" fill="${esc(hex)}"${alpha < 1 ? ` fill-opacity="${n(alpha)}"` : ''}/>` : ''
   let parts: string[] = [], backdrops = 0
@@ -218,6 +220,7 @@ const markdownHtml = (content: string, base: string | null, width: number, prefi
 
 /** A board as a web page: vector shapes, selectable text, and documents that still scroll and run. */
 async function boardHtml(all: El[], background: string, title: string, masks: Masks): Promise<string> {
+  await fontsReady()
   const els = unmasked(all, masks), a = area(els, drawn(els, FONT).map((i) => i.box), masks)
   const parts: string[] = []
   for (const [i, e] of els.entries()) {
@@ -236,7 +239,7 @@ async function boardHtml(all: El[], background: string, title: string, masks: Ma
   // An element's box can cover others, so only what can be read or used takes the pointer.
   const css = `body{margin:0;background:${esc(safeColor(background))}}\n.board{position:relative;isolation:isolate;width:${a.w}px;height:${a.h}px;margin:0 auto}\n` +
     `.el{position:absolute;pointer-events:none}\n.backdrop{position:absolute;inset:0}\n.el>svg{display:block;position:relative;overflow:visible}\n.el text,.card{pointer-events:auto}\n${CARD_CSS}`
-  return htmlPage(title, css + mdCss, `<div class="board">\n${parts.join('\n')}\n</div>`)
+  return htmlPage(title, css + mdCss + await embeddedFonts(els, base64), `<div class="board">\n${parts.join('\n')}\n</div>`)
 }
 
 /** `masks` are those of the whole board, so that a part of it looks as it does there. */
@@ -245,7 +248,11 @@ export async function exportBoard(format: ExportFormat, all: El[], background: s
   if (all.length && !els.length) throw new Error('Everything here is hidden. Show an element, then export again.')
   if (format === 'html') return boardHtml(els, background, title, masks)
   const svg = await boardSvg(els, background, undefined, format === 'svg' ? FILE_FONT : FONT, masks)
-  return format === 'svg' ? svg : format === 'png' ? window.api.svgToPng(svg) : window.api.svgToPdf(svg)
+  if (format === 'svg') {
+    const fonts = await embeddedFonts(els, base64)
+    return fonts ? svg.replace(/<svg [^>]*>/, (open) => `${open}<style>${fonts}</style>`) : svg
+  }
+  return format === 'png' ? window.api.svgToPng(svg) : window.api.svgToPdf(svg)
 }
 
 export async function exportText(format: ExportFormat, kind: 'markdown' | 'html', content: string, path: string | null, base: string | null, title = 'Document'): Promise<Uint8Array | string> {

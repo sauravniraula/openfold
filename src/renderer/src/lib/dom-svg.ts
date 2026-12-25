@@ -89,7 +89,7 @@ const ownFonts = (s: string) => (EMOJI.test(s) ? EMOJI_FONTS : RTL.test(s) ? RTL
  * Splits emoji and mixed-direction text of a drawn element into pieces with their own positions, read from
  * the same markup laid out in `live`. Left in one line, the PDF and PNG converter draws boxes instead.
  */
-export function placeText(svg: string, live: Element, family: string): string {
+export function placeText(svg: string, live: Element, family: string, chosen?: string): string {
   if (!ownFonts(svg)) return svg
   const leaves = [...live.querySelectorAll<SVGTextContentElement>('text,tspan')].filter((e) => !e.childElementCount)
   let i = 0
@@ -105,7 +105,7 @@ export function placeText(svg: string, live: Element, family: string): string {
       const next = '([{<«'.includes(value), k = next ? to : from - 1
       if (MIRROR[value] && RTL.test(s) && s[k] && (next ? left(k, k + 1) < left(from, to) : left(k, k + 1) > left(from, to))) value = MIRROR[value]
       const own = ownFonts(value)
-      return `<tspan x="${n(left(from, to))}"${rest}${sized ? ` textLength="${n(right(from, to) - left(from, to))}"` : ''} text-anchor="start"${own ? ` font-family="${esc(`${own}, ${family}`)}"` : ''}>${esc(value)}</tspan>`
+      return `<tspan x="${n(left(from, to))}"${rest}${sized ? ` textLength="${n(right(from, to) - left(from, to))}"` : ''} text-anchor="start"${own ? ` font-family="${esc(`${chosen ? `'${chosen}', ` : ''}${own}, ${family}`)}"` : ''}>${esc(value)}</tspan>`
     }).join('')
     return tag === 'tspan' ? spans : `<text${attrs}>${spans}</text>`
   })

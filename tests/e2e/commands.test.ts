@@ -21,7 +21,7 @@ test('offers a small, well-described set of tools', async ({ app }) => {
     expect(t.inputSchema).toMatchObject({ type: 'object', additionalProperties: false })
   }
   expect(new Set(app.tools.map((t) => t.name)).size).toBe(app.tools.length)
-  expect(app.tools.filter((t) => t.readOnly).map((t) => t.name).sort()).toEqual(['get_board', 'get_status', 'list_folder', 'read_elements', 'read_text', 'take_picture'])
+  expect(app.tools.filter((t) => t.readOnly).map((t) => t.name).sort()).toEqual(['get_board', 'get_status', 'list_folder', 'list_fonts', 'read_elements', 'read_text', 'take_picture'])
   await expect(app.call('nope')).rejects.toThrow('There is no command named "nope"')
 })
 

@@ -15,7 +15,7 @@ use resvg::{tiny_skia, usvg};
 use std::collections::HashMap;
 use usvg::roxmltree::{self, Node};
 
-pub use fonts::warm_up;
+pub use fonts::{families, inspect, set_added, warm_up, AddedFace, FaceInfo};
 
 const MAX_SIDE: f32 = 16_000.0;
 const MAX_AREA: f32 = 120_000_000.0;
@@ -39,7 +39,7 @@ fn parse(svg: &str, fonts: &Fonts) -> Result<usvg::Tree, String> {
     let problem = images::Problem::default();
     let options = usvg::Options {
         fontdb: fonts.db.clone(),
-        font_resolver: fonts::resolver(),
+        font_resolver: fonts.resolver(),
         image_href_resolver: images::resolver(problem.clone()),
         ..Default::default()
     };
