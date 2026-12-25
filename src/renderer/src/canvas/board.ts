@@ -1,18 +1,20 @@
 import { createStore } from 'zustand/vanilla'
 import { flip, heldBack, quarterTurn, sameSize } from './arrange'
-import { adopt, freeName, linksOf, lit, relit, shaded, unlinked, type BoardColor } from './colors'
-import { canHold, copyLinks, instanceAt, mainOf } from './components'
+import { adopt, freeName, linksOf, lit, relit, shaded, unlinked, type BoardColor, type VarSlot } from './colors'
+import { canHold, copyLinks, instanceAt, mainOf, sizedFrame } from './components'
 import { fitClosed } from './fit'
 import { textOn } from './combine'
 import { follow, opened, type How } from './follow'
 import { bounds, center, fitPath, fitRings, inFrame, intersects, lineWith, pathRings, reaches, translate, union } from './geometry'
 import { besideOriginals, inFlow, stepInFlow, withAutoLayout } from './layout'
 import { alike, isLinked, type AutoLayout, type Layers } from './links'
+import { mainsFor, NOTHING, sameLayers, withMains, withoutMains } from './mains'
 import { looseMasks, masksOf } from './mask'
-import { shapePath, smoothed, straightened } from './pen'
-import { elementLabel, groupPaths, layerElements, layerTree, MAX_ELEMENTS, parseBoard, readColors, readContent, serializeBoard, uid, type Box, type Dash, type El, type FrameEl, type Group, type LayerNode, type LineEl, type PathEl, type PathPt, type Pt, type Tool } from './model'
+import { finishPen, shapePath, smoothed, straightened } from './pen'
+import { elementLabel, groupPaths, layerElements, layerTree, MAX_ELEMENTS, MAX_PAGES, parseBoard, readColors, readContent, readFonts, readSizes, serializeBoard, tidyGroups, uid, type Box, type Dash, type El, type FrameEl, type Group, type LayerNode, type LineEl, type Page, type PageContent, type PathEl, type PathPt, type Pt, type Tool } from './model'
 import type { AngleGuide, Guide } from './snap'
 import { stepsFrom } from './steps'
+import { adoptValues, bound, revalued, sound, type BoardFont, type BoardSize, type Values } from './values'
 import { canCombine, combined, mainsOf, switched, variantsOf } from './variants'
 
 export interface Camera { x: number; y: number; z: number }
@@ -24,8 +26,16 @@ export interface BoardState {
   elements: El[]
   groups: Group[]
   background: string
+  /** All pages in order, and the open one. Elements, folders, background, selection and camera are those of the open page. */
+  pages: Page[]
+  page: string
+  /** What is on the pages that are not open. */
+  others: Readonly<Record<string, PageContent>>
   /** Named colours, in the order they are listed. */
   colors: BoardColor[]
+  /** Named sizes and fonts. See values.ts. */
+  sizes: BoardSize[]
+  fonts: BoardFont[]
   selection: string[]
   camera: Camera
   viewport: { w: number; h: number }
@@ -46,7 +56,8 @@ export interface BoardState {
   canUndo: boolean
   canRedo: boolean
 }
-interface Snap extends Layers { background: string; colors: BoardColor[] }
+interface Vars extends Values { colors: BoardColor[] }
+interface Snap extends PageContent, Vars { pages: Page[]; page: string; others: BoardState['others'] }
 
 export const MIN_ZOOM = 0.02
 export const MAX_ZOOM = 64
@@ -56,6 +67,14 @@ export type Board = ReturnType<typeof createBoard>
 
 const encloses = (o: Box, i: Box) => i.x >= o.x && i.y >= o.y && i.x + i.w <= o.x + o.w && i.y + i.h <= o.y + o.h
 const glued = (e: El): e is LineEl => e.type === 'line' && !!(e.aBind || e.bBind)
+const contentOf = (s: Snap, id: string): PageContent | undefined => (id === s.page ? s : s.others[id])
+const plainContent = ({ elements, groups, background }: PageContent): PageContent => ({ elements, groups, background })
+/** The same board with another page open. */
+function turnedTo(s: Snap, id: string): Snap {
+  if (id === s.page || !s.others[id]) return s
+  const { [id]: next, ...rest } = s.others
+  return { ...s, ...next, page: id, others: { ...rest, [s.page]: plainContent(s) } }
+}
 const sameList = <T>(a: T[], b: T[]) => a === b || (a.length === b.length && a.every((e, i) => e === b[i]))
 
 /** The ids plus everything unlocked on their frames, including nested frames. Contents always stack above their frame. */
@@ -110,10 +129,14 @@ export function wholeGroups({ elements, groups }: Layers, ids: Set<string>): Set
 }
 
 export function createBoard(text: string) {
-  const file = parseBoard(text), layers = opened({ elements: lit(file.elements, file.colors), groups: file.groups })
-  const initial: Snap = { ...file, ...layers, elements: shaded(layers.elements, file.colors) }
+  const { pages: read, colors, sizes, fonts } = parseBoard(text)
+  const [first, ...rest] = read.map((p) => {
+    const mains = mainsFor(p.groups, read.filter((o) => o !== p)), l = withoutMains(opened(withMains({ elements: lit(p.elements, colors), groups: p.groups }, mains)), mains)
+    return { id: p.id, content: { background: p.background, groups: l.groups, elements: sound(shaded(l.elements, colors), { sizes, fonts }) } }
+  })
+  const initial: Snap = { ...first.content, colors, sizes, fonts, pages: read.map(({ id, name }) => ({ id, name })), page: first.id, others: Object.fromEntries(rest.map((p) => [p.id, p.content])) }
   const store = createStore<BoardState>(() => ({
-    elements: initial.elements, groups: initial.groups, background: initial.background, colors: initial.colors, selection: [], camera: { x: -400, y: -300, z: 1 }, viewport: { w: 0, h: 0 },
+    ...initial, selection: [], camera: { x: -400, y: -300, z: 1 }, viewport: { w: 0, h: 0 },
     tool: 'select', editing: null, textRange: null, expanded: null, snapObjects: true, snapGrid: false, guides: [], marquee: null, pen: null, penCurved: false,
     style: { fill: 'none', stroke: '#2f5bea', strokeWidth: 2, dash: 'solid', opacity: 1 }, canUndo: false, canRedo: false
   }))
@@ -135,8 +158,13 @@ export function createBoard(text: string) {
   /** Tells copies made here from copies of another board, which can have the same ids. */
   const boardId = uid()
 
-  const snapshot = (): Snap => { const { elements, groups, background, colors } = get(); return { elements, groups, background, colors } }
-  const isCurrent = (s?: Snap) => !!s && s.background === get().background && s.colors === get().colors && sameList(s.elements, get().elements) && sameList(s.groups, get().groups)
+  /** Where each page was looked at. */
+  const cameras = new Map<string, Camera>()
+
+  const snapshot = (): Snap => { const { elements, groups, background, colors, sizes, fonts, pages, page, others } = get(); return { elements, groups, background, colors, sizes, fonts, pages, page, others } }
+  const sameContent = (a?: PageContent, b?: PageContent) => a === b || (!!a && !!b && a.background === b.background && sameList(a.elements, b.elements) && sameList(a.groups, b.groups))
+  /** Which page is open is no change. */
+  const isCurrent = (s?: Snap) => !!s && s.colors === get().colors && s.sizes === get().sizes && s.fonts === get().fonts && sameList(s.pages, get().pages) && s.pages.every((p) => sameContent(contentOf(s, p.id), contentOf(get(), p.id)))
   const flags = () => ({ canUndo: past.length > 1 || (past.length === 1 && !isCurrent(past[0])), canRedo: future.length > 0 })
   /** Selection and editing state limited to elements that still exist. */
   const pruned = (els: El[]): Partial<BoardState> => {
@@ -150,33 +178,98 @@ export function createBoard(text: string) {
       editing: edits ? editing : null, expanded: expanded && ids.has(expanded) ? expanded : null
     }
   }
+  /** Opens another page of what is given, where it was last looked at. */
+  function turn(s: Snap) {
+    const from = get().page, moved = s.page !== from
+    if (moved) cameras.set(from, get().camera)
+    const camera = moved ? cameras.get(s.page) : undefined
+    write({ ...s, guides: [], ...pruned(s.elements), ...(moved ? { selection: [], editing: null, textRange: null, expanded: null, marquee: null, pen: null } : {}), ...(camera ? { camera } : {}) })
+    if (moved && !camera) fit()
+  }
+  /** Goes to an earlier or later state, on the page that is different in it. */
   const apply = (s: Snap) => {
-    write({ ...s, guides: [], ...pruned(s.elements) })
+    const now = get(), differs = (id: string) => !sameContent(contentOf(s, id), contentOf(now, id))
+    const at = [now.page, s.page].find((id) => contentOf(s, id) && differs(id)) ?? s.pages.find((p) => differs(p.id))?.id ?? (contentOf(s, now.page) ? now.page : s.page)
+    turn(turnedTo(s, at))
     write(flags())
+  }
+  /** The other pages, for a page of a snapshot. */
+  const besides = (s: Snap, id: string): Layers[] => s.pages.flatMap((p) => (p.id === id ? [] : [contentOf(s, p.id)!]))
+  /** Main components on other pages than the open one, for a step of a drag. They stay the same during it. */
+  let lent: { groups: Group[]; others: Snap['others']; mains: Layers } | null = null
+  const borrowed = (groups: Group[]): Layers => {
+    const { others } = get()
+    if (lent?.groups !== groups || lent.others !== others) lent = { groups, others, mains: mainsFor(groups, Object.values(others)) }
+    return lent.mains
   }
   /**
    * `follow`, for a board with named colours. It gets every one of them with its light value, so that being on a dark frame
-   * does not look like a change. `colors` are the ones to end up with; the lists of elements were made with those of now, and
-   * what is added with them. `by` does the work, and may give up.
+   * does not look like a change. `to` has the ones to end up with; the lists of elements were made with those in `now`, and
+   * what is added with them. `mains` are the components on other pages, before and after. `by` does the work, and may give up.
    */
-  function followedBy(by: (prev: Layers, next: Layers, how: How) => Layers | null, prev: Snap, next: Layers, how: How, colors = get().colors): Layers | null {
-    const now = get().colors
-    if (!now.length && !colors.length) return by(prev, next, how)
+  function followedBy(by: (prev: Layers, next: Layers, how: How) => Layers | null, prev: Layers & Pick<Vars, 'colors'>, next: Layers, how: How, to: Vars = get(), now = get().colors, mains: [Layers, Layers] = [NOTHING, NOTHING]): Layers | null {
+    const { colors } = to, before = withMains(prev, mains[0]), after = withMains({ ...next, elements: sound(next.elements, to) }, mains[1])
+    const end = (l: Layers) => { const all = withoutMains(l, mains[1]); return { groups: all.groups, elements: sound(all.elements, to) } }
+    if (!now.length && !colors.length) { const all = by(before, after, how); return all && end(all) }
     const was = colors === now ? now : [...now, ...colors.filter((c) => !now.some((x) => x.id === c.id))]
     const plain = (els: El[], from: BoardColor[]) => { const l = lit(els, from); return from === colors ? l : relit(l, colors) }
     const all = by(
-      { elements: plain(prev.elements, prev.colors), groups: prev.groups }, { elements: plain(next.elements, was), groups: next.groups },
+      { elements: plain(before.elements, prev.colors), groups: before.groups }, { elements: plain(after.elements, was), groups: after.groups },
       { ...how, now: how.now && plain(how.now, was), reuse: how.reuse && plain(how.reuse, was) }
     )
     if (!all) return null
-    const { elements, groups } = all
+    const { elements, groups } = end(all)
     // A named colour that was set again is no change.
     let byId: Map<string, El> | undefined
     const old = (e: El, i: number) => (prev.elements[i]?.id === e.id ? prev.elements[i] : (byId ??= new Map(prev.elements.map((o) => [o.id, o]))).get(e.id))
     return { elements: shaded(elements, colors).map((e, i) => { const o = old(e, i); return o && o !== e && alike(o, e) ? o : e }), groups }
   }
-  const followed = (prev: Snap, next: Layers, how: How = {}, colors = get().colors): Layers => followedBy(follow, prev, next, how, colors)!
-  const tidy = (elements: El[], groups: Group[], colors = get().colors) => followed(get(), { elements: looseMasks(elements), groups }, { known: minted }, colors)
+  /** For the open page. */
+  const followed = (prev: Snap, next: Layers, how: How = {}): Layers => {
+    const mains = get().pages.length > 1 ? borrowed(tidyGroups(next.elements, next.groups, how.known).groups) : NOTHING
+    return followedBy(follow, prev, next, how, get(), get().colors, [mains, mains])!
+  }
+  const tidy = (elements: El[], groups: Group[]) => followed(get(), { elements: looseMasks(elements), groups }, { known: minted })
+  /**
+   * What a change comes to on all pages. `dirty` are the pages that were changed. The others follow when a named colour, size or
+   * font has another value, and when a main component that they have instances of looks different. `live` leaves out the open page,
+   * whose steps followed already.
+   */
+  function settledOn(was: Snap, raw: Snap, dirty: string[], live = false): Snap {
+    const vars = was.colors !== raw.colors || was.sizes !== raw.sizes || was.fonts !== raw.fonts, values = was.sizes !== raw.sizes || was.fonts !== raw.fonts
+    const now = { ...raw, others: { ...raw.others } }, used = new Map<string, Layers>()
+    const put = (id: string, l: Layers) => { if (id === now.page) Object.assign(now, l); else now.others[id] = { ...now.others[id], ...l } }
+    const revalue = (els: El[]) => (values ? revalued(els, raw) : els)
+    for (const { id } of raw.pages) {
+      const old = contentOf(was, id), c = contentOf(raw, id)!
+      if (!(dirty.includes(id) || (vars && old && !(live && id === raw.page)))) continue
+      // Only other pages can lend main components, and finding out which are needed takes a while on a large board.
+      const alone = raw.pages.length < 2 && was.pages.length < 2, elements = revalue(looseMasks(c.elements)), prev = old ?? { elements: c.elements, groups: c.groups }
+      const groups = alone ? c.groups : tidyGroups(elements, c.groups, minted).groups, had = new Set(alone ? [] : prev.groups.map((g) => g.id))
+      const before = alone ? NOTHING : mainsFor([...prev.groups, ...groups.filter((g) => !had.has(g.id) && !g.component)], besides(was, id)), after = alone ? NOTHING : mainsFor(groups, besides(raw, id))
+      const l = followedBy(follow, { ...prev, colors: was.colors }, { elements, groups: c.groups }, { known: minted }, raw, was.colors, [before, values && after !== NOTHING ? { ...after, elements: revalue(after.elements) } : after])!
+      used.set(id, after)
+      if (!sameLayers(l, c)) put(id, l)
+    }
+    if (was.pages.length > 1 || raw.pages.length > 1) {
+      const lend = (s: Snap, id: string) => mainsFor(contentOf(now, id)!.groups, besides(s, id))
+      // Everything that uses a variable has its new value by now, so only other changes of main components are left.
+      if (vars) used.clear()
+      for (const { id } of raw.pages) if (!used.has(id)) used.set(id, lend(vars ? now : was, id))
+      // A component can have instances of one on another page in it, which has the same again.
+      for (let round = 0, again = true; again && round < 10; round++) {
+        again = false
+        for (const { id } of raw.pages) {
+          const had = used.get(id)!, has = lend(now, id), c = contentOf(now, id)!
+          used.set(id, has)
+          if (sameLayers(had, has)) continue
+          const l = followedBy(follow, { ...c, colors: raw.colors }, c, {}, raw, raw.colors, [had, has])!
+          if (!sameLayers(l, c)) { put(id, l); again = true }
+        }
+      }
+    }
+    return Object.keys(now.others).every((id) => now.others[id] === raw.others[id]) ? { ...now, others: raw.others } : now
+  }
   /** Stores new layers. An identical list keeps its identity, so it does not count as a change. */
   const setLayers = (next: Layers) => {
     const { elements, groups } = get()
@@ -216,11 +309,17 @@ export function createBoard(text: string) {
       const old = new Set(before.snap.elements.map((e) => e.id)), movers = new Set(get().elements.flatMap((e) => (old.has(e.id) || e.frameId ? [] : [e.id])))
       setLayers(followed(get(), get(), { known: minted, movers, reuse: before.snap.elements }))
     }
+    if (before && get().pages.length > 1) spread(settledOn(before.snap, snapshot(), [], true))
     if (before && isCurrent(before.snap)) ({ past, future } = before)
     before = base = steps = latest = null
     gesture = 'none'
     lastKey = ''
     write({ guides: [], ...flags() })
+  }
+  /** Stores what a change came to, on all pages. */
+  function spread(next: Snap) {
+    if (next.others !== get().others) write({ others: next.others })
+    setLayers(next)
   }
   /** Abandons the running gesture and ignores the rest of its movement until it settles. */
   function cancel() {
@@ -244,7 +343,7 @@ export function createBoard(text: string) {
       const all = steps.step(next.elements, how)
       part = all !== next.elements
       return all && { elements: all, groups: prev.groups }
-    }, from, { elements, groups: from.groups }, { known: minted, live: true, held, now: get().elements })
+    }, from, { elements, groups: from.groups }, { known: minted, live: true, held, now: get().elements }, get(), get().colors, [borrowed(from.groups), borrowed(from.groups)])
     if (small && part) latest = { from, elements, held }
     return small
   }
@@ -258,10 +357,13 @@ export function createBoard(text: string) {
   }
   /** One undoable change. Rapid changes sharing a `key` merge into one step. */
   function commit(fn: (els: El[]) => El[], key = '') { commitLayers(fn(get().elements), get().groups, key) }
-  function commitLayers(els: El[], groups: Group[], key = '', colors = get().colors) {
-    const cur = get(), next = tidy(els, groups, colors)
+  /** Changes the open page, and with `more` the named colours, sizes and fonts. */
+  const commitLayers = (elements: El[], groups: Group[], key = '', more: Partial<Vars> = {}) => commitBoard({ ...snapshot(), elements, groups, ...more }, key)
+  /** `dirty` are the pages with other content than now. */
+  function commitBoard(raw: Snap, key = '', dirty = [raw.page]) {
+    const cur = get(), next = settledOn(snapshot(), raw, dirty)
     // Passing the very same arrays still records a step: that is how changes outside the layers, like the background, are made undoable.
-    if ((els !== cur.elements || groups !== cur.groups) && colors === cur.colors && sameList(next.elements, cur.elements) && sameList(next.groups, cur.groups)) return
+    if ((raw.elements !== cur.elements || raw.groups !== cur.groups || raw.others !== cur.others) && raw.pages === cur.pages && isCurrent(next)) return
     const now = Date.now()
     if (!key || key !== lastKey || now - lastAt > 800) {
       // A command during a gesture must not move the point that cancelling returns to.
@@ -272,8 +374,9 @@ export function createBoard(text: string) {
     if (gesture === 'cancelled') gesture = 'none'
     lastKey = key
     lastAt = now
-    if (colors !== cur.colors) write({ colors })
-    setLayers(next)
+    if (raw.colors !== cur.colors || raw.sizes !== cur.sizes || raw.fonts !== cur.fonts || raw.pages !== cur.pages) write({ colors: raw.colors, sizes: raw.sizes, fonts: raw.fonts, pages: raw.pages })
+    if (next.page !== cur.page) turn(next)
+    else spread(next)
     if (base) base = snapshot()
     write(flags())
   }
@@ -305,11 +408,12 @@ export function createBoard(text: string) {
   }
 
   /** Files over the limit cannot be opened again, so a board never grows past it. */
-  const hasRoom = (n: number) => get().elements.length + n <= MAX_ELEMENTS
+  const hasRoom = (n: number) => Object.values(get().others).reduce((sum, c) => sum + c.elements.length, get().elements.length) + n <= MAX_ELEMENTS
 
   function add(items: El[], opts: { select?: boolean } = {}) {
     if (!items.length || !hasRoom(items.length)) return
-    commit((els) => items.reduce<El[]>((next, e) => (e.type === 'frame' ? insertFrame(next, get().groups, e) : [...next, e]), els))
+    // A frame that was given a place in another one goes after its other children, and not beneath what happens to be there.
+    commit((els) => items.reduce<El[]>((next, e) => (e.type === 'frame' && !e.frameId ? insertFrame(next, get().groups, e) : [...next, e]), els))
     if (opts.select !== false) select(items.map((e) => e.id))
   }
 
@@ -335,15 +439,17 @@ export function createBoard(text: string) {
     write(flags())
   }
 
+  /** The folders of all pages. Components and their instances can be on different ones. */
+  const allGroups = (): Group[] => { const { groups, others, pages } = get(); return pages.length > 1 ? [...groups, ...Object.values(others).flatMap((c) => c.groups)] : groups }
   /** Copies with fresh ids, keeping connectors and completely copied folders intact. Other copies leave their folder. */
-  function cloneElements(items: El[], dx: number, dy: number, from: Layers = get(), here = true): El[] {
+  function cloneElements(items: El[], dx: number, dy: number, from: Layers = get(), here = true, known = here ? allGroups() : []): El[] {
     const ids = new Map(items.map((e) => [e.id, uid()])), kept = new Set(ids.keys())
     const folders = new Map([...wholeGroups(from, kept)].map((id) => [id, uid()]))
-    const link = copyLinks(from, ids, folders, here ? get().groups : [])
+    const link = copyLinks(from, ids, folders, known)
     for (const g of from.groups) {
       const id = folders.get(g.id)
       // Copies of the variants on this board are instances, no variants themselves.
-      if (id) minted.set(id, { ...g, ...link.group(g), variants: here && get().groups.some((x) => x.id === g.id) ? undefined : g.variants, id, parentId: g.parentId && folders.get(g.parentId) })
+      if (id) minted.set(id, { ...g, ...link.group(g), variants: known.some((x) => x.id === g.id) ? undefined : g.variants, id, parentId: g.parentId && folders.get(g.parentId) })
     }
     return items.map((e) => {
       const copy = { ...translate(e, dx, dy, kept), ...link.element(e), id: ids.get(e.id)!, frameId: e.frameId && ids.get(e.frameId) }
@@ -357,8 +463,8 @@ export function createBoard(text: string) {
   }
 
   /** Adds copies on top and selects them. Contents of a copied frame come along without being selected themselves. */
-  function place(copies: El[], add = (els: El[]) => [...els, ...copies], colors = get().colors) {
-    commitLayers(add(get().elements), get().groups, '', colors)
+  function place(copies: El[], add = (els: El[]) => [...els, ...copies], more: Partial<Vars> = {}) {
+    commitLayers(add(get().elements), get().groups, '', more)
     const inside = new Set<string>()
     for (const f of copies) {
       if (f.type !== 'frame' || inside.has(f.id)) continue
@@ -450,7 +556,24 @@ export function createBoard(text: string) {
     const i = instanceAt(groups)(e?.groupId), on = new Set(selection)
     if (!e || !i) return undefined
     if (elements.every((x) => on.has(x.id) || x.locked || !path(x.groupId).includes(i.id))) return i.instance
-    return path(e.groupId).toReversed().map((g) => mainOf(groups, g)).find((m) => groups.some((g) => g.id === m && g.component))
+    return path(e.groupId).toReversed().map((g) => mainOf(groups, g)).find((m) => allGroups().some((g) => g.id === m && g.component))
+  }
+
+  /** Changes named colours, sizes or fonts, and with them everything that uses them. `live` is for the steps of a drag, where other pages wait for its end. */
+  function setVars(elements: El[], more: Partial<Vars>, key: string, live: boolean) {
+    const cur = snapshot(), raw = { ...cur, elements, ...more }
+    if (!live) return commitLayers(elements, cur.groups, key, more)
+    if (gesture !== 'live') { const next = settledOn(cur, raw, []); write(more); spread(next); return write(flags()) }
+    const values = more.sizes || more.fonts, revalue = (els: El[]) => (values ? revalued(els, raw) : els), mains = borrowed(cur.groups), after = values ? { ...mains, elements: revalue(mains.elements) } : mains
+    const next = followedBy(follow, cur, { elements: revalue(looseMasks(elements)), groups: cur.groups }, { known: minted }, raw, cur.colors, [mains, after])!
+    write(more)
+    setLayers(next)
+    if (base) base = snapshot()
+  }
+  function putPage(page: Page, content: PageContent, after: string, others: Record<string, PageContent>, show: boolean): string {
+    const s = snapshot(), next = { ...s, pages: s.pages.toSpliced(s.pages.findIndex((p) => p.id === after) + 1, 0, page), others: { ...others, [page.id]: content } }
+    commitBoard(show ? turnedTo(next, page.id) : next, '', [])
+    return page.id
   }
 
   const api = {
@@ -484,11 +607,123 @@ export function createBoard(text: string) {
     setColors(colors: BoardColor[], { key = '', live = false } = {}) {
       const cur = get(), left = new Set(colors.map((c) => c.id)), gone = new Set(cur.colors.flatMap((c) => (left.has(c.id) ? [] : [c.id])))
       const els = gone.size ? unlinked(cur.elements, gone) : cur.elements
-      if (!live) return commitLayers(els, cur.groups, key, colors)
-      const next = tidy(els, cur.groups, colors)
-      write({ colors })
-      setLayers(next)
-      if (base) base = snapshot()
+      setVars(els, { colors }, key, live)
+    },
+    /** Changes the named sizes. What follows one gets its new value, and what followed one that is gone keeps its look. */
+    setSizes(sizes: BoardSize[], { key = '', live = false } = {}) { setVars(get().elements, { sizes }, key, live) },
+    setFonts(fonts: BoardFont[], { key = '', live = false } = {}) { setVars(get().elements, { fonts }, key, live) },
+    /** Adds a named size or font and returns its id. */
+    addSize(value: number, name = ''): string {
+      const id = uid(), { sizes } = get()
+      api.setSizes([...sizes, { id, name: freeName(sizes, name || `Size ${sizes.length + 1}`), value }])
+      return id
+    },
+    addFont(font: string | undefined, name = ''): string {
+      const id = uid(), { fonts } = get()
+      api.setFonts([...fonts, { id, name: freeName(fonts, name || `Font ${fonts.length + 1}`), font }])
+      return id
+    },
+    /** Makes a field of elements follow a named size or font, or with null none. The value stays then. */
+    bind(slot: VarSlot, id: string | null, ids = editable()) {
+      const { sizes, fonts } = get(), to = id === null ? null : slot === 'font' ? fonts.find((f) => f.id === id) : sizes.find((x) => x.id === id)
+      if (to !== undefined) patch(ids, (e) => bound(e, slot, to))
+    },
+    /** Names the value of a field and makes elements follow it. */
+    nameValue(slot: VarSlot, value: number | string | undefined, name = '', ids = editable()): string {
+      const { sizes, fonts, elements, groups } = get(), id = uid(), on = new Set(ids), font = slot === 'font', list = font ? fonts : sizes
+      const to = { id, name: freeName(list, name || `${font ? 'Font' : 'Size'} ${list.length + 1}`), ...(font ? { font: value as string | undefined } : { value: value as number }) }
+      commitLayers(elements.map((e) => (on.has(e.id) ? bound(e, slot, to as BoardSize) : e)), groups, '', font ? { fonts: [...fonts, to] } : { sizes: [...sizes, to as BoardSize] })
+      return id
+    },
+    /** How many elements follow each named colour, size and font, on all pages. */
+    uses(): Map<string, number> {
+      const { elements, others } = get(), n = new Map<string, number>()
+      for (const els of [elements, ...Object.values(others).map((c) => c.elements)]) for (const e of els) for (const id of new Set(linksOf(e))) n.set(id, (n.get(id) ?? 0) + 1)
+      return n
+    },
+    allGroups,
+    /** `sizedFrame`, also for an instance whose main component is on another page. */
+    sized: (picked: El[]) => (picked.length && picked.every((e) => e.source) ? sizedFrame(withMains(get(), borrowed(get().groups)), picked) : undefined),
+    /** Opens a page. That is no change of the board. */
+    showPage(id: string) {
+      if (id === get().page || !get().others[id]) return
+      if (gesture === 'live') settle()
+      // A path that is still being drawn belongs to the page it was begun on.
+      finishPen(api)
+      lastKey = ''
+      turn(turnedTo(snapshot(), id))
+      write(flags())
+    },
+    /** Adds an empty page after the others. */
+    addPage(name?: string, show = true): string | null {
+      const { pages, others, background } = get(), names = new Set(pages.map((p) => p.name)), id = uid()
+      if (pages.length >= MAX_PAGES) return null
+      let n = pages.length + 1
+      while (names.has(`Page ${n}`)) n++
+      return putPage({ id, name: (typeof name === 'string' && name.trim()) || `Page ${n}` }, { elements: [], groups: [], background }, pages.at(-1)!.id, { ...others }, show)
+    },
+    renamePage(id: string, name: string) {
+      const { pages } = get(), to = name.trim(), p = pages.find((x) => x.id === id)
+      if (to && p && p.name !== to) commitBoard({ ...snapshot(), pages: pages.map((x) => (x === p ? { ...p, name: to } : x)) }, '', [])
+    },
+    /** Adds a copy of a page after it, and opens that. Main components on it are copied as main components, which the instances next to them follow. */
+    duplicatePage(id: string): string | null {
+      const { pages, others } = get(), p = pages.find((x) => x.id === id), from = api.pageContent(id)
+      if (!p || !from || pages.length >= MAX_PAGES || !hasRoom(from.elements.length)) return null
+      const own = new Set(from.groups.map((g) => g.id)), elements = cloneElements(from.elements, 0, 0, from, false, allGroups().filter((g) => !own.has(g.id)))
+      return putPage({ id: uid(), name: freeName(pages, p.name) }, { background: from.background, ...tidyGroups(elements, [], minted) }, id, { ...others }, true)
+    },
+    /** Deletes a page with everything on it. A board always has one. */
+    removePage(id: string): boolean {
+      const s = snapshot(), i = s.pages.findIndex((p) => p.id === id)
+      if (i < 0 || s.pages.length < 2) return false
+      const pages = s.pages.filter((p) => p.id !== id), next = id === s.page ? turnedTo(s, (pages[i] ?? pages[i - 1]).id) : s, { [id]: _gone, ...others } = next.others
+      commitBoard({ ...next, pages, others }, '', [])
+      cameras.delete(id)
+      return true
+    },
+    movePage(id: string, index: number) {
+      const { pages } = get(), p = pages.find((x) => x.id === id), rest = pages.filter((x) => x !== p)
+      if (!p) return
+      const next = rest.toSpliced(Math.max(0, Math.min(rest.length, index)), 0, p)
+      if (!sameList(next, pages)) commitBoard({ ...snapshot(), pages: next }, '', [])
+    },
+    /** Moves elements to another page, to the same place there, on top. Returns the ids of what went, with what is on their frames. */
+    moveToPage(page: string, ids = editable()): string[] {
+      const s = snapshot(), to = s.others[page], inside = instanceAt(s.groups), all = withFrameContents(s.elements, ids), whole = wholeGroups(s, all)
+      // A part of an instance has its place there.
+      const gone = new Set(s.elements.flatMap((e) => { const i = all.has(e.id) && inside(e.groupId); return all.has(e.id) && !(i && !whole.has(i.id)) ? [e.id] : [] }))
+      if (!to || !gone.size) return []
+      const path = groupPaths(s.groups), folders = wholeGroups(s, gone), keep = (id?: string) => path(id).findLast((g) => folders.has(g))
+      const items = s.elements.filter((e) => gone.has(e.id)).map((e) => ({ ...e, groupId: keep(e.groupId), frameId: e.frameId && gone.has(e.frameId) ? e.frameId : undefined }))
+      const groups = s.groups.filter((g) => folders.has(g.id)).map((g) => ({ ...g, parentId: keep(g.parentId) }))
+      const others = { ...s.others, [page]: { ...to, elements: [...to.elements, ...items], groups: [...to.groups, ...groups] } }
+      commitBoard({ ...s, elements: s.elements.filter((e) => !gone.has(e.id)), groups: s.groups.filter((g) => !folders.has(g.id)), others }, '', [s.page, page])
+      return items.map((e) => e.id)
+    },
+    pageContent: (id: string): PageContent | undefined => { const c = contentOf(get(), id); return c && plainContent(c) },
+    /** The page an element or folder is on. */
+    pageOf: (id: string): string | undefined => get().pages.find((p) => { const c = contentOf(get(), p.id)!; return c.elements.some((e) => e.id === id) || c.groups.some((g) => g.id === id) })?.id,
+    /** Runs a change on another page. Afterwards everything is as someone left it, even in the middle of a drag. */
+    onPage<T>(id: string, fn: () => T): T {
+      const s = get(), kept = { before, gesture, base, steps, latest }, shown = cameras.get(id) ?? s.camera
+      if (id === s.page || !s.others[id]) return fn()
+      before = base = steps = latest = null
+      gesture = 'none'
+      write({ ...turnedTo(snapshot(), id), camera: shown, selection: [], editing: null, textRange: null, expanded: null, pen: null, marquee: null, guides: [] })
+      try { return fn() } finally {
+        // Where a page nobody has opened yet is looked at is only settled when `fn` does so.
+        if (get().page === id && get().camera !== shown) cameras.set(id, get().camera)
+        if (contentOf(get(), s.page)) {
+          const { selection, camera, editing, textRange, expanded, pen, marquee, guides } = s
+          write({ ...turnedTo(snapshot(), s.page), selection, camera, editing, textRange, expanded, pen, marquee, guides })
+          write(pruned(get().elements))
+          ;({ before, gesture, steps, latest } = kept)
+          base = kept.base && { ...kept.base, colors: get().colors, sizes: get().sizes, fonts: get().fonts, pages: get().pages, others: get().others }
+        }
+        lastKey = ''
+        write(flags())
+      }
     },
     /** Adds a named colour and returns its id. */
     addColor(light: string, name = ''): string {
@@ -774,14 +1009,14 @@ export function createBoard(text: string) {
     },
     /** Makes instances follow another variant of their component. What they have of their own stays where it fits. */
     switchVariant(main: string, ids: string[] = instances().map((g) => g.id)) {
-      const { groups } = get(), to = groups.find((g) => g.id === main)
-      const of = groups.filter((g) => ids.includes(g.id) && g.instance && g.instance !== main && variantsOf(groups, g.instance).includes(to!)).map((g) => g.id)
+      const { groups } = get(), all = allGroups(), to = all.find((g) => g.id === main)
+      const of = groups.filter((g) => ids.includes(g.id) && g.instance && g.instance !== main && variantsOf(all, g.instance).includes(to!)).map((g) => g.id)
       if (!to || !of.length) return
-      const { selection } = get(), next = switched(get(), of, to)
+      const { selection } = get(), mains = mainsFor([...groups, { id: '', name: '', instance: main }], Object.values(get().others)), next = withoutMains(switched(withMains(get(), mains), of, to), mains)
       commitLayers(next.elements, next.groups)
       // Parts the other variant does not have are gone, and those only it has belong to the selection.
-      const all = instances().map((g) => g.id), now = new Set(get().elements.map((e) => e.id)), kept = selection.filter((id) => now.has(id))
-      select([...kept, ...of.filter((id) => all.includes(id) || !kept.length).flatMap(groupMembers).filter((id) => !get().elements.find((e) => e.id === id)!.locked)])
+      const still = instances().map((g) => g.id), now = new Set(get().elements.map((e) => e.id)), kept = selection.filter((id) => now.has(id))
+      select([...kept, ...of.filter((id) => still.includes(id) || !kept.length).flatMap(groupMembers).filter((id) => !get().elements.find((e) => e.id === id)!.locked)])
     },
     /** Turns instances into ordinary elements. Instances of other components inside them stay instances. */
     detach(ids: string[] = instances().map((g) => g.id)) {
@@ -792,8 +1027,10 @@ export function createBoard(text: string) {
     resetOverrides() { patch(editable(), (e) => (e.overrides ? { ...e, overrides: undefined } : e)) },
     /** Selects and shows the main component of the selection. */
     goToMain() {
-      const main = mainOfSelection(), ids = main ? groupMembers(main) : []
-      if (!ids.length) return
+      const main = mainOfSelection(), page = main && api.pageOf(main)
+      if (!page) return
+      api.showPage(page)
+      const ids = groupMembers(main)
       select(ids)
       fit(ids)
     },
@@ -802,15 +1039,15 @@ export function createBoard(text: string) {
       const keep = (id?: string) => (id && whole.has(id) ? id : undefined)
       const elements = get().elements.filter((e) => ids.has(e.id)).map((e) => ({ ...e, groupId: keep(e.groupId) }))
       const groups = get().groups.filter((g) => whole.has(g.id)).map((g) => ({ ...g, parentId: keep(g.parentId) }))
-      const used = new Set(elements.flatMap(linksOf)), colors = get().colors.filter((c) => used.has(c.id))
-      return elements.length ? JSON.stringify({ type: 'canvas-clipboard', board: boardId, groups, ...(colors.length ? { colors } : {}), elements }) : null
+      const used = new Set(elements.flatMap(linksOf)), [colors, sizes, fonts] = [get().colors, get().sizes, get().fonts].map((l) => (l as { id: string }[]).filter((c) => used.has(c.id)))
+      return elements.length ? JSON.stringify({ type: 'canvas-clipboard', board: boardId, groups, ...(colors.length ? { colors } : {}), ...(sizes.length ? { sizes } : {}), ...(fonts.length ? { fonts } : {}), elements }) : null
     },
     /** Pastes copied elements centred on a point. Returns false when the text is not ours. */
     pasteText(text: string, at: Pt): boolean {
       if (!text.startsWith('{"type":"canvas-clipboard"')) return false
       try {
-        const data = JSON.parse(text) as { board?: unknown; elements?: unknown; groups?: unknown; colors?: unknown }, read = readContent(data.elements, data.groups)
-        const { elements: items, colors } = adopt(read.elements, readColors(data.colors), get().colors), content = { ...read, elements: items }
+        const data = JSON.parse(text) as { board?: unknown; elements?: unknown; groups?: unknown; colors?: unknown; sizes?: unknown; fonts?: unknown }, read = readContent(data.elements, data.groups)
+        const { elements: items, colors } = adopt(read.elements, readColors(data.colors), get().colors), from = { sizes: readSizes(data.sizes), fonts: readFonts(data.fonts) }, { sizes, fonts, elements } = adoptValues(sound(items, from), from, get()), content = { ...read, elements }
         const box = union(items.map(bounds))
         if (!box) return false
         let dx = Math.round(at.x - box.x - box.w / 2), dy = Math.round(at.y - box.y - box.h / 2)
@@ -819,11 +1056,14 @@ export function createBoard(text: string) {
         const spot = (e: El, x = 0, y = 0) => [e.type, e.x + x, e.y + y, e.w, e.h].join()
         const spots = new Set(get().elements.map((e) => spot(e)))
         for (let i = 0; i < spots.size && spots.has(spot(items[0], dx, dy)); i++) { dx += 20; dy += 20 }
-        if (hasRoom(items.length)) place(cloneElements(items, dx, dy, content, data.board === boardId), undefined, colors)
+        if (hasRoom(items.length)) place(cloneElements(items, dx, dy, content, data.board === boardId), undefined, { colors, sizes, fonts })
         return true
       } catch { return false }
     },
-    serialize: () => serializeBoard(get().elements, get().background, get().groups, get().colors),
+    serialize: () => {
+      const { pages, colors, sizes, fonts } = get(), [first, ...rest] = pages.map((p) => ({ ...p, ...api.pageContent(p.id)! }))
+      return serializeBoard(first.elements, first.background, first.groups, colors, { sizes, fonts, pages: [first, ...rest] })
+    },
     isDirty: () => !isCurrent(saved),
     snapshot,
     /** Later edits start a new step, so undo can return to exactly what was saved. */

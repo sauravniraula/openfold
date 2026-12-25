@@ -74,7 +74,8 @@ test('groups, orders, locks and dissolves a mix from the right-click menu, one u
   expect(id).toBeTruthy()
   expect(grouped.map((e) => [e.id, e.groupId])).toEqual([...IDS.map((e) => [e, id]), ['x', undefined]])
   await expect(row(id!)).toHaveClass(/\bon\b/)
-  for (const e of IDS) await expect(row(e)).toHaveClass(/\binside\b/)
+  // Only the folder shows as selected, not everything in it.
+  for (const e of IDS) await expect(row(e)).toHaveAttribute('aria-selected', 'false')
   await expect(props().getByRole('button', { name: 'Ungroup', exact: true })).toBeVisible()
 
   // The whole group is selected by any of its members, and passes the rest as one.

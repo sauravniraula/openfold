@@ -26,7 +26,7 @@ test('looks, colors, clipping, SVG shapes, variants and sizes work together on s
   await expect(icon.locator('path[stroke="#eeeeee"]')).toHaveAttribute('stroke-linejoin', 'miter')
 
   // Changing a color reaches the text, the strokes and the icon at once.
-  await app.call('change_colors', { set: [{ name: 'Accent', light: '#1e9e62', dark: '#7fe0b0' }] })
+  await app.call('change_variables', { kind: 'color', set: [{ name: 'Accent', light: '#1e9e62', dark: '#7fe0b0' }] })
   await expect(icon.locator('path[stroke="#7fe0b0"]')).toHaveCount(1)
   await expect(text.locator('tspan[fill="#1e9e62"]').first()).toBeVisible()
 

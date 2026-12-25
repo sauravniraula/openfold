@@ -32,6 +32,8 @@ export const list = (description: string, items: Schema, minItems = 1, maxItems 
 /** Far beyond any real drawing, but small enough that sums and products stay finite. */
 const LIMIT = 1e9
 export const number = (description: string, minimum = -LIMIT, maximum = LIMIT): Schema => ({ type: 'number', description, minimum, maximum })
+/** A number, or the name of a size of the board to follow. */
+export const size = (description: string, minimum?: number, maximum?: number): Schema => ({ ...number(`${description} Or "$Name", a size.`, minimum, maximum), type: ['number', 'string'], pattern: '^\\$.{1,200}$' })
 export const integer = (description: string, minimum: number, maximum: number): Schema => ({ type: 'integer', description, minimum, maximum })
 export const absolutePath = (description: string): Schema => text(`${description} An absolute path.`, { pattern: '^(/|[A-Za-z]:[\\\\/]|\\\\\\\\)' })
 

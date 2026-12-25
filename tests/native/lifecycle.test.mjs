@@ -333,7 +333,7 @@ native('adds a font file, shows and measures text in it, and keeps it', {}, asyn
 native('panels hide and show, from their buttons and from the menu', {}, async (app) => {
   await app.menu('New Canvas')
   await until('a board', () => app.eval(`!!document.querySelector('.canvas')`))
-  const PANELS = [['sidebar', '.sidebar', 'Show or Hide Sidebar'], ['layers', '.layers', 'Show or Hide Layers'], ['properties', '.inspector', 'Show or Hide Properties']]
+  const PANELS = [['sidebar', '.sidebar', 'Show or Hide Sidebar'], ['pages', '.layers', 'Show or Hide Pages and Layers'], ['properties', '.inspector', 'Show or Hide Properties']]
   const width = (css) => app.eval(`document.querySelector('${css}')?.offsetWidth ?? 0`), board = () => width('.canvas')
   for (const [name, css, item] of PANELS) for (const how of ['button', 'menu']) {
     const wide = await width(css), before = await board()

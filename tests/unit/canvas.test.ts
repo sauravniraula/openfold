@@ -128,7 +128,7 @@ describe('board', () => {
 describe('files and svg', () => {
   it('rejects files that are not valid boards', () => {
     expect(() => parseBoard('{"nodes":[]}')).toThrow(/not a Canvas board/)
-    expect(() => parseBoard('{"type":"canvas-board","version":2,"elements":[]}')).toThrow(/version 2/)
+    expect(() => parseBoard('{"type":"canvas-board","version":3,"elements":[]}')).toThrow(/version 3/)
     expect(() => parseBoard('{"type":"canvas-board","version":1,"elements":[{"id":"a","type":"shape","x":null}]}')).toThrow(/damaged/)
     expect(parseBoard('').elements).toEqual([])
   })

@@ -1,16 +1,15 @@
 import { isolateHistory, redo, redoDepth, undo, undoDepth } from '@codemirror/commands'
 import { EditorView } from 'codemirror'
 import { kindFromName, type DocKind, type ExportFormat } from '../../../../shared/api'
-import { withFrameContents } from '../../canvas/board'
-import { masksOf } from '../../canvas/mask'
+import type { Board } from '../../canvas/board'
 import { parseBoard, serializeBoard, type DocEl } from '../../canvas/model'
 import { activate, closeDoc, newDoc, openFile, saveDoc, setText, useDocs, type Doc, setAutoSave } from '../docs'
 import { base64, exportBoard, exportText } from '../export'
 import { setTheme, THEMES, useTheme, type Theme } from '../theme'
-import { selectionOf } from '../selection'
+import { openPage, selectionOf } from '../selection'
 import { useWorkspace } from '../workspace'
-import { boardPicture, REGION, type Region } from './board'
-import { boardOf, cut, docOf, DOCUMENT, elementOf, expand, IDS, textOf } from './context'
+import { boardPicture, pageParts, REGION, type Region } from './board'
+import { atPage, cut, docOf, DOCUMENT, elementOf, IDS, PAGE, pageList, staying, textOf, type OnBoard } from './context'
 import { panels } from './files'
 import { absolutePath, choice, command, flag, integer, list, object, text, type Command } from './schema'
 
@@ -45,23 +44,27 @@ async function write(id: string, fn: (now: string) => string): Promise<string> {
   return next
 }
 
-function cardOf(document: string | undefined, id: string) {
-  const { board } = boardOf(document), e = elementOf(board, id, 'element')
+function cardOf(board: Board, id: string): DocEl {
+  const e = elementOf(board, id, 'element')
   if (e.type !== 'doc') throw new Error(`element: "${id}" is not a markdown or html card. Use update_elements to change its text.`)
-  return { board, card: e }
+  return e
+}
+/** Refuses what only boards have. */
+function onlyBoards(a: object, ...keys: string[]) {
+  for (const k of keys) if ((a as Record<string, unknown>)[k] !== undefined) throw new Error(`${k} only applies to boards.`)
 }
 
 function summary(d: Doc) {
   return {
     id: d.id, name: d.name, kind: KIND_NAME[d.kind], path: d.path, unsaved: d.dirty, active: d.id === useDocs.getState().active,
-    ...(d.kind === 'canvas' ? { elements: d.board.get().elements.length } : { characters: d.text.length })
+    ...(d.kind === 'canvas' ? { elements: pageList(d.board).reduce((n, p) => n + p.elements, 0), pages: d.board.get().pages.length, page: openPage(d.board) } : { characters: d.text.length })
   }
 }
 
 /** What the person has selected on the board in front of them, if anything. */
 function picked() {
   const { docs, active } = useDocs.getState(), d = docs.find((x) => x.id === active)
-  return d?.kind === 'canvas' && d.board.get().selection.length ? { selection: { document: d.id, ...selectionOf(d.board) } } : {}
+  return d?.kind === 'canvas' && d.board.get().selection.length ? { selection: { document: d.id, page: openPage(d.board), ...selectionOf(d.board) } } : {}
 }
 
 function checkFree(path: string, kind: DocKind, own?: string) {
@@ -69,6 +72,8 @@ function checkFree(path: string, kind: DocKind, own?: string) {
   const other = useDocs.getState().docs.find((d) => d.path === path && d.id !== own)
   if (other) throw new Error(`path: this file is open in another tab (${other.id}).`)
 }
+/** The text document that a command without an element is for. */
+const sourceOf = (a: OnBoard) => { const d = textOf(a.document); onlyBoards(a, 'page'); return d }
 const lines = (s: string) => s.replace(/\r\n?/g, '\n')
 /** The interface reports failures as a notice; a caller needs them as an error. */
 const failure = (or: string) => new Error(useDocs.getState().toast?.error ? useDocs.getState().toast!.text : or)
@@ -117,12 +122,11 @@ async function fitPicture(png: Uint8Array, pageWidth: number, maxSize: number, r
   } finally { URL.revokeObjectURL(url) }
 }
 
-interface OnDocument { document?: string }
 const OVERWRITE = flag('Replace a file that already exists. Without it, an existing file is an error.')
 const ELEMENT = text('Id of a markdown or html card, when the document is a board.')
 
 export const documentCommands: Command[] = [
-  command('get_status', 'Lists the open documents (tabs) with their ids, kind, path and unsaved state, the library (the folder the person keeps documents in), which panels show, the theme, and whether auto save is on. selection is what the person has selected on the board in front, which is what they mean by "this"; its ids work in read_elements and every other command. Call this first. Documents are boards (.board, a drawing canvas without edges), markdown (.md) or html (.html).',
+  command('get_status', 'Lists the open documents (tabs) with their ids, kind, path and unsaved state, the library (the folder the person keeps documents in), which panels show, the theme, and whether auto save is on. For a board, page is the one on screen; get_board lists them all. selection is what the person has selected on the board in front, which is what they mean by "this"; its ids work in read_elements and every other command. Call this first. Documents are boards (.board, a drawing canvas without edges), markdown (.md) or html (.html).',
     object({}), async () => ({ documents: useDocs.getState().docs.map(summary), library: useWorkspace.getState().root, panels: panels(), theme: useTheme.getState().theme, auto_save: useDocs.getState().autoSave, ...picked() }), true),
 
   command<{ theme: Theme }>('set_theme', 'Sets the look of the interface. It does not change documents.',
@@ -168,7 +172,7 @@ export const documentCommands: Command[] = [
       return { ...summary(docOf(d.id)), ...(a.view ? { view: a.view } : {}) }
     }),
 
-  command<OnDocument & { unsaved?: 'save' | 'discard' }>('close_document', 'Closes a tab. If it has unsaved changes you must say what happens to them; discard loses them for good.',
+  command<{ document?: string; unsaved?: 'save' | 'discard' }>('close_document', 'Closes a tab. If it has unsaved changes you must say what happens to them; discard loses them for good.',
     object({ document: DOCUMENT, unsaved: choice('What to do with unsaved changes.', ['save', 'discard']) }),
     async (a) => {
       const d = docOf(a.document)
@@ -185,17 +189,17 @@ export const documentCommands: Command[] = [
       return { closed: d.id, active: useDocs.getState().active }
     }),
 
-  command<OnDocument & { element?: string; offset?: number; limit?: number }>('read_text', 'Reads the source of a markdown or html document, or of a card on a board. Long text comes in parts.',
-    object({ document: DOCUMENT, element: ELEMENT, offset: integer('Characters to skip; use next_offset from the last part.', 0, 1e9), limit: integer('Most characters to return, default 50000.', 100, 200_000) }),
+  command<OnBoard & { element?: string; offset?: number; limit?: number }>('read_text', 'Reads the source of a markdown or html document, or of a card on a board. Long text comes in parts.',
+    object({ document: DOCUMENT, page: PAGE, element: ELEMENT, offset: integer('Characters to skip; use next_offset from the last part.', 0, 1e9), limit: integer('Most characters to return, default 50000.', 100, 200_000) }),
     (a) => {
-      const s = a.element !== undefined ? cardOf(a.document, a.element).card.content : textOf(a.document).text
+      const { element } = a, s = element !== undefined ? atPage(a, [element], (board) => cardOf(board, element)).content : sourceOf(a).text
       const part = cut(s, a.offset ?? 0, (a.offset ?? 0) + (a.limit ?? 50_000)), start = cut(s, 0, a.offset ?? 0).length
       return { text: part, total_characters: s.length, next_offset: start + part.length < s.length ? start + part.length : null }
     }, true),
 
-  command<OnDocument & { element?: string; text?: string; edits?: { old: string; new: string; all?: boolean }[] }>('edit_text', 'Changes the source of a markdown or html document, or of a card on a board, in one undo step. Pass text to replace everything, or edits for targeted changes. If any edit fails, nothing changes.',
+  command<OnBoard & { element?: string; text?: string; edits?: { old: string; new: string; all?: boolean }[] }>('edit_text', 'Changes the source of a markdown or html document, or of a card on a board, in one undo step. Pass text to replace everything, or edits for targeted changes. If any edit fails, nothing changes.',
     object({
-      document: DOCUMENT, element: ELEMENT, text: text('The complete new source.'),
+      document: DOCUMENT, page: PAGE, element: ELEMENT, text: text('The complete new source.'),
       edits: list('Replacements, applied in order.', object({ old: text('Exact text to find, including line breaks. Must occur exactly once unless all is true.'), new: text('Replacement. Empty deletes.'), all: flag('Replace every occurrence.') }, ['old', 'new']))
     }),
     async (a) => {
@@ -208,16 +212,19 @@ export const documentCommands: Command[] = [
         if (parts.length > 2 && !e.all) throw new Error(`${at} occurs ${parts.length - 1} times. Include more of the text around it, or set all to true.`)
         return parts.join(lines(e.new))
       }, now)
-      if (a.element === undefined) {
-        const { id, text: before } = textOf(a.document), next = await write(id, apply)
+      const { element } = a
+      if (element === undefined) {
+        const { id, text: before } = sourceOf(a), next = await write(id, apply)
         return { document: id, changed: next !== before, characters: next.length }
       }
-      const { board, card } = cardOf(a.document, a.element), next = apply(lines(card.content))
-      if (next !== card.content) board.patch([card.id], (e) => ({ ...(e as DocEl), content: next }))
-      return { element: card.id, changed: next !== card.content, characters: next.length }
+      return atPage(a, [element], (board) => {
+        const card = cardOf(board, element), next = apply(lines(card.content))
+        if (next !== card.content) board.patch([card.id], (e) => ({ ...(e as DocEl), content: next }))
+        return { element: card.id, changed: next !== card.content, characters: next.length }
+      })
     }),
 
-  command<OnDocument & { path?: string; overwrite?: boolean }>('save_document', 'Saves a document to its file. With a path, saves it there and keeps working on that file (save as). A document that was never saved needs a path. If another program changed the file meanwhile, that is an error unless you overwrite.',
+  command<{ document?: string; path?: string; overwrite?: boolean }>('save_document', 'Saves a document to its file. With a path, saves it there and keeps working on that file (save as). A document that was never saved needs a path. If another program changed the file meanwhile, that is an error unless you overwrite.',
     object({ document: DOCUMENT, path: absolutePath('New file, ending in .board, .md or .html to match the document.'), overwrite: OVERWRITE }),
     async (a) => {
       const d = docOf(a.document), { path } = a
@@ -231,39 +238,38 @@ export const documentCommands: Command[] = [
       return summary(docOf(d.id))
     }),
 
-  command<OnDocument & { path: string; overwrite?: boolean; ids?: string[] }>('export_document', 'Writes a document as PDF, PNG, SVG or a self-contained HTML page, chosen by the ending of the path. Documents on a board stay live in HTML. Hidden elements are left out.',
-    object({ document: DOCUMENT, path: absolutePath('File to write, ending in .pdf, .png, .svg or .html.'), overwrite: OVERWRITE, ids: { ...IDS, description: 'For a board: export only these elements or folders. A frame brings what is on it.' } }, ['path']),
+  command<OnBoard & { path: string; overwrite?: boolean; ids?: string[] }>('export_document', 'Writes a document as PDF, PNG, SVG or a self-contained HTML page, chosen by the ending of the path. Of a board it is one page. Cards on it stay live in HTML. Hidden elements are left out.',
+    object({ document: DOCUMENT, page: PAGE, path: absolutePath('File to write, ending in .pdf, .png, .svg or .html.'), overwrite: OVERWRITE, ids: { ...IDS, description: 'For a board: export only these elements or folders. A frame brings what is on it.' } }, ['path']),
     async (a) => {
       const d = docOf(a.document), format = a.path.toLowerCase().split('.').pop() as ExportFormat
       if (!['pdf', 'png', 'svg', 'html'].includes(format)) throw new Error('path must end in .pdf, .png, .svg or .html.')
       const title = kindFromName(d.name) ? d.name.replace(/\.[^.]+$/, '') : d.name
       let data: Uint8Array | string
       if (d.kind === 'canvas') {
-        const { elements, groups, background } = d.board.get(), only = a.ids && withFrameContents(elements, expand(d.board, a.ids)), els = elements.filter((e) => !e.hidden && (!only || only.has(e.id)))
-        if (!els.length) throw new Error(a.ids ? 'ids: these elements are all hidden.' : 'This board has nothing visible to export.')
-        data = await exportBoard(format, els, background, title, masksOf(elements, groups))
+        const { els, background, masks } = pageParts(a, a.ids)
+        data = await exportBoard(format, els, background, title, masks)
       } else {
-        if (a.ids) throw new Error('ids only applies to boards.')
+        onlyBoards(a, 'ids', 'page')
         data = await exportText(format, d.kind, d.text, d.path, await baseOf(d), title)
       }
       return { path: (await window.api.mcpWritePath(a.path, data, a.overwrite ?? false)).path, format }
     }),
 
-  command<OnDocument & { ids?: string[]; region?: Region; max_size?: number }>('take_picture', 'Returns a PNG image of a document so you can check your work. A board is drawn from its elements, cropped to them plus a margin of 32 units, or to the region you give; selection and tools are not shown.',
+  command<OnBoard & { ids?: string[]; region?: Region; max_size?: number }>('take_picture', 'Returns a PNG image of a document so you can check your work. A page of a board is drawn from its elements, cropped to them plus a margin of 32 units, or to the region you give; selection and tools are not shown.',
     object({
-      document: DOCUMENT, ids: { ...IDS, description: 'For a board: draw only these elements or folders. A frame brings what is on it.' },
+      document: DOCUMENT, page: PAGE, ids: { ...IDS, description: 'For a board: draw only these elements or folders. A frame brings what is on it.' },
       region: { ...REGION, description: 'Part to draw: board units for a board, pixels from the top left for a page (840 wide for markdown, 1280 for html).' },
       max_size: integer('Longest side of the image in pixels, default 1600.', 64, 4096)
     }),
     async (a) => {
       const d = docOf(a.document), max = a.max_size ?? 1600
-      if (d.kind === 'canvas') return { image: base64(await boardPicture(d.id, a.ids, a.region, max)) }
-      if (a.ids) throw new Error('ids only applies to boards.')
+      if (d.kind === 'canvas') return { image: base64(await boardPicture(a, a.ids, a.region, max)) }
+      onlyBoards(a, 'ids', 'page')
       const png = await exportText('png', d.kind, d.text, d.path, await baseOf(d)) as Uint8Array
       return { image: await fitPicture(png, d.kind === 'markdown' ? 840 : 1280, max, a.region) }
     }, true),
 
-  command<OnDocument & { action: 'undo' | 'redo'; steps?: number }>('undo_redo', 'Undoes or redoes changes to a document, including the person’s own. Every command that changes a document is one step.',
+  command<{ document?: string; action: 'undo' | 'redo'; steps?: number }>('undo_redo', 'Undoes or redoes changes to a document, including the person’s own. Every command that changes a document is one step. The steps of a board are those of all its pages, and changed_pages in the reply are the ids of those that look different now.',
     object({ document: DOCUMENT, action: choice('Direction.', ['undo', 'redo']), steps: integer('How many steps, default 1.', 1, 200) }, ['action']),
     async (a) => {
       const d = docOf(a.document), back = a.action === 'undo', steps = a.steps ?? 1
@@ -272,9 +278,12 @@ export const documentCommands: Command[] = [
         const { board } = d, { pen } = board.get()
         // While someone draws with the pen, undo would take back their last point instead.
         if (pen) board.set({ pen: null })
-        for (; done < steps && (back ? board.get().canUndo : board.get().canRedo); done++) board[a.action]()
+        const content = () => new Map(board.get().pages.map((p) => [p.id, board.pageContent(p.id)!])), old = content()
+        // Undo opens the page of the change, which must not take the person away from theirs.
+        staying(board, () => { for (; done < steps && (back ? board.get().canUndo : board.get().canRedo); done++) board[a.action]() })
+        const changed = [...content()].flatMap(([id, c]) => { const was = old.get(id); return was && was.background === c.background && was.groups === c.groups && was.elements.length === c.elements.length && was.elements.every((e, i) => e === c.elements[i]) ? [] : [id] })
         if (pen) board.set({ pen })
-        return { steps_done: done, can_undo: board.get().canUndo, can_redo: board.get().canRedo }
+        return { steps_done: done, changed_pages: changed, can_undo: board.get().canUndo, can_redo: board.get().canRedo }
       }
       const view = await editorOf(d.id)
       if (!view) throw new Error('The editor of this document is not ready yet. Try again.')

@@ -107,7 +107,7 @@ test('bends a line by its middle at another zoom, and straightens it', async ({ 
   const at = await handle(app, 'bend')
   await page.mouse.dblclick(at.x, at.y)
   expect(await only(app)).toMatchObject({ route: 'curve', bend: { x: 0, y: 0 }, h: 0 })
-  await page.getByRole('group', { name: 'Line route' }).getByRole('button', { name: 'Straight' }).click()
+  await page.getByRole('radiogroup', { name: 'Line route' }).getByRole('radio', { name: 'Straight' }).click()
   expect(await only(app)).not.toHaveProperty('route')
 })
 
@@ -402,9 +402,9 @@ test('the pen can draw one flowing curve through plain clicks', async ({ app, pa
   expect(e.points.map((p) => [!!p.in, !!p.out])).toEqual([[false, true], [true, true], [true, true], [true, false]])
 
   // The whole path back to straight pieces, and one point smooth again.
-  const props = page.getByRole('complementary', { name: 'Properties' }), route = props.getByRole('group', { name: 'Path line' })
+  const props = page.getByRole('complementary', { name: 'Properties' }), route = props.getByRole('radiogroup', { name: 'Path line' })
   await expect(props.getByRole('button', { name: 'Edit points' })).toBeVisible()
-  await route.getByRole('button', { name: 'Straight' }).click()
+  await route.getByRole('radio', { name: 'Straight' }).click()
   expect((await only(app)).points.some((p: PathPt) => p.in || p.out)).toBe(false)
   await props.getByRole('button', { name: 'Edit points' }).click()
   const at = await handle(app, 'point:1')

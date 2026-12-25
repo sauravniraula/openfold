@@ -4,6 +4,7 @@ const rect = (id: string, x: number, more: object = {}) => ({ id, type: 'shape',
 const props = (app: Harness) => app.page.getByRole('complementary', { name: 'Properties' })
 const click = async (app: Harness, x: number, y: number) => { const p = await app.at(x, y); await app.page.mouse.click(p.x, p.y) }
 const type = async (app: Harness, label: string, value: string) => { const f = props(app).getByLabel(label, { exact: true }); await f.fill(value); await f.press('Enter') }
+const choose = (app: Harness, label: string, name: string) => props(app).getByRole('radiogroup', { name: label, exact: true }).getByRole('radio', { name }).click()
 const by = async (app: Harness) => Object.fromEntries((await app.saveAs()).elements.map((e: { id: string }) => [e.id, e]))
 
 test('a box gets a width for each side and more strokes', async ({ app }) => {
@@ -21,8 +22,8 @@ test('a box gets a width for each side and more strokes', async ({ app }) => {
   const second = props(app).getByRole('group', { name: 'Stroke 2', exact: true }).first()
   await second.getByLabel('Stroke 2 width').fill('4')
   await second.getByLabel('Stroke 2 width').press('Enter')
-  await second.getByLabel('Stroke 2 position').selectOption('center')
-  await second.getByLabel('Stroke 2 style').selectOption('dashed')
+  await choose(app, 'Stroke 2 position', 'Center')
+  await choose(app, 'Stroke 2 style', 'Dashed')
   expect((await by(app)).a.strokes).toEqual([{ color: '#2f5bea', width: 4, dash: 'dashed' }])
   // What a picture shows has room for them.
   await app.exportAs('png')
@@ -35,7 +36,7 @@ test('the outline of a frame can be changed and removed', async ({ app, page }) 
   await app.openBoard([{ id: 'f', type: 'frame', x: 0, y: 0, w: 200, h: 150, rotation: 0, opacity: 1, fill: '#ffffff' }])
   await click(app, 0, 75)
   await type(app, 'Stroke width', '4')
-  await props(app).getByLabel('Stroke position').selectOption('inside')
+  await choose(app, 'Stroke position', 'Inside')
   expect((await by(app)).f).toMatchObject({ stroke: '#c9ced8', strokeWidth: 4, strokeAlign: 'inside' })
   await type(app, 'Stroke width', '0')
   await expect(page.locator('[data-element=f] svg [stroke="#c9ced8"]')).toHaveCount(0)

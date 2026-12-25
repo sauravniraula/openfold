@@ -86,17 +86,22 @@ test.describe('right-click menu', () => {
     expect(await selected(page)).toEqual([])
     expect(await labels(page)).toEqual(['Paste here', 'Select all'])
     await choose(page, 'Select all')
-    expect(await selected(page)).toHaveLength(4)
+    // The group counts as one.
+    expect(await selected(page)).toHaveLength(2)
   })
 
-  test('follows group selection: the whole group first, one element once inside', async ({ app, page }) => {
+  test('follows group selection: the whole group first, then one level further in each time', async ({ app, page }) => {
     await open(app, nested(), NESTED)
     await rightClick(page, 'a')
-    expect(await selected(page)).toEqual(['o', 'c', 'i', 'b', 'a'])
+    expect(await selected(page)).toEqual(['o'])
     expect(await labels(page)).toContain('Ungroup')
     expect(await labels(page)).not.toContain('Group')
     await page.keyboard.press('Escape')
     const a = await middle(page, 'a')
+    await page.mouse.dblclick(a.x, a.y)
+    expect(await selected(page)).toEqual(['i'])
+    // Sooner, it would count as a third and fourth click.
+    await page.waitForTimeout(600)
     await page.mouse.dblclick(a.x, a.y)
     expect(await selected(page)).toEqual(['a'])
     await rightClick(page, 'b')
@@ -283,7 +288,7 @@ test.describe('groups', () => {
     await row('i').getByRole('button', { name: 'Ungroup' }).click()
     await expect(row('i')).toHaveCount(0)
     await expect(row('o')).toHaveCount(1)
-    expect(await selected(page)).toEqual(['o', 'b', 'a'])
+    expect(await selected(page)).toEqual(['o'])
     await page.keyboard.press('ControlOrMeta+z')
     await row('i').click({ button: 'right' })
     await choose(page, 'Ungroup')

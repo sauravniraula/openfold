@@ -7,15 +7,17 @@ import { hasCorners, textArea } from '../../canvas/outline'
 import { penStyle, togglePoint } from '../../canvas/pen'
 import { GRID, snapMove } from '../../canvas/snap'
 import { fitText, LINE_HEIGHT, refit, REFLOWS, restyle, TEXT_PAD, textBox } from '../../canvas/svg'
-import { colored, type BoardColor, type Refs } from '../../canvas/colors'
+import type { Refs } from '../../canvas/colors'
+import type { VarSlot } from '../../canvas/values'
 import { cropFor, fitOf, onPicture, type Fit } from '../../canvas/images'
 import { MAX_SPANS, pieces, shiftSpans, type Span } from '../../canvas/text'
 import { base64 } from '../export'
 import { knownFont, useFonts } from '../fonts'
 import { cut } from './context'
-import { describeLinks, LINK_FIELDS, putLinks, type LinkFields } from './links'
+import { describeLinks, LINK_FIELDS, putLinks, type LayoutFields, type LinkFields } from './links'
 import { SHAPE_OF, typeOf } from './names'
-import { absolutePath, choice, flag, integer, list, number, object, text, type Schema } from './schema'
+import { absolutePath, choice, flag, integer, list, number, object, size, text, type Schema } from './schema'
+import { checkFollowed, followed, followedName, type Variables } from './variables'
 
 /** Translates between board elements and the flat, named fields a client reads and writes. */
 
@@ -28,7 +30,7 @@ type Point = number[] | { x: number; y: number; in?: Pt; out?: Pt; smooth?: bool
 type Route = 'straight' | 'curve' | 'elbow'
 interface TextRun { text: string; font_weight?: number; text_color?: string; ref?: string; underline?: boolean; strikethrough?: boolean }
 export interface Fields extends LinkFields {
-  clip_content?: boolean; image_fit?: Fit; crop?: { x: number; y: number; width: number; height: number }; theme?: 'light' | 'dark' | 'inherit'; /** Which named colours were given, once `withColors` has looked them up. */ refs?: Refs
+  clip_content?: boolean; image_fit?: Fit; crop?: { x: number; y: number; width: number; height: number }; theme?: 'light' | 'dark' | 'inherit'; /** Which variables were given, once `withVariables` has looked them up. */ refs?: Refs
   name?: string; x?: number; y?: number; width?: number; height?: number; rotation?: number; opacity?: number; locked?: boolean; hidden?: boolean
   text?: string; text_runs?: TextRun[]; font_size?: number; text_color?: string; text_align?: 'left' | 'center' | 'right'; bold?: boolean; font_weight?: number; line_height?: number; letter_spacing?: number; max_lines?: number; font?: string
   fill?: string; hide_title?: boolean; stroke?: string; stroke_width?: number; stroke_widths?: number[]; strokes?: { color: string; ref?: string; width: number; dash?: 'solid' | 'dashed' | 'dotted'; align?: 'inside' | 'center' | 'outside' }[]; dash?: Dash; cap?: Cap; join?: Join; radius?: number; corner_radii?: number[]; stroke_align?: 'inside' | 'center' | 'outside'
@@ -38,6 +40,9 @@ export interface Fields extends LinkFields {
   content?: string; src?: string; path?: string
 }
 export interface NewElement extends Fields { type: string; ref?: string }
+type Sized = 'width' | 'height' | 'radius' | 'stroke_width' | 'font_size'
+/** Fields as a client gives them, where a size can also be the name of one. */
+export type Given<F extends Fields = Fields> = Omit<F, Sized | 'layout'> & Partial<Record<Sized, number | string>> & { layout?: (Omit<LayoutFields, 'gap' | 'padding'> & { gap?: number | string; padding?: number | number[] | string }) | null }
 
 export const color = (description: string) => text(description, { pattern: '^(#[0-9a-fA-F]{3,8}|[a-zA-Z]{3,20}|(rgb|hsl)a?\\([-0-9.,%/ ]+\\)|\\$.{1,200})$' })
 const end = (which: string) => object({
@@ -63,23 +68,23 @@ const THINNEST = 0.5
 export const FIELDS: Record<string, Schema> = {
   name: text('Name in the layer list. Title of a card or frame. Empty goes back to the automatic name, except for cards, which need one.'),
   x: number('Left edge, before rotation.'), y: number('Top edge, before rotation. Down is positive.'),
-  width: number('Width.', SMALLEST), height: number('Height. Ignored for text, which is always measured.', SMALLEST),
+  width: size('Width.', SMALLEST), height: size('Height. Ignored for text, which is always measured.', SMALLEST),
   rotation: number('Degrees clockwise around the centre.'), opacity: number('0 to 1.', 0, 1),
   locked: flag('Locked elements cannot be changed or selected by clicking.'), hidden: flag('Hidden elements are not drawn or exported.'),
   text: text('Text of a shape, sticky or text element. It wraps to the width.'),
   text_runs: list('The text in parts, of which some look different, such as a bold word or a link: [{text: "Read "}, {text: "more", underline: true, text_color: "#2f5bea"}]. Used instead of text. Whatever a part does not set is that of the element.', object({
     text: text('Words of this part, with the spaces around them.'), font_weight: number('Weight.', 1, 1000), text_color: color('Color.'), underline: flag('A line under it.'), strikethrough: flag('A line through it.')
   }, ['text']), 1, MAX_SPANS),
-  font_size: number('Text size.', 1, 2000), text_color: color('Text color, such as "#1f2430".'),
+  font_size: size('Text size.', 1, 2000), text_color: color('Text color, such as "#1f2430".'),
   text_align: choice('Text alignment.', ['left', 'center', 'right']), bold: flag('Bold text, the same as font_weight 600. false is 400.'),
   font_weight: number('Weight of the text: 400 regular, 500 medium, 600 bold, up to 1000. Counts over bold. A font without this weight shows its closest one.', 1, 1000),
   line_height: number('Distance of the lines as a multiple of font_size. 1.35 when new.', MIN_LINE, MAX_LINE),
-  letter_spacing: number('Space added between characters as a share of font_size, such as -0.02 for tight headings. 0 when new.', MIN_SPACING, MAX_SPACING), max_lines: integer('Shows only this many lines of the text and ends the last one in "…". The element keeps all of its text. 0 shows every line, as when new.', 0, MAX_LINES), font: text('Font family of the text, such as "Georgia". list_fonts has the names, change_fonts adds more. Empty for the usual font.'),
+  letter_spacing: number('Space added between characters as a share of font_size, such as -0.02 for tight headings. 0 when new.', MIN_SPACING, MAX_SPACING), max_lines: integer('Shows only this many lines of the text and ends the last one in "…". The element keeps all of its text. 0 shows every line, as when new.', 0, MAX_LINES), font: text('Font family of the text, such as "Georgia". list_fonts has the names, change_fonts adds more. Empty for the usual font. Or "$Name", a font of the board.'),
   fill: color('Fill color of a shape, path, sticky or frame, such as "#dbe7ff". Shapes and paths also accept "none". A path only shows it while closed.'), hide_title: flag('Leaves out the name that is shown above a frame, on the board and in exports.'),
-  stroke: color('Color of an outline, line, path or drawing.'), stroke_width: number('In board units. 0 removes the outline of a shape, closed path or frame; anything else is at least 0.5.', 0, 1000),
+  stroke: color('Color of an outline, line, path or drawing.'), stroke_width: size('In board units. 0 removes the outline of a shape, closed path or frame; anything else is at least 0.5.', 0, 1000),
   dash: choice('Line style of shapes, paths, lines and arrows.', ['solid', 'dashed', 'dotted']),
   cap: choice('Ends of a line, arrow or open path, and of its dashes: butt stops at the end, square goes on by half the stroke width. Until set, ends are round and dashes butt, and read_elements leaves it out.', CAPS),
-  join: choice('Corners of a path or elbow line. Until set they are round, and read_elements leaves it out.', JOINS), radius: number('Corner radius in board units, of a rectangle, frame, image, path or any shape with straight sides. A rectangle has 6 when new; use 24 for a rounded one like in the toolbar.', 0),
+  join: choice('Corners of a path or elbow line. Until set they are round, and read_elements leaves it out.', JOINS), radius: size('Corner radius in board units, of a rectangle, frame, image, path or any shape with straight sides. A rectangle has 6 when new; use 24 for a rounded one like in the toolbar.', 0),
   corner_radii: list('A radius for each corner of a rectangle, frame or image: top left, top right, bottom right, bottom left. Setting radius makes them equal again.', number('Radius.', 0), 4, 4),
   stroke_align: choice('Which side of its outline the stroke of a shape, closed path or frame is on. center when new.', ['inside', 'center', 'outside']),
   stroke_widths: list('A stroke width for each side of a rectangle or frame: top, right, bottom, left. [0, 0, 1, 0] is a divider at the bottom. Setting stroke_width makes them equal again.', number('Width.', 0, MAX_STROKE), 4, 4),
@@ -124,13 +129,13 @@ const ACCEPTS: Record<string, string[]> = {
 
 const at2 = (at: string, field: string) => (at ? `${at}.${field}` : field)
 /** Refuses fields the type does not have, and colors the screen and the exporter would not both understand. */
-export function checkFields(type: string, f: Fields, at: string) {
+export function checkFields(type: string, f: Given, at: string) {
   for (const k of Object.keys(f)) {
     if (k === 'type' || k === 'ref' || k === 'refs' || k === 'ids' || COMMON.includes(k) || ACCEPTS[type].includes(k)) continue
     const hint = LINE === ACCEPTS[type] && BOX.includes(k) ? ' Use from and to, or transform_elements.' : type === 'drawing' && k === 'closed' ? ' Use arrange_elements with close_shape to turn it into a closed path.' : ''
     throw new Error(`${at2(at, k)} does not apply to type ${type}.${hint} It accepts: ${[...COMMON, ...ACCEPTS[type]].join(', ')}.`)
   }
-  // Names of board colors are looked up by `withColors`.
+  // Names of board colors are looked up by `withVariables`.
   const checkColor = (v: string, at: string, none?: boolean) => { if (!v.startsWith('$')) checkPlain(v, at, none) }
   for (const k of ['fill', 'stroke', 'text_color'] as const) if (f[k] !== undefined) checkColor(f[k], at2(at, k), k === 'fill' && (type in SHAPE_OF || type === 'path'))
   f.text_runs?.forEach((s, i) => { if (s.text_color !== undefined) checkColor(s.text_color, `${at2(at, 'text_runs')}[${i}].text_color`) })
@@ -163,31 +168,6 @@ const checkPlain = (v: string, at: string, none?: boolean) => checkColor(v, at, 
 export function checkColor(v: string, at: string, none = false) {
   if (none && v === 'none') return
   if (/^(inherit|initial|unset|revert|currentcolor)$/i.test(v) || !CSS.supports('color', v)) throw new Error(`${at} is "${v}", which is not a color. Use a form like "#2f5bea"${none ? ', or "none"' : ''}.`)
-}
-
-/** Looks up a color given as "$Name". */
-export function namedColor(colors: BoardColor[], v: string, at: string): { color: string; ref?: string } {
-  if (!v.startsWith('$')) return { color: v }
-  const c = colors.find((c) => c.name.toLowerCase() === v.slice(1).trim().toLowerCase())
-  if (!c) throw new Error(`${at}: this board has no color named "${v.slice(1)}". ${colors.length ? `It has: ${colors.slice(0, 40).map((c) => c.name).join(', ')}.` : 'change_colors adds one.'}`)
-  return { color: c.light, ref: c.id }
-}
-/** Replaces "$Name" by the color with that name, wherever a color can be. */
-export function withColors<F extends Fields>(colors: BoardColor[], f: F, at: string): F {
-  const n: Fields = { ...f }, refs: Refs = {}, find = (v: string, field: string) => namedColor(colors, v, at2(at, field))
-  for (const [k, slot] of [['fill', 'fill'], ['stroke', 'stroke'], ['text_color', 'color']] as const) {
-    const v = f[k]
-    if (v === undefined) continue
-    const { color, ref } = find(v, k)
-    n[k] = color
-    if (ref) refs[slot] = ref
-  }
-  const each = <T extends { color?: string }>(list: T[], field: string) => list.map((x, i) => (x.color === undefined ? x : { ...x, ...find(x.color, `${field}[${i}].color`) }))
-  if (f.gradient) n.gradient = { ...f.gradient, stops: each(f.gradient.stops, 'gradient.stops') }
-  if (f.effects) n.effects = each(f.effects, 'effects')
-  if (f.strokes) n.strokes = each(f.strokes, 'strokes')
-  if (f.text_runs) n.text_runs = f.text_runs.map((x, i) => { if (x.text_color === undefined) return x; const { color, ref } = find(x.text_color, `text_runs[${i}].text_color`); return { ...x, text_color: color, ref } })
-  return { ...n, refs } as F
 }
 
 type Find = (id: string) => El | undefined
@@ -265,11 +245,11 @@ function reword<E extends Extract<El, { text: string }>>(e: E, next: E, f: Field
 }
 
 /** A font that is not here would show as another one without anyone noticing. Keeping what an element has is always fine. */
-function fontFor(name: string, at: string): string | undefined {
+export function fontFor(name: string, at: string): string | undefined {
   const font = readFont(name)
   if (!font || !useFonts.getState().system.length) return font
   const known = knownFont(font)
-  if (!known) throw new Error(`${at2(at, 'font')}: "${font}" is not available. list_fonts has the names, and change_fonts can add one from Google Fonts or a file.`)
+  if (!known) throw new Error(`${at}: "${font}" is not available. list_fonts has the names, and change_fonts can add one from Google Fonts or a file.`)
   return known
 }
 
@@ -293,9 +273,10 @@ export function change(e: El, f: Fields, at: string, find: Find): El {
   if (f.letter_spacing !== undefined) n.letterSpacing = f.letter_spacing || undefined
   if (f.max_lines !== undefined) n.maxLines = f.max_lines || undefined
   if (f.hide_title !== undefined) n.hideTitle = f.hide_title || undefined
-  if (f.font !== undefined) n.font = fontFor(f.font, at)
+  // A font that the board names is used even where it is missing.
+  if (f.font !== undefined) n.font = f.refs?.font ? readFont(f.font) : fontFor(f.font, at2(at, 'font'))
   put('fill', f.fill); put('stroke', f.stroke); put('dash', f.dash); put('cap', f.cap); put('join', f.join); put('radius', f.radius)
-  for (const [k, given] of [['fill', f.fill], ['stroke', f.stroke], ['color', f.text_color]] as const) if (given !== undefined) n.refs = colored(n as unknown as El, k, given, f.refs?.[k]).refs
+  n.refs = followed(e, f)
   if (f.clip_content !== undefined) n.clip = f.clip_content || undefined
   if (f.image_fit && f.image_fit !== 'crop') Object.assign(n, { fit: f.image_fit === 'stretch' ? undefined : f.image_fit, crop: undefined })
   if (f.crop) Object.assign(n, { fit: undefined, crop: onPicture({ x: f.crop.x, y: f.crop.y, w: f.crop.width, h: f.crop.height }) })
@@ -331,7 +312,7 @@ export function change(e: El, f: Fields, at: string, find: Find): El {
     Object.assign(n, { x: b.x, y: b.y, w, h, points: all.map(([x, y, p = 0.5]) => [(x - b.x) / w, (y - b.y) / h, p]) })
   }
   // Numbers are read rounded. Writing one back must not move anything by the part that was lost.
-  const measure = (key: string, v: unknown) => { if (v !== undefined && r(n[key] as number) !== v) n[key] = v }
+  const measure = (key: 'x' | 'y' | 'w' | 'h' | 'rotation', v: unknown) => { if (v !== undefined && (r(n[key] as number) !== v || (key in (f.refs ?? {})))) n[key] = v }
   measure('x', f.x); measure('y', f.y); measure('w', f.width); measure('h', f.height)
   if (f.rotation !== undefined) measure('rotation', ((f.rotation % 360) + 360) % 360)
   putLinks(n, e, f, at, find)
@@ -344,6 +325,7 @@ export function change(e: El, f: Fields, at: string, find: Find): El {
   if (next.type === 'text' && words !== undefined && !next.text.trim()) throw new Error(`${at2(at, 'text')} must not be empty, because nothing would show. Use delete_elements to remove a text.`)
   if (next.type === 'line') next = reroute(next, f, at, find)
   else if ('text' in next && 'text' in e && (REFLOWS.some((k) => (next as TextEl)[k] !== (e as TextEl)[k]) || [words, f.width, f.height].some((v) => v !== undefined))) next = reword(e, next as typeof e, f)
+  if (f.refs) checkFollowed(next, f, at)
   return same(e, next) ? e : next
 }
 /** An unchanged element must keep its identity, or it would cost an undo step that does nothing. */
@@ -375,7 +357,7 @@ export interface Loaded { src?: string; size?: { w: number; h: number }; content
 const IMAGE_TYPES: Record<string, string> = { png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif', webp: 'image/webp', svg: 'image/svg+xml', avif: 'image/avif', bmp: 'image/bmp' }
 
 /** Fetches what an element needs from disk, before anything on the board changes. */
-export async function load(type: string, f: Fields, at: string): Promise<Loaded> {
+export async function load(type: string, f: Given, at: string): Promise<Loaded> {
   checkFields(type, f, at)
   if (type === 'image') {
     let src = f.src
@@ -442,9 +424,11 @@ export function placed(e: El) {
 const PREVIEW = 160, FULL = 20_000, MANY = 500
 const clip = (s: string, max: number) => (s.length > max ? `${cut(s, 0, max)}…` : s)
 
+const NONE: Variables = { colors: [], sizes: [], fonts: [] }
 /** An element in the fields that create and update accept. The summary leaves out styling and long content; an element read `alone` has every point. */
-export function describe(e: El, z: number, full: boolean, alone = false, colors: BoardColor[] = []): Record<string, unknown> {
-  const name = (color: string, ref?: string) => { const c = ref && colors.find((c) => c.id === ref); return c ? `$${c.name}` : color }
+export function describe(e: El, z: number, full: boolean, alone = false, vars: Variables = NONE): Record<string, unknown> {
+  const name = (color: string, ref?: string) => { const c = ref && vars.colors.find((c) => c.id === ref); return c ? `$${c.name}` : color }
+  const own = (slot: VarSlot, value: unknown) => followedName(vars, e, slot, value)
   const named = <T extends { color: string; ref?: string }>({ ref, ...x }: T) => ({ ...x, color: name(x.color, ref) })
   const point = (p: Pt, b?: Bind) => {
     const side = b && Object.keys(SIDES).find((k) => SIDES[k][0] === b.nx && SIDES[k][1] === b.ny)
@@ -459,16 +443,17 @@ export function describe(e: El, z: number, full: boolean, alone = false, colors:
   if (e.type === 'path') out.closed = e.closed
   if (e.type === 'doc') Object.assign(out, { content: clip(e.content, full ? FULL : PREVIEW), content_characters: e.content.length })
   if (full) {
-    out.opacity = e.opacity
-    if ('fontSize' in e) Object.assign(out, { font_size: e.fontSize, text_color: name(e.color, e.refs?.color), text_align: e.align, bold: isBold(e), font_weight: weightOf(e), line_height: e.lineHeight ?? LINE_HEIGHT, letter_spacing: e.letterSpacing ?? 0, ...(e.maxLines ? { max_lines: e.maxLines } : {}), ...(e.font ? { font: e.font } : {}) })
+    Object.assign(out, { opacity: e.opacity, width: own('w', out.width), height: own('h', out.height) })
+    if (e.type === 'frame' && e.layout) out.layout = { ...e.layout, gap: own('gap', e.layout.gap), padding: own('padding', e.layout.padding) }
+    if ('fontSize' in e) Object.assign(out, { font_size: own('fontSize', e.fontSize), text_color: name(e.color, e.refs?.color), text_align: e.align, bold: isBold(e), font_weight: weightOf(e), line_height: e.lineHeight ?? LINE_HEIGHT, letter_spacing: e.letterSpacing ?? 0, ...(e.maxLines ? { max_lines: e.maxLines } : {}), ...(e.font || e.refs?.font ? { font: own('font', e.font) } : {}) })
     if (e.type === 'frame') Object.assign(out, { theme: e.theme, clip_content: e.clip, hide_title: e.hideTitle })
     if (e.type === 'image') Object.assign(out, { image_fit: fitOf(e), crop: e.crop && { x: share(e.crop.x), y: share(e.crop.y), width: share(e.crop.w), height: share(e.crop.h) } })
     if ('fill' in e) out.fill = name(e.fill, e.refs?.fill)
-    if ('stroke' in e) Object.assign(out, { stroke: name(e.stroke, e.refs?.stroke), stroke_width: e.strokeWidth })
+    if ('stroke' in e) Object.assign(out, { stroke: name(e.stroke, e.refs?.stroke), stroke_width: own('strokeWidth', e.strokeWidth) })
     if ('dash' in e) out.dash = e.dash
     if (e.type === 'path' || e.type === 'line') Object.assign(out, { cap: e.cap, join: e.join })
     if ('radii' in e && e.radii) out.corner_radii = e.radii
-    else if (typeOf(e) === 'rectangle' || ('radius' in e && e.radius)) out.radius = (e as ShapeEl).radius
+    else if (typeOf(e) === 'rectangle' || ('radius' in e && (e.radius || e.refs?.radius))) out.radius = own('radius', (e as ShapeEl).radius)
     if ('gradient' in e) out.gradient = e.gradient && { ...e.gradient, stops: e.gradient.stops.map(named) }
     if (e.type === 'shape' || e.type === 'frame' || (e.type === 'path' && e.closed)) {
       out.stroke_align = e.strokeAlign ?? 'center'

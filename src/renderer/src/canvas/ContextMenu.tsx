@@ -1,5 +1,5 @@
-import { Component, Layers2, LayoutList, Locate, RotateCcw, Spline, Unlink, X, ArrowDown, ArrowDownToLine, ArrowUp, ArrowUpToLine, ClipboardPaste, Copy, CopyPlus, Eye, EyeOff, CaretsToAxisDashedVertical, CaretsToAxisDashedHorizontal, Group, Lock, LockOpen, MessageSquareQuote, PenLine, RotateCw, Scan, Scissors, Shapes, SquareDashedMousePointer, Trash2, Ungroup } from 'lucide-react'
-import { Fragment, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { ChevronRight, Component, File, FileInput, Layers2, LayoutList, Locate, RotateCcw, Spline, Unlink, X, ArrowDown, ArrowDownToLine, ArrowUp, ArrowUpToLine, ClipboardPaste, Copy, CopyPlus, Eye, EyeOff, CaretsToAxisDashedVertical, CaretsToAxisDashedHorizontal, Group, Lock, LockOpen, MessageSquareQuote, PenLine, RotateCw, Scan, Scissors, Shapes, SquareDashedMousePointer, Trash2, Ungroup } from 'lucide-react'
+import { Fragment, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { exportDoc } from '../lib/docs'
 import { copyForAi } from '../lib/selection'
 import { isFolder } from './arrange'
@@ -25,7 +25,7 @@ export interface MenuSpot {
 }
 export type Clipboard = (what: 'cut' | 'copy' | 'paste', at?: Pt) => void
 
-interface Item { label: string; keys?: string; icon: typeof Copy; run: () => void; danger?: boolean }
+export interface MenuItem { label: string; keys?: string; icon: typeof Copy; run?: () => void; danger?: boolean; disabled?: boolean; /** What opens beside it, instead of running something. */ sub?: MenuItem[] }
 
 const mac = navigator.platform.startsWith('Mac')
 const SIGNS: Record<string, string> = { Alt: '⌥', Shift: '⇧', Mod: '⌘', Delete: '⌫' }
@@ -40,10 +40,10 @@ export function shortcut(keys: string): string {
 export const isMenuKey = (e: { key: string; shiftKey: boolean }) => e.key === 'ContextMenu' || (e.key === 'F10' && e.shiftKey)
 
 /** What applies to the selection, in groups. */
-function menuItems(board: Board, { at, row }: MenuSpot, clipboard: Clipboard): Item[][] {
-  const { elements, groups } = board.get(), sel = board.selected(), free = sel.filter((e) => !e.locked), ids = sel.map((e) => e.id)
-  const item = (label: string, icon: typeof Copy, run: () => void, keys?: string): Item => ({ label, icon, run, keys })
-  const only = (when: unknown, ...items: Item[]) => (when ? items : [])
+function menuItems(board: Board, { at, row }: MenuSpot, clipboard: Clipboard): MenuItem[][] {
+  const { elements, groups, pages, page } = board.get(), sel = board.selected(), free = sel.filter((e) => !e.locked), ids = sel.map((e) => e.id)
+  const item = (label: string, icon: typeof Copy, run: () => void, keys?: string): MenuItem => ({ label, icon, run, keys })
+  const only = (when: unknown, ...items: MenuItem[]) => (when ? items : [])
   const instances = board.instances(), whole = !instances.length || freedom({ elements, groups }, free).whole, main = isMain({ elements, groups }, ids)
   // Dissolving the outermost folder, as for a selection, would be wrong for the row of a folder inside it.
   const exact = row?.folder && board.groupMembers(row.id).length === ids.length ? row.id : undefined
@@ -84,6 +84,7 @@ function menuItems(board: Board, { at, row }: MenuSpot, clipboard: Clipboard): I
     [
       ...only(free.length, item('Lock', Lock, () => board.setFlag(ids, 'locked', true))),
       ...only(free.length < sel.length, item('Unlock', LockOpen, () => board.setFlag(ids, 'locked', false))),
+      ...only(free.length && whole && pages.length > 1, { label: 'Move to page', icon: FileInput, sub: pages.filter((p) => p.id !== page).map((p) => item(p.name, File, () => board.moveToPage(p.id))) }),
       ...only(sel.some((e) => !e.hidden), item('Hide', EyeOff, () => board.setFlag(ids, 'hidden', true))),
       ...only(sel.some((e) => e.hidden), item('Show', Eye, () => board.setFlag(ids, 'hidden', false)))
     ],
@@ -95,31 +96,81 @@ function menuItems(board: Board, { at, row }: MenuSpot, clipboard: Clipboard): I
 }
 
 const FORMATS = ['pdf', 'png', 'svg', 'html'] as const
-/** Space kept between the menu and the edge of the window. */
+/** Space kept between a menu and the edge of the window. */
 const EDGE = 8
+/** Makes a button an item, which closes the menu before it does its work. */
+type Pick = (run: () => void) => object
+const itemsIn = (menu: Element) => [...menu.querySelectorAll<HTMLElement>('[role=menuitem]:not(:disabled)')].filter((o) => o.closest('[role=menu]') === menu)
 
-export function ContextMenu({ board, spot, clipboard, onClose }: { board: Board; spot: MenuSpot; clipboard: Clipboard; onClose: () => void }) {
+/** An item with a menu beside it. That opens under the pointer, and Right or Enter go into it. It stays until another item has the focus. */
+function Sub({ label, icon: Icon, items, pick }: { label: string; icon: typeof Copy; items: MenuItem[]; pick: Pick }) {
+  const [open, setOpen] = useState(false), [place, setPlace] = useState({ left: 0, top: 0 })
+  const box = useRef<HTMLDivElement>(null), button = useRef<HTMLButtonElement>(null), list = useRef<HTMLDivElement>(null)
+  const timer = useRef<ReturnType<typeof setTimeout>>(undefined), enter = useRef(false)
+  const goIn = () => itemsIn(list.current!)[0]?.focus({ preventScroll: true })
+  const show = (byKey: boolean) => {
+    clearTimeout(timer.current)
+    if (open) return byKey ? goIn() : undefined
+    enter.current = byKey
+    setOpen(true)
+  }
+  useEffect(() => () => clearTimeout(timer.current), [])
+  useLayoutEffect(() => {
+    if (!open) return
+    const r = button.current!.getBoundingClientRect(), { offsetWidth: w, offsetHeight: h } = list.current!, right = r.right + 2
+    setPlace({ left: Math.max(EDGE, right + w > window.innerWidth - EDGE ? r.left - 2 - w : right), top: Math.max(EDGE, Math.min(r.top - 5, window.innerHeight - EDGE - h)) })
+    if (enter.current) goIn()
+  }, [open])
+  return (
+    <div
+      ref={box} onPointerEnter={() => { if (!box.current!.contains(document.activeElement)) button.current!.focus({ preventScroll: true }); show(false) }}
+      onFocus={() => clearTimeout(timer.current)}
+      // The straight way to an item further down crosses the items below this one.
+      onBlur={() => { clearTimeout(timer.current); timer.current = setTimeout(() => { if (!box.current?.contains(document.activeElement)) setOpen(false) }, 200) }}
+      onKeyDown={(e) => {
+        const inside = !!list.current?.contains(e.target as Node)
+        if (!inside && ['ArrowRight', 'Enter', ' '].includes(e.key)) show(true)
+        else if (inside && ['ArrowLeft', 'Escape'].includes(e.key)) { button.current!.focus({ preventScroll: true }); setOpen(false) }
+        else return
+        e.preventDefault()
+        e.stopPropagation()
+      }}
+    >
+      <button {...pick(() => {})} ref={button} aria-haspopup="menu" aria-expanded={open} onClick={(e) => show(!e.detail)}><Icon size={15} />{label}<ChevronRight size={13} className="more" /></button>
+      {open && <div role="menu" aria-label={label} className="sub" ref={list} style={place}><MenuItems groups={[items]} pick={pick} names /></div>}
+    </div>
+  )
+}
+
+/** Items in groups with a line between them. `names` are given by people, so they can be long. */
+export function MenuItems({ groups, pick, names }: { groups: MenuItem[][]; pick: Pick; names?: boolean }) {
+  return groups.map((items, i) => <Fragment key={i}>
+    {i > 0 && <hr />}
+    {/* By place, because two pages can have the same name. */}
+    {items.map(({ label, keys, icon: Icon, run, danger, disabled, sub }, k) => sub
+      ? <Sub key={k} label={label} icon={Icon} items={sub} pick={pick} />
+      : <button key={k} className={danger ? 'danger' : undefined} disabled={disabled} {...pick(run!)}><Icon size={15} />{names ? <span className="grow">{label}</span> : label}{keys && <kbd aria-hidden="true">{shortcut(keys)}</kbd>}</button>)}
+  </Fragment>)
+}
+
+/** A menu at a point, inside the window, with the keys of a menu. */
+export function PopupMenu({ x, y, byKey, label, onClose, children }: { x: number; y: number; byKey: boolean; label: string; onClose: () => void; children: (pick: Pick) => ReactNode }) {
   const list = useRef<HTMLDivElement>(null)
   const [back] = useState(() => document.activeElement)
-  // Read once: the menu describes the moment it was opened.
-  const [groups] = useState(() => menuItems(board, spot, clipboard))
-  const [exports] = useState(() => board.selected().some((e) => !e.hidden))
-  const [combines] = useState(() => areasIn(board.selected()).length > 1)
-  const [place, setPlace] = useState({ left: spot.x, top: spot.y })
-  const options = () => [...list.current!.querySelectorAll<HTMLElement>('[role=menuitem]')]
+  const [place, setPlace] = useState({ left: x, top: y })
   const close = () => {
     onClose()
     if (back instanceof HTMLElement) back.focus({ preventScroll: true })
   }
-  const pick = (run: () => void) => ({ role: 'menuitem', tabIndex: -1, onPointerMove: (e: React.PointerEvent<HTMLElement>) => e.currentTarget.focus({ preventScroll: true }), onClick: () => { close(); run() } })
+  const pick: Pick = (run) => ({ role: 'menuitem', tabIndex: -1, onPointerMove: (e: React.PointerEvent<HTMLElement>) => e.currentTarget.focus({ preventScroll: true }), onClick: () => { close(); run() } })
 
   useLayoutEffect(() => {
     const { offsetWidth: w, offsetHeight: h } = list.current!
     setPlace({
-      left: Math.max(EDGE, spot.x + w > window.innerWidth - EDGE ? spot.x - w : spot.x),
-      top: Math.max(EDGE, Math.min(spot.y, window.innerHeight - EDGE - h))
+      left: Math.max(EDGE, x + w > window.innerWidth - EDGE ? x - w : x),
+      top: Math.max(EDGE, Math.min(y, window.innerHeight - EDGE - h))
     })
-    ;(spot.byKey ? options()[0] : list.current)?.focus({ preventScroll: true })
+    ;(byKey ? itemsIn(list.current!)[0] : list.current)?.focus({ preventScroll: true })
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
   useEffect(() => {
@@ -140,7 +191,7 @@ export function ContextMenu({ board, spot, clipboard, onClose }: { board: Board;
   const onKeyDown = (e: React.KeyboardEvent) => {
     // Nothing typed here is meant for the board.
     e.stopPropagation()
-    const all = options(), i = all.indexOf(document.activeElement as HTMLElement), go = (n: number) => all.at(n % all.length)?.focus()
+    const at = document.activeElement, all = itemsIn((list.current!.contains(at) && at!.closest('[role=menu]')) || list.current!), i = all.indexOf(at as HTMLElement), go = (n: number) => all.at(n % all.length)?.focus()
     const row = all[i]?.closest('.formats')
     if (e.key === 'Escape' || e.key === 'Tab') close()
     else if (e.key === 'ArrowDown') go(i + 1)
@@ -158,11 +209,20 @@ export function ContextMenu({ board, spot, clipboard, onClose }: { board: Board;
   }
   return (
     <div className="menu context" style={place} onKeyDown={onKeyDown} onContextMenu={(e) => { e.preventDefault(); e.stopPropagation() }}>
-      <div role="menu" aria-label={spot.row ? 'Layer actions' : 'Canvas actions'} tabIndex={-1} ref={list}>
-        {groups.map((items, i) => <Fragment key={i}>
-          {i > 0 && <hr />}
-          {items.map(({ label, keys, icon: Icon, run, danger }) => <button key={label} className={danger ? 'danger' : undefined} {...pick(run)}><Icon size={15} />{label}{keys && <kbd aria-hidden="true">{shortcut(keys)}</kbd>}</button>)}
-        </Fragment>)}
+      <div role="menu" aria-label={label} tabIndex={-1} ref={list}>{children(pick)}</div>
+    </div>
+  )
+}
+
+export function ContextMenu({ board, spot, clipboard, onClose }: { board: Board; spot: MenuSpot; clipboard: Clipboard; onClose: () => void }) {
+  // Read once: the menu describes the moment it was opened.
+  const [groups] = useState(() => menuItems(board, spot, clipboard))
+  const [exports] = useState(() => board.selected().some((e) => !e.hidden))
+  const [combines] = useState(() => areasIn(board.selected()).length > 1)
+  return (
+    <PopupMenu x={spot.x} y={spot.y} byKey={spot.byKey} label={spot.row ? 'Layer actions' : 'Canvas actions'} onClose={onClose}>
+      {(pick) => <>
+        <MenuItems groups={groups} pick={pick} />
         {combines && <>
           <hr />
           <div className="formats" role="group" aria-label="Combine shapes">
@@ -177,7 +237,7 @@ export function ContextMenu({ board, spot, clipboard, onClose }: { board: Board;
             {FORMATS.map((f) => <button key={f} {...pick(() => void exportDoc(f))} aria-label={`Export selection as ${f.toUpperCase()}`}>{f.toUpperCase()}</button>)}
           </div>
         </>}
-      </div>
-    </div>
+      </>}
+    </PopupMenu>
   )
 }

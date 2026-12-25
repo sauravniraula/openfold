@@ -14,7 +14,7 @@ const one = async (app: Harness, id: string) => (await read(app, { ids: [id] }))
 const undo = (app: Harness, args: object = {}) => app.call('undo_redo', { action: 'undo', ...args })
 
 test('offers a small, well-described set of tools', async ({ app }) => {
-  expect(app.tools.length).toBeLessThan(35)
+  expect(app.tools.length).toBeLessThan(36)
   for (const t of app.tools) {
     expect(t.name).toMatch(/^[a-z_]{3,40}$/)
     expect(t.description.length).toBeGreaterThan(30)
@@ -161,7 +161,7 @@ test('creates every element type in one step with measured sizes and bound conne
   expect(placed).toHaveLength(8)
   for (let i = 1; i < placed.length; i++) expect(placed[i].x).toBeGreaterThanOrEqual(placed[i - 1].x + placed[i - 1].width + 40)
 
-  expect(await undo(app)).toEqual({ steps_done: 1, can_undo: false, can_redo: true })
+  expect(await undo(app)).toEqual({ steps_done: 1, changed_pages: ['page-1'], can_undo: false, can_redo: true })
   expect((await app.call('get_status')).documents[0]).toMatchObject({ elements: 0, unsaved: false })
   await app.call('undo_redo', { action: 'redo' })
   const saved = join(app.dir, 'all.board')
@@ -574,8 +574,8 @@ test('fits elements to new words like typing and the inspector do', async ({ app
   await page.keyboard.press('Escape')
   for (const id of [tt, tw]) {
     await app.call('select_elements', { ids: [id] })
-    await page.getByLabel('Text size').fill('31')
-    await page.getByLabel('Text size').press('Enter')
+    await page.getByRole('textbox', { name: 'Text size' }).fill('31')
+    await page.getByRole('textbox', { name: 'Text size' }).press('Enter')
     await page.getByRole('button', { name: 'Bold' }).click()
   }
   await app.call('update_elements', { updates: [{ ids: [mc], text: long }, { ids: [mt, mw], font_size: 31 }, { ids: [mt, mw], bold: true }] })

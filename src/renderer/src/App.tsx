@@ -12,6 +12,7 @@ import { McpSettings } from './components/McpSettings'
 import { PanelEdge } from './components/PanelEdge'
 import { RecentFiles } from './components/RecentFiles'
 import { StartTiles } from './components/StartTiles'
+import { Tooltip } from './components/Tooltip'
 import { Workspace } from './components/Workspace'
 import { activate, activeDoc, closeAll, closeDoc, exportDoc, setAutoSave, openDialog, openDropped, openFile, openRecent, saveDoc, setText, toast as notify, useDocs, type Doc } from './lib/docs'
 import { togglePanel, usePanels, visible } from './lib/panels'
@@ -344,7 +345,7 @@ function Shell() {
       <nav className="tabs" aria-label="Documents" data-tauri-drag-region="" onKeyDown={(e) => { if (!e.metaKey && !e.ctrlKey) e.stopPropagation() }}>
         {fold('sidebar', !collapsed, PanelLeft, toggleSidebar)}
         {/* On the side it opens on, and always there, so that tabs stay where they are. */}
-        {docs.length > 0 && fold('layers', layers, Layers, () => run('toggle-layers'), !board)}
+        {docs.length > 0 && fold('pages', layers, Layers, () => run('toggle-layers'), !board)}
         {docs.length > 0 && <Tabs docs={docs} active={active} />}
         <Menu label="New document" icon={Plus} items={newItems} />
         <div className="drag" data-tauri-drag-region="" />
@@ -376,6 +377,7 @@ function Shell() {
       </div>
       {mcp.open && <McpSettings onClose={() => useMcp.setState({ open: false })} />}
       <McpApproval />
+      <Tooltip />
       {/* Always present, so screen readers announce messages as they appear. */}
       <div className="toasts" role="status" ref={toasts}>
         {message && (

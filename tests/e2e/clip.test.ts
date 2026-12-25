@@ -21,7 +21,9 @@ test('a frame clips its content on screen, for the pointer and in files', async 
   await app.openBoard([frame(), rect('a', 140, 40)])
   await click(app, 0, 100)
   expect(await colorAt(app, 220, 70)).toBe('0f0')
-  await props(app).getByLabel('Clip content').check()
+  const clip = props(app).getByRole('button', { name: 'Clip content' })
+  await clip.click()
+  await expect(clip).toHaveAttribute('aria-pressed', 'true')
   await click(app, 500, 300)
   expect([await colorAt(app, 180, 70), await colorAt(app, 220, 70)]).toEqual(['0f0', 'fff'])
   // What does not show cannot be clicked.

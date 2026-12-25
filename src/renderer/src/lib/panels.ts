@@ -1,15 +1,19 @@
 import { create } from 'zustand'
 
-/** The layers and properties panels beside a board: how wide they are and whether they show, for all boards at once. */
+/** The panels beside a board: how wide they are, whether they show and which sections are folded, for all boards at once. */
 
+/** `layers` is the whole panel on the left, with the pages above the layers. */
 export type Panel = 'layers' | 'properties'
+export type Section = 'pages' | 'layers'
 export interface Limits { min: number; max: number; start: number }
-export const LIMITS: Record<Panel, Limits> = { layers: { min: 150, max: 420, start: 208 }, properties: { min: 232, max: 420, start: 248 } }
+export const LIMITS: Record<Panel, Limits> = { layers: { min: 150, max: 420, start: 232 }, properties: { min: 232, max: 420, start: 248 } }
 
 interface State {
   layers: boolean
   properties: boolean
   width: Record<Panel, number>
+  /** Sections of the left panel that only show their title. */
+  folded: Record<Section, boolean>
   /** Width of the document area. A small one has room for one panel. */
   area: number
 }
@@ -23,7 +27,7 @@ const fit = (panel: Panel, width: unknown) => {
 
 export const usePanels = create<State>(() => {
   const s = saved()
-  return { layers: s.layers !== false, properties: s.properties !== false, width: { layers: fit('layers', s.width?.layers), properties: fit('properties', s.width?.properties) }, area: Infinity }
+  return { layers: s.layers !== false, properties: s.properties !== false, width: { layers: fit('layers', s.width?.layers), properties: fit('properties', s.width?.properties) }, folded: { pages: s.folded?.pages === true, layers: s.folded?.layers === true }, area: Infinity }
 })
 const { getState: get, setState: set } = usePanels
 
@@ -43,7 +47,7 @@ function apply(s: State) {
 apply(get())
 usePanels.subscribe((s, before) => {
   apply(s)
-  if (s.area === before.area) localStorage.setItem(KEY, JSON.stringify({ layers: s.layers, properties: s.properties, width: s.width }))
+  if (s.area === before.area) localStorage.setItem(KEY, JSON.stringify({ layers: s.layers, properties: s.properties, width: s.width, folded: s.folded }))
 })
 
 export function togglePanel(panel: Panel) {
@@ -54,3 +58,4 @@ export function togglePanel(panel: Panel) {
 }
 export const showPanel = (panel: Panel, on: boolean) => { if (visible(get())[panel] !== on) togglePanel(panel) }
 export const resizePanel = (panel: Panel, width: number) => set((s) => ({ width: { ...s.width, [panel]: fit(panel, width) } }))
+export const foldSection = (section: Section, folded: boolean) => set((s) => ({ folded: { ...s.folded, [section]: folded } }))

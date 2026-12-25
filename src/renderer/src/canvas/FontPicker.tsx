@@ -1,8 +1,10 @@
-import { Check, Download, LoaderCircle, Plus, Search, Trash2 } from 'lucide-react'
+import { CaseSensitive, Check, Download, LoaderCircle, Plus, Search, Trash2 } from 'lucide-react'
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { toast } from '../lib/docs'
 import { addGoogleFont, googleFonts, importFonts, removeFont, useFonts } from '../lib/fonts'
-import { usePopup } from './fields'
+import { Tabs, usePopup, useVariable, type Tab } from './fields'
+import { splitName } from './values'
+import { VariableList } from './Variables'
 
 const ROW = 30, LIST = 330, USUAL = 'System default'
 type Row = { kind: 'title'; text: string } | { kind: 'font'; from: 'usual' | 'added' | 'system' | 'google'; name: string }
@@ -10,19 +12,28 @@ const say = (e: unknown) => toast(e instanceof Error ? e.message : String(e))
 
 /** `value` is undefined for the usual font and null when the selected texts differ. */
 export function FontPicker({ value, onChange }: { value: string | undefined | null; onChange: (font: string | undefined) => void }) {
-  const [open, setOpen] = useState(false)
+  const [open, setOpen] = useState(false), [tab, setTab] = useState<Tab>('own')
   const root = useRef<HTMLDivElement>(null), trigger = useRef<HTMLButtonElement>(null), popup = useRef<HTMLDivElement>(null)
-  usePopup(open, setOpen, root, trigger, popup, () => popup.current!.querySelector('input')!.focus())
+  const pick = usePopup(open, setOpen, root, trigger, popup, () => popup.current!.querySelector('input')!.focus())
   const missing = useFonts((s) => !!value && s.system.length > 0 && ![...s.system, ...s.added.map((a) => a.family)].some((n) => n.toLowerCase() === value.toLowerCase()))
-  const shown = value === null ? 'Mixed' : value ?? USUAL
+  const variable = useVariable('font'), follows = value === null ? undefined : variable?.now, font = value === null ? 'Mixed' : value ?? USUAL, shown = follows?.name ?? font
   return (
     <div className="font" ref={root} onBlur={(e) => { if (e.relatedTarget && !e.currentTarget.contains(e.relatedTarget)) setOpen(false) }}>
-      <button ref={trigger} className="color-value" aria-label={`Font: ${shown}`} aria-haspopup="dialog" aria-expanded={open} title={missing ? `${shown} is not on this computer` : shown} onClick={() => setOpen(!open)}>
-        <span className="grow" style={value && !missing ? { fontFamily: `'${value}'` } : undefined}>{shown}</span>
+      <button ref={trigger} className="color-value" aria-label={`Font: ${shown}`} aria-haspopup="dialog" aria-expanded={open} title={missing ? `${font} is not on this computer` : follows ? `Font: ${shown}, ${font}` : 'Font'} onClick={() => { setTab(follows ? 'named' : 'own'); setOpen(!open) }}>
+        <CaseSensitive size={16} className="lead" />
+        {follows ? <><span className="chip"><span>{splitName(follows.name).name}</span></span><span className="grow" /></> : <span className="grow" style={value && !missing ? { fontFamily: `'${value}'` } : undefined}>{shown}</span>}
         {missing && <span className="muted">Missing</span>}
       </button>
       {open && <div className="popup font-popup" role="dialog" aria-label="Font" ref={popup}>
-        <FontList value={value} onPick={(font) => { onChange(font); setOpen(false); trigger.current?.focus() }} />
+        {variable && <Tabs label="Kind of font" own="Any font" icon={CaseSensitive} tab={tab} onChange={setTab} />}
+        {variable && tab === 'named'
+          ? <VariableList board={variable.board} kind="font" value={value === null ? 'mixed' : font} current={follows?.id} onPick={(id) => pick(() => variable.pick(id))} onNew={() => { if (value !== null) pick(() => variable.add(value)) }} />
+          : <FontList value={follows ? null : value} onPick={(font) => {
+            // The font of the variable, but for its own sake.
+            if (follows && font === value) variable!.pick(null); else onChange(font)
+            setOpen(false)
+            trigger.current?.focus()
+          }} />}
       </div>}
     </div>
   )

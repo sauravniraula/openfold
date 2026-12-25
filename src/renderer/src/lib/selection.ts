@@ -36,13 +36,16 @@ export function selectionOf(board: Board, row?: string): { count: number; items:
   return { count: things.size, items, ...(things.size > MOST ? { not_listed: things.size - MOST } : {}) }
 }
 
+/** The page of a board that is on screen. */
+export const openPage = (board: Board) => { const { pages, page } = board.get(); return pages.find((p) => p.id === page)! }
+
 /** The selection in words, with everything an AI app needs to look it up through the MCP server. */
 export function selectionText(d: CanvasDoc, row?: string): string {
   const { items, not_listed: more } = selectionOf(d.board, row), q = JSON.stringify
   const lines = items.map((s) => `- ${s.type} ${q(s.name)}, id ${s.id}${s.elements ? `, ${s.elements} element${s.elements === 1 ? '' : 's'}` : ''}${s.folder ? `, in folder ${q(s.folder)}` : ''}${s.frame ? `, on frame ${q(s.frame)}` : ''}, at ${s.x}, ${s.y}, ${s.width} x ${s.height}`)
   if (more) lines.push(`- and ${more} more, not listed here`)
   const how = d.path ? 'open_document with the path above, then read_elements with these ids' : `read_elements with document ${q(d.id)} and these ids`
-  return `Selected on the ${APP_NAME} board ${q(d.name)} (${d.path ?? 'not saved yet'}):\n${lines.join('\n')}\nTo look at it, use the ${APP_NAME} MCP tools: ${how}.`
+  return `Selected on the page ${q(openPage(d.board).name)} of the ${APP_NAME} board ${q(d.name)} (${d.path ?? 'not saved yet'}):\n${lines.join('\n')}\nTo look at it, use the ${APP_NAME} MCP tools: ${how}.`
 }
 
 /** Copies a description of the selection for a chat with an AI app. */

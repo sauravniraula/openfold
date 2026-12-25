@@ -35,7 +35,7 @@ test('changes colours from the popover, by pointer and by keyboard', async ({ ap
   // Leaving the popover applies what was typed. Escape drops it, and closes only the popover.
   await fill.click()
   await page.getByLabel('Fill hex').fill('00ff00')
-  await page.getByRole('heading', { name: 'Shortcuts' }).or(page.getByRole('heading', { name: 'Opacity' })).click()
+  await page.getByRole('complementary', { name: 'Properties' }).getByRole('heading', { level: 2 }).click()
   await expect(popup).toHaveCount(0)
   await expect(fill).toHaveText('#00ff00')
   await fill.click()
