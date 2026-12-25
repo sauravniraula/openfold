@@ -31,42 +31,9 @@
       <div class="frame" style="background: var(--bar)"><div class="home" style="height: auto; padding-block: 48px">
       <h1><svg class="mark" width="24" height="24" viewBox="0 0 18 18" aria-hidden="true"><path d="M5 1H13A4 4 0 0 1 17 5V13A4 4 0 0 1 13 17H5A4 4 0 0 1 1 13V5A4 4 0 0 1 5 1ZM6.5 4V8H11V9C11 11.8 12.6 13.5 15.4 13.7A2.5 2.5 0 0 0 15.5 13V5A2.5 2.5 0 0 0 13 2.5H5A2.5 2.5 0 0 0 2.71 4ZM7.5 4L11 7H7.5Z" fill="currentColor" /></svg>What are you making?</h1>
       <div class="kinds">
-      <button data-kind="canvas"><span class="art"><svg viewBox="0 0 440 232" aria-hidden="true">
-        <path class="art-link" d="M184 82h70M310 128C310 156 322 171 338 171" />
-        <path class="art-link" d="m248 76 7 6-7 6M333 165l7 6-7 6" />
-        <path class="art-sheet" d="M44.500 36.500H158.500L184.500 62.500V188.500a8 8 0 0 1-8 8H44.500a8 8 0 0 1-8-8V44.500a8 8 0 0 1 8-8Z" />
-        <path class="art-edge" d="M158.500 36.500V54.500a8 8 0 0 0 8 8H184.500" />
-        <path class="art-text" d="M50 98h112M50 111h96M50 124h104" />
-        <path class="art-title" d="M50 72h72" />
-        <rect class="art-check" x="49" y="140" width="10" height="10" rx="3" />
-        <rect class="art-box" x="49.750" y="160.750" width="8.500" height="8.500" rx="2.500" />
-        <path class="art-text" d="M68 145h70M68 165h52" />
-        <rect class="art-sheet" x="256.500" y="36.500" width="148" height="91" rx="8" />
-        <path class="art-edge" d="M256.500 58.500h148" />
-        <path class="art-text" d="M270 47.500h36M270 91h96" />
-        <path class="art-title" d="M270 76h58" />
-        <rect class="art-button" x="269" y="102" width="40" height="14" rx="4" />
-        <circle class="art-circle" cx="368" cy="171" r="25" />
-        <path class="art-guide" d="M22 196.500h396" />
-        <g class="art-shape">
-          <rect class="art-note" x="214" y="142" width="74" height="54" rx="4" />
-          <path class="art-note-text" d="M226 158h44M226 170h28" />
-        </g>
-      </svg></span><span class="words"><strong>Canvas</strong> <span>Edgeless board for shapes, drawing and documents</span></span></button>
-      <button data-kind="markdown"><span class="art"><svg viewBox="0 0 120 100" aria-hidden="true">
-        <path class="art-title" d="M18 26h50" />
-        <path class="art-text" d="M18 42h84M18 53h72" />
-        <rect class="art-check" x="17" y="64" width="9" height="9" rx="2.500" />
-        <rect class="art-box" x="17.750" y="79.750" width="7.500" height="7.500" rx="2" />
-        <path class="art-text" d="M34 68.500h50M34 83.500h36" />
-      </svg></span><span class="words"><strong>Markdown</strong> <span>Write with a live preview</span></span></button>
-      <button data-kind="html"><span class="art"><svg viewBox="0 0 120 100" aria-hidden="true">
-        <path class="art-code" d="M14 26h18M20 39h24M20 52h16M20 65h24M14 78h13" />
-        <path class="art-edge" d="M58.500 14v72" />
-        <path class="art-title" d="M72 28h28" />
-        <path class="art-text" d="M72 43h34M72 54h26" />
-        <rect class="art-button" x="71" y="66" width="30" height="13" rx="4" />
-      </svg></span><span class="words"><strong>HTML</strong> <span>Edit and run a page side by side</span></span></button>
+      <button data-kind="canvas"><svg class="lucide kind kind-canvas" width="20" height="20" aria-hidden="true"><use href="#board"/></svg><strong>Canvas</strong> <span class="grow">Edgeless board for shapes, drawing and documents</span><kbd aria-hidden="true">⌘N</kbd></button>
+      <button data-kind="markdown"><svg class="lucide kind kind-markdown" width="20" height="20" aria-hidden="true"><use href="#file-text"/></svg><strong>Markdown</strong> <span class="grow">Write with a live preview</span><kbd aria-hidden="true">⇧⌘M</kbd></button>
+      <button data-kind="html"><svg class="lucide kind kind-html" width="20" height="20" aria-hidden="true"><use href="#code-xml"/></svg><strong>HTML</strong> <span class="grow">Edit and run a page side by side</span><kbd aria-hidden="true">⇧⌘H</kbd></button>
       </div>
       <section class="recent" aria-labelledby="recent-title">
         <header><h2 id="recent-title">Recent</h2><button class="button open"><svg class="lucide" width="15" height="15" aria-hidden="true"><use href="#folder-open"/></svg> Open a file</button><button class="button open"><svg class="lucide" width="15" height="15" aria-hidden="true"><use href="#folder-tree"/></svg> Open folder…</button></header>
@@ -84,46 +51,13 @@
       <div class="frame" style="background: var(--bar)"><div class="home" style="height: auto; padding-block: 48px">
       <h1><svg class="mark" width="24" height="24" viewBox="0 0 18 18" aria-hidden="true"><path d="M5 1H13A4 4 0 0 1 17 5V13A4 4 0 0 1 13 17H5A4 4 0 0 1 1 13V5A4 4 0 0 1 5 1ZM6.5 4V8H11V9C11 11.8 12.6 13.5 15.4 13.7A2.5 2.5 0 0 0 15.5 13V5A2.5 2.5 0 0 0 13 2.5H5A2.5 2.5 0 0 0 2.71 4ZM7.5 4L11 7H7.5Z" fill="currentColor" /></svg>What are you making?</h1>
       <div class="kinds">
-      <button data-kind="canvas"><span class="art"><svg viewBox="0 0 440 232" aria-hidden="true">
-        <path class="art-link" d="M184 82h70M310 128C310 156 322 171 338 171" />
-        <path class="art-link" d="m248 76 7 6-7 6M333 165l7 6-7 6" />
-        <path class="art-sheet" d="M44.500 36.500H158.500L184.500 62.500V188.500a8 8 0 0 1-8 8H44.500a8 8 0 0 1-8-8V44.500a8 8 0 0 1 8-8Z" />
-        <path class="art-edge" d="M158.500 36.500V54.500a8 8 0 0 0 8 8H184.500" />
-        <path class="art-text" d="M50 98h112M50 111h96M50 124h104" />
-        <path class="art-title" d="M50 72h72" />
-        <rect class="art-check" x="49" y="140" width="10" height="10" rx="3" />
-        <rect class="art-box" x="49.750" y="160.750" width="8.500" height="8.500" rx="2.500" />
-        <path class="art-text" d="M68 145h70M68 165h52" />
-        <rect class="art-sheet" x="256.500" y="36.500" width="148" height="91" rx="8" />
-        <path class="art-edge" d="M256.500 58.500h148" />
-        <path class="art-text" d="M270 47.500h36M270 91h96" />
-        <path class="art-title" d="M270 76h58" />
-        <rect class="art-button" x="269" y="102" width="40" height="14" rx="4" />
-        <circle class="art-circle" cx="368" cy="171" r="25" />
-        <path class="art-guide" d="M22 196.500h396" />
-        <g class="art-shape">
-          <rect class="art-note" x="214" y="142" width="74" height="54" rx="4" />
-          <path class="art-note-text" d="M226 158h44M226 170h28" />
-        </g>
-      </svg></span><span class="words"><strong>Canvas</strong> <span>Edgeless board for shapes, drawing and documents</span></span></button>
-      <button data-kind="markdown"><span class="art"><svg viewBox="0 0 120 100" aria-hidden="true">
-        <path class="art-title" d="M18 26h50" />
-        <path class="art-text" d="M18 42h84M18 53h72" />
-        <rect class="art-check" x="17" y="64" width="9" height="9" rx="2.500" />
-        <rect class="art-box" x="17.750" y="79.750" width="7.500" height="7.500" rx="2" />
-        <path class="art-text" d="M34 68.500h50M34 83.500h36" />
-      </svg></span><span class="words"><strong>Markdown</strong> <span>Write with a live preview</span></span></button>
-      <button data-kind="html"><span class="art"><svg viewBox="0 0 120 100" aria-hidden="true">
-        <path class="art-code" d="M14 26h18M20 39h24M20 52h16M20 65h24M14 78h13" />
-        <path class="art-edge" d="M58.500 14v72" />
-        <path class="art-title" d="M72 28h28" />
-        <path class="art-text" d="M72 43h34M72 54h26" />
-        <rect class="art-button" x="71" y="66" width="30" height="13" rx="4" />
-      </svg></span><span class="words"><strong>HTML</strong> <span>Edit and run a page side by side</span></span></button>
+      <button data-kind="canvas"><svg class="lucide kind kind-canvas" width="20" height="20" aria-hidden="true"><use href="#board"/></svg><strong>Canvas</strong> <span class="grow">Edgeless board for shapes, drawing and documents</span><kbd aria-hidden="true">⌘N</kbd></button>
+      <button data-kind="markdown"><svg class="lucide kind kind-markdown" width="20" height="20" aria-hidden="true"><use href="#file-text"/></svg><strong>Markdown</strong> <span class="grow">Write with a live preview</span><kbd aria-hidden="true">⇧⌘M</kbd></button>
+      <button data-kind="html"><svg class="lucide kind kind-html" width="20" height="20" aria-hidden="true"><use href="#code-xml"/></svg><strong>HTML</strong> <span class="grow">Edit and run a page side by side</span><kbd aria-hidden="true">⇧⌘H</kbd></button>
       </div>
       <section class="recent" aria-labelledby="recent-title">
         <header><h2 id="recent-title">Recent</h2><button class="button open"><svg class="lucide" width="15" height="15" aria-hidden="true"><use href="#folder-open"/></svg> Open a file</button><button class="button open"><svg class="lucide" width="15" height="15" aria-hidden="true"><use href="#folder-tree"/></svg> Open folder…</button></header>
-        <p><svg class="line-art" width="150" height="48" viewBox="0 0 150 48" aria-hidden="true"><path d="M10 44.500V6.500H26L36.500 17V24C36.500 38 44 44.500 60 44.500H149" /><path d="M26 6.500V17H36.500" /><path class="faint" d="M17 25.500h12M17 32.500h12" /><path d="M102.500 8v24M94.500 24.500l8 8 8-8" /></svg>No recent files. Drop a Markdown, HTML or .board file anywhere in this window to open it.</p>
+        <p>No recent files. Drop a Markdown, HTML or .board file anywhere in this window to open it.</p>
       </section>
       </div></div>
       <figcaption><strong>First run.</strong> Says how to begin and keeps the shape of the page.</figcaption>

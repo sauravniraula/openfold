@@ -27,7 +27,6 @@ The window, tab bar, layers, properties and workspace are one flat, neutral surf
 | Depth | `--lift-1`, `--lift-2`, `--lift-3`, `--board-edge` | Resting sheet or button, floating bar or popup, dialog, edge of a board |
 | Code | `--code-*` | Source editor |
 | Reading | `--md-*` | Markdown in the dark preview pane only |
-| Drawings | `--art-*` | Start screen |
 
 **Type.** 11, 12, 13, 15 and 26 px. 13 is the default; 12 for secondary lines and shortcuts; 15 for titles of dialogs and sections; 26 only on the start screen. Weights 400, 500 (names, buttons) and 600 (titles). Sentence case everywhere.
 
@@ -63,13 +62,15 @@ The window, tab bar, layers, properties and workspace are one flat, neutral surf
 | `.color` | Name on the left, `.color-value` on the right, which opens `.color-popup` |
 | `.tree`, `.layers` | Rows with hairlines per level. Set `--depth`. In layers, `.on` is what was picked and `.inside` what comes with it |
 | `.workspace`, `.workspace-head`, `.workspace-state` | Sidebar content, its title row, and its empty and error text |
-| `.kinds`, `.recent` | Start screen: what to make, then recent files or how to begin |
+| `.kinds`, `.recent` | Start screen: what to make, one row for each kind with its shortcut, then recent files or how to begin. No drawings anywhere on it, also when nothing is there yet: icons and words say it |
 | `.segmented` | View switch. Words disappear in a small document area; the names stay |
-| `.scrim` > `.dialog` | `.dialog-head`, `.dialog-body`. A `section` in the body becomes a card. The head and actions stay while the body scrolls |
-| `.setting` + `.switch` | Label, one sentence saying what happens, switch with `role="switch"`. The switch for a whole dialog goes in its head |
-| `.copy-field`, `.steps`, `.app-list`, `.notice` | Address with a button, short instructions, rows with one action, inline error with its fix |
+| `.dialog` | A native `<dialog>`; its `::backdrop` is the scrim. `.dialog-head`, `.dialog-body`, and `.foot` for its buttons. The head and the buttons stay while the body scrolls. `.dialog-head.back` starts with a button back; a `small` in the title shows a state with its `.status-mark`, and `.bad` makes it an error |
+| `.part`, `.part-head`, `.lead`, `.points` | Inside a dialog: topics with a hairline between them and no cards, a title with one action, an opening title, and facts with an icon each |
+| `.setting` + `.switch` | Label, one sentence saying what happens, switch with `role="switch"`. The switch for a whole dialog goes in its head, without a sentence |
+| `.setup`, `.block` | Numbered steps, and in a step the text to copy with its button. A `.segmented` above them picks whose steps |
+| `.app-list`, `.notice` | Rows with one action, a `button.quiet` that turns red under the pointer. Inline error with its ways out: `.actions`, then an `hr` and a `form` for the second one |
 | `.mcp-button`, `.status-mark` | `data-state` is `on`, `off` or `error`; each has its own shape |
-| `.approval` | Permission dialog |
+| `.approval` | Permission dialog: `.facts`, `.points`, `.caution`, `.approval-actions`. `.approval.short` when only a message is left |
 
 ## Rules
 
@@ -107,7 +108,9 @@ A popup opened from the keyboard takes the focus, on the current choice. Escape 
 
 ## Permission dialog
 
-The question is always in our words. Whatever the app sends (its name, its address) appears only in the list of facts, as plain text in `<bdi>`, and the name is marked as unverified. Show the full host name. Focus starts on Don’t allow, Escape means Don’t allow, both buttons look the same, and Allow stays disabled for the first second. The list of what the app can do must match what the server permits.
+The question is always in our words. Whatever the app sends (its name, its address) appears only in the list of facts, as plain text in `<bdi>`, and a name that only the app vouches for is marked as unverified. Show the full host name. For a website the caution repeats it, and nothing else the app sent.
+
+Both answers look the same and are disabled for the first second. Then focus goes to Don’t allow, which is also what Escape means. A request that runs out closes by itself. An answer that comes too late says so, and that nothing was allowed. The list of what the app can do must match what the server permits.
 
 ## Reference pages
 
@@ -116,8 +119,8 @@ Open these in a browser. They load the real stylesheets and follow the system; a
 - `start.html`: start screen with recent files, first run
 - `controls.html`: shape menu, line menu, right-click menu, properties
 - `workspace.html`: sidebar in the window, new file, rename with an error, drag target, empty, loading, error, collapsed
-- `mcp-settings.html`: entry point, running, port in use, just turned on, off
-- `mcp-approval.html`: app on this computer, website, hostile name
+- `mcp-settings.html`: entry point, off, just turned on, apps connected, connect another app, any other app, port in use
+- `mcp-approval.html`: app on this computer, website, first second with a hostile name, too late
 
 ## Drawings, mark and icon
 

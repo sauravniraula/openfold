@@ -6,24 +6,10 @@ export function Mark({ size = 18 }: { size?: number }) {
 }
 
 /**
- * Line drawings for empty places, in the hand of the app icon: something stands on the land, and its right edge runs on
- * as the horizon. Solid is what is there, dashed what is missing or not verified. Never put them where work is shown.
+ * The line drawing of the permission dialog: an app asks to reach this one. Solid is what is there, dashed what nobody has
+ * verified. Empty places have no drawings, only words.
  */
-const DRAWINGS: Record<'drop' | 'folder' | 'apps' | 'request', [width: number, height: number, drawing: ReactNode]> = {
-  drop: [150, 48, <>
-    <path d="M10 44.500V6.500H26L36.500 17V24C36.500 38 44 44.500 60 44.500H149" /><path d="M26 6.500V17H36.500" />
-    <path className="faint" d="M17 25.500h12M17 32.500h12" />
-    <path d="M102.500 8v24M94.500 24.500l8 8 8-8" />
-  </>],
-  folder: [120, 40, <>
-    <path d="M6.500 36.500V8.500a3 3 0 0 1 3-3h9l4.500 5h16a3 3 0 0 1 3 3V19C42 31 49 36.500 62 36.500H119" />
-    <path className="missing" d="M74.500 36.500v-18h9l5 5v13" />
-  </>],
-  apps: [84, 40, <>
-    <rect className="missing" x="3.500" y="9.500" width="20" height="20" rx="5" />
-    <path className="missing" d="M27 19.500h16" />
-    <path d="M47.500 36.500V5.500H60L68.500 14v6c0 11 5 16.500 15 16.500" /><path d="M60 5.500V14H68.500" />
-  </>],
+const DRAWINGS: Record<'request', [width: number, height: number, drawing: ReactNode]> = {
   request: [130, 40, <>
     <rect className="missing" x="1.500" y="4.500" width="31" height="31" rx="8" />
     <path d="M44 20.500h36M72.500 13l7.500 7.500-7.500 7.500" />

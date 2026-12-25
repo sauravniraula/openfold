@@ -39,7 +39,7 @@ const canBeBare = (e: El) => isArea(e) || e.type === 'frame'
 /** Lines and drawings are nothing but stroke, so they cannot go down to zero like a shape's outline. */
 const THINNEST = 0.5
 
-const SHORTCUTS = [['Pan', 'Space + drag, scroll'], ['Zoom', '⌘/Ctrl + scroll, pinch'], ['Duplicate', '⌥/Alt + drag'], ['Skip snapping', 'Hold ⌘/Ctrl'], ['Keep ratio', 'Hold Shift'], ['Group', '⌘/Ctrl + G'], ['Flip', 'Shift + H, Shift + V'], ['Turn by 90°', 'Shift + R'], ['Union, subtract', '⌥/Alt + Shift + U, S'], ['Intersect, exclude', '⌥/Alt + Shift + I, E'], ['Flatten, mask', '⌥/Alt + Shift + F, M'], ['Auto layout', 'Shift + A'], ['Create component', '⌥⌘K/Ctrl + Alt + K'], ['All actions', 'Right-click'], ['Fit', 'Shift + 1'], ['Edit text or docs', 'Double-click'], ['Bold, underline', '⌘/Ctrl + B, U'], ['Strikethrough', '⌘/Ctrl + Shift + X'], ['Edit path points', 'Double-click']]
+const SHORTCUTS = [['Pan', 'Space + drag, scroll'], ['Zoom', '⌘/Ctrl + scroll, pinch'], ['Duplicate', '⌥/Alt + drag'], ['Skip snapping', 'Hold ⌘/Ctrl'], ['Keep ratio', 'Hold Shift'], ['Group', '⌘/Ctrl + G'], ['Flip', 'Shift + H, Shift + V'], ['Turn by 90°', 'Shift + R'], ['Union, subtract', '⌥/Alt + Shift + U, S'], ['Intersect, exclude', '⌥/Alt + Shift + I, E'], ['Flatten, mask', '⌥/Alt + Shift + F, M'], ['Auto layout', 'Shift + A'], ['Create component', '⌥⌘K/Ctrl + Alt + K'], ['Copy for AI', '⇧⌘C/Ctrl + Shift + C'], ['All actions', 'Right-click'], ['Fit', 'Shift + 1'], ['Edit text or docs', 'Double-click'], ['Bold, underline', '⌘/Ctrl + B, U'], ['Strikethrough', '⌘/Ctrl + Shift + X'], ['Edit path points', 'Double-click']]
 
 export const Inspector = memo(function Inspector({ board, state }: { board: Board; state: BoardState }) {
   const sel = board.selected()

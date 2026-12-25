@@ -190,7 +190,7 @@ async fn signs_in_only_after_the_user_allows_it() {
 async fn a_taken_port_is_an_error_and_a_stopped_one_is_free() {
     let mut f = Fixture::new().await;
     let port = f.auth.port();
-    assert!(bind(port).unwrap_err().contains(&format!("using port {port}")));
+    assert!(bind(port).unwrap_err().contains(&format!("Port {port} is already in use. ")));
     f.server.take().unwrap().stop().await;
     assert!(bind(port).is_ok());
     assert!(f.rpc("tools/list", json!({})).send().await.is_err());

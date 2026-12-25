@@ -99,7 +99,7 @@ function insertFrame(els: El[], groups: Group[], f: FrameEl): El[] {
 }
 
 /** Folders whose members are all in the set. Locked members cannot be selected with the rest, so they do not count against it. */
-function wholeGroups({ elements, groups }: Layers, ids: Set<string>): Set<string> {
+export function wholeGroups({ elements, groups }: Layers, ids: Set<string>): Set<string> {
   const path = groupPaths(groups), whole = new Set<string>(), partial = new Set<string>()
   for (const e of elements) {
     const to = ids.has(e.id) ? whole : e.locked ? null : partial

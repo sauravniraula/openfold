@@ -19,10 +19,10 @@ import { loadRecent, useRecent } from './lib/recent'
 import { setTheme, THEMES, useTheme, type Theme } from './lib/theme'
 import { attempt, changeLibrary, createDoc, toggleSidebar, useWorkspace } from './lib/workspace'
 
-const KINDS: [DocKind, string, string][] = [
-  ['canvas', 'Canvas', 'Edgeless board for shapes, drawing and documents'],
-  ['markdown', 'Markdown', 'Write with a live preview'],
-  ['html', 'HTML', 'Edit and run a page side by side']
+const KINDS: [kind: DocKind, title: string, text: string, shortcut: string][] = [
+  ['canvas', 'Canvas', 'Edgeless board for shapes, drawing and documents', 'N'],
+  ['markdown', 'Markdown', 'Write with a live preview', 'Shift+M'],
+  ['html', 'HTML', 'Edit and run a page side by side', 'Shift+H']
 ]
 
 /** Whether the MCP settings are open, and what the server last said about itself. */
@@ -366,7 +366,7 @@ function Shell() {
           {!docs.length && (
             <div className="home">
               <h1><Mark size={24} />What are you making?</h1>
-              <StartTiles kinds={KINDS} onPick={(kind) => run(`new-${kind}`)} />
+              <StartTiles kinds={KINDS.map(([kind, title, text, shortcut]) => [kind, title, text, keys(shortcut)])} onPick={(kind) => run(`new-${kind}`)} />
               <RecentFiles files={recent} onOpen={(path) => void openRecent(path)}>
                 <button className="button open" onClick={() => void openDialog()}><FolderOpen size={15} /> Open a file</button>
               </RecentFiles>

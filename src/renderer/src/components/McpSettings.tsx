@@ -1,19 +1,16 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { Check, ChevronLeft, Copy, FolderOpen, Laptop, Plus, RotateCcw, ShieldCheck, X } from 'lucide-react'
+import { useEffect, useRef, useState, type ComponentProps } from 'react'
 import { APP_NAME, type McpStatus } from '../../../shared/api'
 import { shield } from './McpApproval'
-import './mcp.css'
 
-function Switch({ label, hint, on, disabled, onChange }: { label: string; hint: string; on: boolean; disabled: boolean; onChange: (on: boolean) => void }) {
-  const id = `mcp-${label.toLowerCase().replaceAll(' ', '-')}`
-  return (
-    <div className="mcp-switch">
-      <input id={id} type="checkbox" role="switch" checked={on} disabled={disabled} aria-describedby={`${id}-hint`} onChange={(e) => onChange(e.target.checked)} />
-      <div><label htmlFor={id}>{label}</label><p id={`${id}-hint`} className="muted">{hint}</p></div>
-    </div>
-  )
+const STATES = { on: 'Running on this computer', off: 'Off', error: 'Not running' }
+
+function Switch({ on, onChange, ...more }: { on: boolean; onChange: (on: boolean) => void } & Pick<ComponentProps<'button'>, 'id' | 'aria-label' | 'aria-describedby'>) {
+  return <button {...more} type="button" className="switch" role="switch" aria-checked={on} onClick={() => onChange(!on)} />
 }
 
-function Copy({ text, children }: { text: string; children: ReactNode }) {
+/** Text to paste somewhere else. `text` is what gets copied, `shown` the same laid out to be read. */
+function Block({ text, shown = text }: { text: string; shown?: string }) {
   const [state, setState] = useState<'idle' | 'copied' | 'failed'>('idle')
   useEffect(() => {
     if (state === 'idle') return
@@ -21,7 +18,41 @@ function Copy({ text, children }: { text: string; children: ReactNode }) {
     return () => clearTimeout(timer)
   }, [state])
   const copy = () => navigator.clipboard.writeText(text).then(() => setState('copied'), () => setState('failed'))
-  return <button type="button" className="mcp-copy" onClick={() => void copy()}><span aria-live="polite">{state === 'copied' ? 'Copied' : state === 'failed' ? 'Could not copy. Select the text instead' : children}</span></button>
+  return (
+    <>
+      <div className="block">
+        <code className="selectable">{shown}</code>
+        <button type="button" className="button" onClick={() => void copy()}>{state === 'copied' ? <Check size={14} /> : <Copy size={14} />}<span aria-live="polite">{state === 'copied' ? 'Copied' : 'Copy'}</span></button>
+      </div>
+      {state === 'failed' && <span role="alert">Could not copy. Select the text instead.</span>}
+    </>
+  )
+}
+
+const APPS = ['Claude Code', 'Cursor', 'Another app'] as const
+
+/** How to connect one app: which one, then what to do there. */
+function Setup({ url }: { url: string }) {
+  const [app, setApp] = useState<(typeof APPS)[number]>('Claude Code')
+  const name = APP_NAME.toLowerCase(), command = 'claude mcp add --scope user --transport http'
+  return (
+    <>
+      <div className="segmented" role="group" aria-label="App">
+        {APPS.map((a) => <button key={a} type="button" aria-pressed={a === app} onClick={() => setApp(a)}>{a}</button>)}
+      </div>
+      <ol className="setup" key={app}>
+        {app === 'Claude Code' && <><li>Run this in a terminal.<Block text={`${command} ${name} ${url}`} shown={`${command.replace(' --transport', ' \\\n  --transport')} \\\n  ${name} ${url}`} /></li>
+          <li>In Claude Code, run <strong className="selectable">/mcp</strong>, pick <strong>{name}</strong> and choose <strong>Authenticate</strong>.</li></>}
+        {app === 'Cursor' && <><li>Open <strong className="selectable">~/.cursor/mcp.json</strong> and add this.<Block text={JSON.stringify({ mcpServers: { [name]: { url } } }, null, 2)} /></li>
+          <li>In Cursor, open <strong>Customize</strong>, then <strong>MCPs</strong>, and click <strong>Sign In</strong> on {name}.</li></>}
+        {app === 'Another app' && <>
+          <li>Copy the address.<Block text={url} /></li>
+          <li>Add an MCP server in the app and paste it. Some apps call it a “custom connector”.</li>
+        </>}
+        <li>Choose <strong>Allow</strong> when {APP_NAME} comes forward.</li>
+      </ol>
+    </>
+  )
 }
 
 function ago(time: number | null) {
@@ -33,71 +64,104 @@ function ago(time: number | null) {
   return `Used ${format.format(Math.round(minutes / 60 / 24), 'day')}`
 }
 
+/** Why the server is not running, with both ways out. The first sentence of the reason is its title. */
+function Problem({ reason, port, failure, onRetry, onPort }: { reason: string; port: number; failure: string | null; onRetry: () => void; onPort: (port: number) => void }) {
+  const [next, setNext] = useState(String(port < 65535 ? port + 1 : port - 1))
+  const [, title, rest] = /^(.+?)\.\s+(.+)$/s.exec(reason) ?? [null, 'The server couldn’t start', reason]
+  return (
+    <div className="notice">
+      <div role="alert"><strong>{title}</strong><p>{rest}</p></div>
+      <div className="actions"><button type="button" className="button" onClick={onRetry}><RotateCcw size={14} />Try again</button></div>
+      <hr />
+      <form onSubmit={(e) => { e.preventDefault(); onPort(Number(next)) }}>
+        <label htmlFor="mcp-port">Use port</label>
+        <input id="mcp-port" type="number" min={1024} max={65535} step={1} required value={next} onChange={(e) => setNext(e.target.value)} aria-describedby="mcp-port-hint" />
+        <button type="submit" className="button">Change port</button>
+      </form>
+      {failure && <small role="alert">{failure}</small>}
+      <small id="mcp-port-hint">The address changes too, so connected apps have to be set up again.</small>
+    </div>
+  )
+}
+
 /** Turns the MCP server on, shows how to connect to it and who is connected. */
 export function McpSettings({ onClose }: { onClose: () => void }) {
   const [status, setStatus] = useState<McpStatus | null>(null)
-  const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  const [port, setPort] = useState('')
+  /** Showing the steps although apps are connected. Without any they are always there. */
+  const [connecting, setConnecting] = useState(false)
   const dialog = useRef<HTMLDialogElement>(null)
+  const last = useRef(Promise.resolve())
 
-  /** Runs one change at a time and shows its result, or why it failed. */
-  const run = async (change: () => Promise<McpStatus>) => {
-    setBusy(true)
-    setError(null)
-    try { setStatus(await change()) } catch (e) { setError(String(e)) }
-    setBusy(false)
+  /** Runs the changes one after the other and shows the result of each, or why it failed. */
+  const run = (change: () => Promise<McpStatus>) => {
+    last.current = last.current.then(async () => {
+      setError(null)
+      try { setStatus(await change()) } catch (e) { setError(e instanceof Error ? e.message : String(e)) }
+    })
   }
   useEffect(() => {
     const el = dialog.current!
     if (!el.open) el.showModal()
-    void run(() => window.api.mcpStatus())
+    el.focus()
+    run(() => window.api.mcpStatus())
     const off = window.api.onMcpStatus(setStatus)
     return () => { off(); el.close() }
   }, [])
+  // The button that was pressed can be gone with its view. The keyboard then stays with the dialog instead of the board.
+  useEffect(() => { if (document.activeElement === document.body) dialog.current!.focus() })
 
-  const on = !!status?.enabled, live = on && !status.error
-  const command = `claude mcp add --transport http ${APP_NAME.toLowerCase()} ${status?.url}`
+  const state = !status?.enabled ? 'off' : status.error ? 'error' : 'on'
+  const count = status?.clients.length ?? 0
+  // An app that just got in is the end of the steps.
+  useEffect(() => setConnecting(false), [count, state])
+
+  const steps = connecting && state === 'on'
+  const enable = (on: boolean) => run(() => window.api.mcpSetEnabled(on))
+  const close = <button type="button" aria-label="Close" title="Close" onClick={onClose}><X size={16} /></button>
   return (
-    <dialog {...shield} ref={dialog} className="mcp-dialog mcp-settings" aria-labelledby="mcp-title" onCancel={(e) => { e.preventDefault(); onClose() }}>
-      <header><h2 id="mcp-title">MCP server</h2><button type="button" aria-label="Close" onClick={onClose}>✕</button></header>
-      <p>Let AI apps such as Claude or Cursor work in {APP_NAME}. You approve each app here before it can do anything.</p>
-      {error && <p className="mcp-error" role="alert">{error}</p>}
-      {!status && !error && <p className="mcp-loading muted">Loading…</p>}
-      {status && <>
-        <Switch label="Enable MCP server" hint={`Apps you allow can do everything you can do in ${APP_NAME}, including opening and saving documents anywhere on this computer. Only apps on this computer can connect.`} on={on} disabled={busy} onChange={(v) => void run(() => window.api.mcpSetEnabled(v))} />
-        {status.error && <section className="mcp-problem" aria-label="Server problem">
-          <p className="mcp-error" role="alert">The server is not running. {status.error}</p>
-          <button type="button" disabled={busy} onClick={() => void run(() => window.api.mcpSetEnabled(true))}>Try again</button>
-          <form onSubmit={(e) => { e.preventDefault(); void run(() => window.api.mcpSetPort(Number(port))) }}>
-            <label htmlFor="mcp-port">Use another port</label>
-            <input id="mcp-port" type="number" min={1024} max={65535} step={1} required value={port} onChange={(e) => setPort(e.target.value)} aria-describedby="mcp-port-hint" />
-            <button type="submit" disabled={busy}>Change port</button>
-            <p id="mcp-port-hint" className="muted">This changes the server URL, so connected apps have to be set up again.</p>
-          </form>
-        </section>}
-        {live && <section className="mcp-connect" aria-labelledby="mcp-connect-title">
-          <h3 id="mcp-connect-title">Connect an app</h3>
-          <div className="mcp-url"><code>{status.url}</code><Copy text={status.url}>Copy URL</Copy></div>
-          <ol>
-            <li>Add a remote (HTTP) MCP server with this URL in the app. In Claude Code, run this command:
-              <div className="mcp-url mcp-command"><code>{command}</code><Copy text={command}>Copy command</Copy></div>
-            </li>
-            <li>Sign in when your browser opens.</li>
-            <li>Choose Allow when {APP_NAME} comes forward.</li>
-          </ol>
-        </section>}
-        <Switch label="Always running" hint={`${APP_NAME} starts when you log in and keeps the server available after you close the window or restart the computer.`} on={status.alwaysOn} disabled={busy || (!on && !status.alwaysOn)} onChange={(v) => void run(() => window.api.mcpSetAlwaysOn(v))} />
-        <section className="mcp-clients" aria-labelledby="mcp-clients-title">
-          <h3 id="mcp-clients-title">Connected apps</h3>
-          {status.clients.length ? <ul>{status.clients.map((c) => (
-            <li key={c.id}>
-              <div><strong>{c.name}</strong> <span className="muted">{ago(c.lastUsed)}</span></div>
-              <button type="button" disabled={busy} aria-label={`Disconnect ${c.name}`} onClick={() => void run(() => window.api.mcpDisconnect(c.id))}>Disconnect</button>
-            </li>
-          ))}</ul> : <p className="muted">No apps are connected.</p>}
-        </section>
-      </>}
+    <dialog {...shield} ref={dialog} className="dialog" tabIndex={-1} aria-labelledby="mcp-title" onCancel={(e) => { e.preventDefault(); onClose() }}>
+      {steps
+        ? <header className="dialog-head back"><button type="button" aria-label="Back" title="Back" onClick={() => setConnecting(false)}><ChevronLeft size={18} /></button><h2 id="mcp-title">Connect an app</h2>{close}</header>
+        : <header className="dialog-head">
+            <h2><span id="mcp-title">MCP server</span>{status && <small className={state === 'error' ? 'bad' : undefined}><span className="status-mark" data-state={state} aria-hidden="true" />{STATES[state]}</small>}</h2>
+            {status && <Switch aria-label="Enable MCP server" on={status.enabled} onChange={enable} />}
+            {close}
+          </header>}
+      <div className="dialog-body">
+        {error && state !== 'error' && <div className="notice" role="alert"><p className="selectable">{error}</p></div>}
+        {!status && !error && <div className="part"><p>Loading…</p></div>}
+        {status && steps && <div className="part"><Setup url={status.url} /></div>}
+        {status && !steps && <>
+          {state === 'error' && <Problem key={status.url} reason={status.error!} port={Number(new URL(status.url).port)} failure={error} onRetry={() => enable(true)} onPort={(port) => run(() => window.api.mcpSetPort(port))} />}
+          {state === 'off' && <div className="part">
+            <h3 className="lead">Let AI apps work in {APP_NAME}</h3>
+            <p>Apps such as Claude or Cursor can then write, draw and edit with you.</p>
+            <ul className="points">
+              <li><Laptop /><span>Only apps on this computer can connect.</span></li>
+              <li><ShieldCheck /><span>You allow each app here before it can do anything.</span></li>
+              <li><FolderOpen /><span>An app you allow can do everything you can, including opening and saving documents anywhere on this computer.</span></li>
+            </ul>
+          </div>}
+          {state === 'on' && !count && <div className="part"><h3 className="lead">Connect your first app</h3><Setup url={status.url} /></div>}
+          {count > 0 && <section className="part" aria-labelledby="mcp-apps">
+            <div className="part-head"><h3 id="mcp-apps">Connected apps</h3>{state === 'on' && <button type="button" className="button" onClick={() => setConnecting(true)}><Plus size={14} />Connect an app</button>}</div>
+            <ul className="app-list">{status.clients.map((c) => (
+              <li key={c.id}>
+                <strong title={c.name}><bdi>{c.name}</bdi></strong><span>{ago(c.lastUsed)}</span>
+                <button type="button" className="quiet" aria-label={`Disconnect ${c.name}`} onClick={() => run(() => window.api.mcpDisconnect(c.id))}>Disconnect</button>
+              </li>
+            ))}</ul>
+          </section>}
+          {/* It outlives the server, so while it is on it can always be switched off here. */}
+          {(state !== 'off' || status.alwaysOn) && <div className="part"><div className="setting">
+            <label htmlFor="mcp-always">Always running</label>
+            <p id="mcp-always-hint">Starts at login and stays on after you close the window.</p>
+            <Switch id="mcp-always" aria-describedby="mcp-always-hint" on={status.alwaysOn} onChange={(on) => run(() => window.api.mcpSetAlwaysOn(on))} />
+          </div></div>}
+        </>}
+      </div>
+      {status && state === 'off' && <div className="foot"><button type="button" className="primary" onClick={() => enable(true)}>Turn on</button></div>}
     </dialog>
   )
 }

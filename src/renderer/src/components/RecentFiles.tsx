@@ -1,6 +1,5 @@
 import type { ReactNode } from 'react'
 import type { RecentFile } from '../../../shared/api'
-import { LineArt } from './Art'
 import { KindIcon } from './icons'
 
 const relative = new Intl.RelativeTimeFormat('en', { numeric: 'auto' })
@@ -21,7 +20,7 @@ export function RecentFiles({ files, onOpen, children }: { files: RecentFile[]; 
               <KindIcon kind={f.kind} size={16} /><strong>{f.name}</strong><span className="grow">{f.folder}</span><time>{ago(f.opened)}</time>
             </button></li>
           ))}</ul>
-        : <p><LineArt of="drop" />No recent files. Drop a Markdown, HTML or .board file anywhere in this window to open it.</p>}
+        : <p>No recent files. Drop a Markdown, HTML or .board file anywhere in this window to open it.</p>}
     </section>
   )
 }

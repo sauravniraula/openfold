@@ -16,7 +16,7 @@ The sidebar on the left shows what is in the library: make documents and folders
 
 | Light | Dark |
 | --- | --- |
-| ![A board with a Markdown plan, a flow of shapes and a live HTML page, connected by arrows, in the light theme](docs/screenshots/board-light.webp) | ![A board with a Markdown plan, a flow of shapes and a live HTML page, connected by arrows, in the dark theme](docs/screenshots/board-dark.webp) |
+| ![A board where an app is being designed, with a Markdown brief, three illustrated phone screens for a night train app and a live landing page, in the light theme](docs/screenshots/board-light.webp) | ![A board where an app is being designed, with a Markdown brief, three illustrated phone screens for a night train app and a live landing page, in the dark theme](docs/screenshots/board-dark.webp) |
 | ![A Markdown file with its source on the left and the preview on the right, in the light theme](docs/screenshots/markdown-light.webp) | ![A Markdown file with its source on the left and the preview on the right, in the dark theme](docs/screenshots/markdown-dark.webp) |
 | ![An HTML file with its source on the left and the running page on the right, in the light theme](docs/screenshots/html-light.webp) | ![An HTML file with its source on the left and the running page on the right, in the dark theme](docs/screenshots/html-dark.webp) |
 
@@ -76,13 +76,17 @@ This builds an installer for the system it runs on. To publish a release, set th
 
 Openpleat has a built-in [MCP](https://modelcontextprotocol.io) server, so AI apps can do what you can do in it: create, read and change documents, draw on boards, arrange, export, save, and organise your library.
 
-1. Choose File > MCP Server…, or the MCP button at the top right, and switch the server on.
-2. Add the address it shows to your AI app as a remote (Streamable HTTP) MCP server, for example `http://127.0.0.1:23847/mcp`.
-3. The AI app opens a sign-in page. Openpleat then asks whether to allow it.
+1. Choose File > MCP Server…, or the MCP button at the top right, and then **Turn on**.
+2. Pick your AI app and follow the steps. Claude Code gets a command to run in a terminal, and Cursor a few lines for `~/.cursor/mcp.json`. For another app, copy the address, for example `http://127.0.0.1:23847/mcp`, and add it there as a remote (Streamable HTTP) MCP server.
+3. Start the sign-in in the app: **Authenticate** under `/mcp` in Claude Code, or **Sign In** under Customize > MCPs in Cursor. Then choose **Allow** when Openpleat comes forward.
+
+Once an app is connected, **Connect an app** in the same dialog shows the steps again.
+
+To show an AI app what you mean, select it on the board and say "this". Or right-click it, choose **Copy for AI** (⇧⌘C) and paste into the chat: that names the board, the elements and their ids, so it also works later or for several things at once.
 
 **Always running** starts Openpleat at login without a window and keeps it in the menu bar when you close the window, so the server is always available.
 
-The server is off until you switch it on, only answers on this computer, and only lets in apps you have allowed, using OAuth. An app you allow can open and save documents anywhere your account can. You can disconnect it in the same place. Apps that can only return to their own link type, such as `cursor://`, cannot sign in.
+The server is off until you switch it on, only answers on this computer, and only lets in apps you have allowed, using OAuth. An app you allow can open and save documents anywhere your account can. You can disconnect it in the same dialog. Apps that can only return to their own link type, such as `cursor://`, cannot sign in.
 
 ## Shortcuts
 
@@ -114,6 +118,7 @@ With a tab focused, the arrow keys, Home and End move between tabs and Delete cl
 | Zoom to 100%, to fit, to the selection | ⌘0, ⇧1, ⇧2 |
 | Undo, redo | ⌘Z, ⇧⌘Z |
 | Select all, duplicate | ⌘A, ⌘D |
+| Copy for AI: names what is selected, to paste into a chat | ⇧⌘C |
 | Group, ungroup | ⌘G, ⇧⌘G |
 | Auto layout, remove it | ⇧A, ⌥⇧A |
 | Create component, detach instance | ⌥⌘K, ⌥⌘B |
