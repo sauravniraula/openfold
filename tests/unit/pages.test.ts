@@ -37,6 +37,16 @@ describe('pages', () => {
     expect(JSON.parse(back.serialize())).toEqual(file)
   })
 
+  it('writes one element per line, without empty space', () => {
+    const b = open([rect('a', 0, 0), rect('b', 5, 5, { text: 'two\nlines' })])
+    b.addPage('Second')
+    b.add([rect('c', 5, 5)])
+    const lines = b.serialize().split('\n')
+    expect(lines.filter((l) => l.startsWith('{"id":'))).toHaveLength(3)
+    expect(lines).toContain('"background": "#fff",')
+    expect(lines.every((l) => l === l.trim())).toBe(true)
+  })
+
   it('reads damaged pages without losing the board', () => {
     const page = (more: object) => ({ id: 'p', name: 'P', background: '#fff', elements: [rect('a', 0, 0)], ...more })
     const file = (pages: unknown) => JSON.stringify({ type: 'canvas-board', version: 2, background: '#fff', elements: [rect('a', 0, 0)], pages })

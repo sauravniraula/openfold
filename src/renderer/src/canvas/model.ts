@@ -194,13 +194,16 @@ function withoutLine(e: El): El {
   const { stroke: _stroke, strokeWidth: _width, dash: _dash, ...rest } = e
   return rest as El
 }
+/** One element per line, so that files stay small and tools that compare lines still show what changed. */
+const rows = (list: unknown[], row: (item: never) => string) => (list.length ? `[\n${list.map((x) => row(x as never)).join(',\n')}\n]` : '[]')
+const fields = (o: object): string => `{\n${Object.entries(o).flatMap(([k, v]) => (v === undefined ? [] : [`${JSON.stringify(k)}: ${Array.isArray(v) ? rows(v, k === 'pages' ? fields : (x) => JSON.stringify(x)) : JSON.stringify(v)}`])).join(',\n')}\n}`
 export function serializeBoard(elements: El[], background: string, groups: Group[] = [], colors: BoardColor[] = [], { sizes = [], fonts = [], pages: [first, ...rest] = [] }: More = {}) {
   const layers = (c: Pick<PageContent, 'elements' | 'groups'>) => ({ ...(c.groups.length ? { groups: c.groups } : {}), elements: c.elements.map((e) => withBold(withoutLine(e))) })
-  return JSON.stringify({
+  return fields({
     type: 'canvas-board', version: rest.length ? 2 : 1, background, ...(colors.length ? { colors } : {}), ...(sizes.length ? { sizes } : {}), ...(fonts.length ? { fonts } : {}),
     ...(first && (rest.length || first.id !== FIRST_PAGE.id || first.name !== FIRST_PAGE.name) ? { page: { id: first.id, name: first.name } } : {}),
     ...layers({ elements, groups }), ...(rest.length ? { pages: rest.map((p) => ({ id: p.id, name: p.name, background: p.background, ...layers(p) })) } : {})
-  } satisfies BoardFile, null, 1)
+  } satisfies BoardFile)
 }
 
 /** Only for the latest folders: undo keeps many versions of them. */
