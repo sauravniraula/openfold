@@ -8,7 +8,7 @@ import { follow, opened, type How } from './follow'
 import { bounds, center, fitPath, fitRings, inFrame, intersects, lineWith, pathRings, reaches, translate, union } from './geometry'
 import { besideOriginals, inFlow, stepInFlow, withAutoLayout } from './layout'
 import { alike, isLinked, type AutoLayout, type Layers } from './links'
-import { mainsFor, NOTHING, sameLayers, withMains, withoutMains } from './mains'
+import { lendsSame, mainsFor, NOTHING, sameLayers, withMains, withoutMains } from './mains'
 import { looseMasks, masksOf } from './mask'
 import { finishPen, shapePath, smoothed, straightened } from './pen'
 import { elementLabel, groupPaths, layerElements, layerTree, MAX_ELEMENTS, MAX_PAGES, parseBoard, readColors, readContent, readFonts, readSizes, serializeBoard, tidyGroups, uid, type Box, type Dash, type El, type FrameEl, type Group, type LayerNode, type LineEl, type Page, type PageContent, type PathEl, type PathPt, type Pt, type Tool } from './model'
@@ -195,10 +195,9 @@ export function createBoard(text: string) {
   }
   /** The other pages, for a page of a snapshot. */
   const besides = (s: Snap, id: string): Layers[] => s.pages.flatMap((p) => (p.id === id ? [] : [contentOf(s, p.id)!]))
-  /** Main components on other pages than the open one, for a step of a drag. They stay the same during it. */
+  /** Main components on other pages than the open one. They stay the same during a drag and most other changes. */
   let lent: { groups: Group[]; others: Snap['others']; mains: Layers } | null = null
-  const borrowed = (groups: Group[]): Layers => {
-    const { others } = get()
+  const borrowed = (groups: Group[], others = get().others): Layers => {
     if (lent?.groups !== groups || lent.others !== others) lent = { groups, others, mains: mainsFor(groups, Object.values(others)) }
     return lent.mains
   }
@@ -246,12 +245,15 @@ export function createBoard(text: string) {
       // Only other pages can lend main components, and finding out which are needed takes a while on a large board.
       const alone = raw.pages.length < 2 && was.pages.length < 2, elements = revalue(looseMasks(c.elements)), prev = old ?? { elements: c.elements, groups: c.groups }
       const groups = alone ? c.groups : tidyGroups(elements, c.groups, minted).groups, had = new Set(alone ? [] : prev.groups.map((g) => g.id))
-      const before = alone ? NOTHING : mainsFor([...prev.groups, ...groups.filter((g) => !had.has(g.id) && !g.component)], besides(was, id)), after = alone ? NOTHING : mainsFor(groups, besides(raw, id))
+      const same = !alone && id === was.page && id === raw.page && was.others === raw.others && sameList(groups, prev.groups)
+      const before = alone ? NOTHING : same ? borrowed(prev.groups, was.others) : mainsFor([...prev.groups, ...groups.filter((g) => !had.has(g.id) && !g.component)], besides(was, id)), after = alone ? NOTHING : same ? before : mainsFor(groups, besides(raw, id))
       const l = followedBy(follow, { ...prev, colors: was.colors }, { elements, groups: c.groups }, { known: minted }, raw, was.colors, [before, values && after !== NOTHING ? { ...after, elements: revalue(after.elements) } : after])!
       used.set(id, after)
       if (!sameLayers(l, c)) put(id, l)
     }
-    if (was.pages.length > 1 || raw.pages.length > 1) {
+    // Most changes are to nothing that another page has instances of.
+    const apart = !vars && sameList(was.pages, raw.pages) && raw.pages.every(({ id }) => { const old = contentOf(was, id)!; return sameList(old.groups, contentOf(raw, id)!.groups) && lendsSame(old, contentOf(now, id)!) })
+    if (!apart && (was.pages.length > 1 || raw.pages.length > 1)) {
       const lend = (s: Snap, id: string) => mainsFor(contentOf(now, id)!.groups, besides(s, id))
       // Everything that uses a variable has its new value by now, so only other changes of main components are left.
       if (vars) used.clear()
