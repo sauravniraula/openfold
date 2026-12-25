@@ -84,13 +84,14 @@ test('overrides stay, are reset, and detaching ends the link', async () => {
   now = await parts(one)
   expect([now.t.text, now.i.stroke, now.f.w]).toEqual(['OK', '#7c3aed', (await parts(main)).f.w])
   await expect(panel().getByRole('button', { name: 'Reset overrides' })).toBeDisabled()
-  // Its size is up to the main component, its place is not.
-  await expect(props().getByLabel('Width', { exact: true })).toBeDisabled()
+  // Its place is its own, and as all of it is in one frame with layout, so can its size be. Those of its parts are not.
+  await expect(props().getByLabel('Width', { exact: true })).toBeEnabled()
   await expect(props().getByLabel('X', { exact: true })).toBeEnabled()
-  await expect(page.locator('[data-handle]')).toHaveCount(0)
   await expect(props().getByRole('group', { name: 'Align' })).toHaveCount(0)
   await row(ids.i.id).click()
   await expect(props().getByLabel('X', { exact: true })).toBeDisabled()
+  await expect(props().getByLabel('Width', { exact: true })).toBeDisabled()
+  await expect(page.locator('[data-handle]')).toHaveCount(0)
   await panel().getByRole('button', { name: 'Go to main component' }).click()
   await expect(row(main)).toHaveAttribute('aria-selected', 'true')
   await row(one).click()
@@ -187,6 +188,87 @@ test('dragging an instance moves it, copies it with Alt, and cannot tear it apar
   await drag([380, 220], [380, 400])
   now = await parts(one)
   expect(now.b.y).toBe(200)
+})
+
+/** A row of a list: an icon, a text that fills the rest, and a button at the end. */
+const LIST_ROW = [
+  { id: 'f', name: 'Row', type: 'frame', x: 0, y: 0, w: 260, h: 47, fill: '#ffffff', rotation: 0, opacity: 1, layout: { ...LAYOUT, width: 'fixed' } }, shape('i', 10, 13, { w: 20, h: 20, frameId: 'f' }),
+  { id: 't', type: 'text', x: 40, y: 10, w: 180, h: 27, text: 'Title', fontSize: 20, color: '#1f2430', align: 'left', rotation: 0, opacity: 1, frameId: 'f', fillWidth: true }, shape('z', 230, 13, { w: 20, h: 20, frameId: 'f' })
+]
+const setSize = async (label: string, v: string) => { const f = props().getByLabel(label, { exact: true }); await f.fill(v); await f.press('Enter') }
+
+test('an instance has its own width, by handle and by typing, and still follows the main component', async () => {
+  await app.openBoard(LIST_ROW)
+  const { one } = await component()
+  let now = await parts(one)
+  expect([now.f.x, now.f.w, now.t.w]).toEqual([20, 260, 180])
+  await expect(page.locator('[data-handle=rotate]')).toHaveCount(0)
+  const drag = async (dx: number) => {
+    const e = page.locator('[data-handle=e]').last(), b = (await e.boundingBox())!, { zoom } = await app.at(0, 0), x = b.x + b.width / 2, y = b.y + b.height / 2
+    await page.mouse.move(x, y); await page.mouse.down(); await page.keyboard.down('ControlOrMeta')
+    await page.mouse.move(x + dx * zoom, y, { steps: 6 }); await page.mouse.up(); await page.keyboard.up('ControlOrMeta')
+  }
+  await row(one).click()
+  await drag(100)
+  now = await parts(one)
+  expect(now.f.w).toBeCloseTo(360, 0)
+  expect(now.f).toMatchObject({ x: 20, overrides: ['w'] })
+  expect([now.t.w, now.z.x - now.f.x]).toEqual([expect.closeTo(280, 0), expect.closeTo(330, 0)])
+  await undo()
+  expect((await parts(one)).f).toMatchObject({ w: 260 })
+  await row(one).click()
+  await setSize('Width', '400')
+  now = await parts(one)
+  expect([now.f.w, now.t.w, now.z.x]).toEqual([400, 320, 390])
+  await row('i').click()
+  await pick('Fill', '#ffe58a')
+  await setSize('Width', '40')
+  now = await parts(one)
+  expect(now.i).toMatchObject({ w: 40, fill: '#ffe58a' })
+  expect([now.f.w, now.t.w]).toEqual([400, 300])
+  // More words than fit in the width make the instance higher, and only that one.
+  await page.locator(`[data-element="${now.t.id}"]`).dblclick()
+  await page.keyboard.press('Enter')
+  await page.keyboard.type('A title that is a good deal longer than the room there is for it')
+  await page.keyboard.press('Escape')
+  now = await parts(one)
+  expect(now.t).toMatchObject({ w: 300, fillWidth: true })
+  expect(now.t.h).toBeGreaterThan(50)
+  expect(now.f).toMatchObject({ w: 400, h: now.t.h + 20 })
+  expect((await read()).elements.find((e) => e.id === 'f').h).toBe(47)
+  const file = await read()
+  await app.openBoard(file.elements, file.groups)
+  expect(await read()).toEqual(file)
+  await page.locator('section:not([hidden])').locator(`[data-layer="${one}"]`).click()
+  await panel().getByRole('button', { name: 'Reset overrides' }).click()
+  expect((await parts(one)).f).toMatchObject({ w: 260, h: 47 })
+})
+
+test('AI apps can give an instance its own size, and let it fill a list', async () => {
+  const groups = [{ id: 'm', name: 'Row', component: true }]
+  await app.openBoard(LIST_ROW.map((e) => ({ ...e, groupId: 'm' })), groups)
+  const one = async (id: string) => (await app.call('read_elements', { ids: [id], detail: 'full' })).elements[0]
+  const [f, , t] = (await app.call('duplicate_elements', { ids: ['m'], dx: 0, dy: 200 })).created.map((e: Any) => e.id)
+  const instance = (await app.call('get_board')).folders.find((g: Any) => g.instance_of).id
+  await app.call('transform_elements', { ids: [instance], width: 500 })
+  expect(await one(f)).toMatchObject({ width: 500, height: 47, x: 0, y: 200, overrides: ['width'], layout: { width: 'fixed', height: 'hug' } })
+  expect(await one(t)).toMatchObject({ width: 420, fill_width: true })
+  await app.call('update_elements', { updates: [{ ids: [f], width: 300 }, { ids: ['t'], text: 'New' }] })
+  expect([(await one(f)).width, (await one(t)).width, (await one(t)).text]).toEqual([300, 220, 'New'])
+  const { frame } = await app.call('arrange_elements', { ids: [instance], action: 'auto_layout' })
+  await app.call('update_elements', { updates: [{ ids: [frame], width: 632, layout: { padding: 16 } }] })
+  await app.call('update_elements', { updates: [{ ids: [f], fill_width: true }] })
+  expect(await one(f)).toMatchObject({ width: 600, fill_width: true })
+  expect(await one(f)).not.toHaveProperty('overrides')
+  await app.call('update_elements', { updates: [{ ids: [f], fill_width: false }] })
+  expect(await one(f)).toMatchObject({ width: 600, overrides: ['width'] })
+  await app.call('arrange_elements', { ids: [instance], action: 'reset_overrides' })
+  expect(await one(f)).toMatchObject({ width: 260 })
+  for (const [name, args, message] of [
+    ['update_elements', { updates: [{ ids: [t], width: 5 }] }, 'Only an instance of a component that is one frame with layout'], ['update_elements', { updates: [{ ids: [f], x: 5 }] }, 'updates[0].x'],
+    ['transform_elements', { ids: [instance], rotate_by: 5 }, 'has the size and angle of its main component'], ['update_elements', { updates: [{ ids: ['f'], fill_width: true }] }, 'is not in a frame with layout'],
+    ['create_elements', { elements: [{ type: 'text', text: 'x', fill_height: true }] }, 'fill_height does not apply to type text']
+  ] as const) await expect(app.call(name, args), name).rejects.toThrow(message)
 })
 
 test('AI apps can do all of it and read it back', async () => {

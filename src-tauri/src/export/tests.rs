@@ -346,6 +346,28 @@ fn holes_and_masks_are_cut_out() {
 }
 
 #[test]
+fn draws_line_ends_corners_and_translucent_colors() {
+    let line = |y: u32, cap: &str| format!(r##"<path d="M40 {y}L80 {y}" fill="none" stroke="#000000" stroke-width="20" stroke-linejoin="round" stroke-linecap="{cap}"/>"##);
+    let corner = |x: u32, join: &str| format!(r##"<path d="M{} 180L{x} 180L{x} 140" fill="none" stroke="#000000" stroke-width="20" stroke-linejoin="{join}" stroke-linecap="butt"/>"##, x - 30);
+    let body = [
+        line(20, "butt"), line(50, "round"), line(80, "square"), corner(50, "miter"), corner(110, "round"), corner(170, "bevel"),
+        // A dot, as icons draw them: a line of almost no length.
+        r##"<path d="M150 50L150.01 50" fill="none" stroke="#000000" stroke-width="16" stroke-linecap="round"/>"##.into(),
+        r##"<rect x="120" y="80" width="40" height="30" fill="#ff000080"/>"##.into(),
+    ].concat();
+    let map = pixels(&drawing(200.0, 200.0, &body));
+    let alpha = |x: u32, y: u32| map.pixel(x, y).unwrap().alpha();
+    // Just past the end in the middle, and at the outer edge there.
+    assert_eq!([(35, 20), (35, 50), (35, 80)].map(|(x, y)| alpha(x, y)), [0, 255, 255]);
+    assert_eq!([(32, 42), (32, 72)].map(|(x, y)| alpha(x, y)), [0, 255]);
+    // The tip of each corner.
+    assert_eq!([58, 118, 178].map(|x| alpha(x, 188)), [255, 0, 0]);
+    assert_eq!([55, 115].map(|x| alpha(x, 186)), [255, 255]);
+    assert_eq!([alpha(150, 50), alpha(144, 50), alpha(150, 70)], [255, 255, 0]);
+    assert!((126..=130).contains(&alpha(140, 95)));
+}
+
+#[test]
 fn draws_effects_like_the_screen() {
     let at = |map: &tiny_skia::Pixmap, x, y| { let c = map.pixel(x, y).unwrap().demultiply(); (c.red(), c.green(), c.blue(), c.alpha()) };
     // Upside down, the shadow still falls down.

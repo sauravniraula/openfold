@@ -1,5 +1,6 @@
-import { instanceAt } from './components'
+import { instanceAt, ownSized, pin, wholeFrame } from './components'
 import { bounds, translate, union } from './geometry'
+import { roots } from './layout'
 import type { Layers } from './links'
 import { groupPaths, layerElements, layerTree, uid, type El, type Group } from './model'
 
@@ -50,9 +51,10 @@ export function combined({ elements, groups }: Layers, mains: Group[]): Layers &
   return { id, elements, groups: [...groups.map((g) => (ids.has(g.id) ? { ...g, parentId: id } : g)), ...made] }
 }
 
-/** Which part of one variant is which of another: those with the same name first, then the others in their order, each of its own type. */
+/** Which part of one variant is which of another: the frames that hold all of each, then those with the same name, then the others in their order, each of its own type. */
 function matched(from: El[], to: El[]): Map<string, El> {
-  const out = new Map<string, El>(), left = new Set(from)
+  const out = new Map<string, El>(), left = new Set(from), a = wholeFrame(roots(from)), b = wholeFrame(roots(to))
+  if (a && b) { out.set(b.id, a); left.delete(a) }
   const pair = (fits: (a: El, b: El) => boolean) => {
     for (const b of to) {
       if (out.has(b.id)) continue
@@ -75,13 +77,14 @@ export function switched({ elements, groups }: Layers, instances: string[], main
   for (const id of instances) {
     const at = byId.get(id)!, old = byId.get(at.instance!)!, from = layerElements(tree, old.id), now = layerElements(tree, id)
     const mine = new Map(now.map((e) => [e.source!, e])), pairs = matched(from, to), ids = new Map(to.map((m) => [m.id, mine.get(pairs.get(m.id)?.id ?? '')?.id ?? uid()]))
-    // How far the instance is from its main component, by a part both have.
-    const own = new Set(now.map((e) => e.id)), a = union(from.map(bounds)), b = union(to.map(bounds)), twin = from.find((m) => m.type !== 'line' && mine.has(m.id) && !mine.get(m.id)!.overrides) ?? from.find((m) => mine.has(m.id)), part = twin && mine.get(twin.id)!
+    const own = new Set(now.map((e) => e.id)), outer = now.find((e) => e.frameId && !own.has(e.frameId))?.frameId, all = wholeFrame(roots(from)), whole = wholeFrame(roots(to)), frame = all && whole && mine.get(all.id)
+    // How far the instance is from its main component, by a part both have. In one with a size of its own only the frame around everything is in the same place.
+    const a = union(from.map(bounds)), b = union(to.map(bounds)), twin = (all && mine.has(all.id) ? all : undefined) ?? from.find((m) => m.type !== 'line' && mine.has(m.id) && !mine.get(m.id)!.overrides) ?? from.find((m) => mine.has(m.id)), part = twin && mine.get(twin.id)!
     const d = part ? { x: bounds(part).x - bounds(twin).x, y: bounds(part).y - bounds(twin).y } : { x: 0, y: 0 }
-    const dx = d.x + (a?.x ?? 0) - (b?.x ?? 0), dy = d.y + (a?.y ?? 0) - (b?.y ?? 0), outer = now.find((e) => e.frameId && !own.has(e.frameId))?.frameId
+    const [dx, dy] = frame ? [pin(frame).x - pin(whole).x, pin(frame).y - pin(whole).y] : [d.x + (a?.x ?? 0) - (b?.x ?? 0), d.y + (a?.y ?? 0) - (b?.y ?? 0)]
     parts.set(id, to.map((m): El => {
       const was = mine.get(pairs.get(m.id)?.id ?? ''), kept = Object.fromEntries((was?.overrides ?? []).map((k) => [k, (was as unknown as Record<string, unknown>)[k]]))
-      return { ...translate(m, dx, dy), ...kept, id: ids.get(m.id)!, source: m.id, overrides: was?.overrides, refs: was?.overrides && was.refs ? { ...m.refs, ...Object.fromEntries(Object.entries(was.refs).filter(([k]) => was.overrides!.includes(k as never))) } : m.refs, locked: was?.locked, groupId: id, frameId: (m.frameId && ids.get(m.frameId)) || outer } as El
+      return { ...translate(frame && m === whole ? ownSized(whole, frame, new Set(frame.overrides)) : m, dx, dy), ...kept, id: ids.get(m.id)!, source: m.id, overrides: was?.overrides, refs: was?.overrides && was.refs ? { ...m.refs, ...Object.fromEntries(Object.entries(was.refs).filter(([k]) => was.overrides!.includes(k as never))) } : m.refs, locked: was?.locked, groupId: id, frameId: (m.frameId && ids.get(m.frameId)) || outer } as El
     }))
     renamed.set(id, { ...at, instance: main.id, name: at.name === old.name ? main.name : at.name })
   }

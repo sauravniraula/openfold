@@ -1,15 +1,16 @@
 import type { Board } from '../../canvas/board'
-import { canHold, instanceAt } from '../../canvas/components'
+import { canHold, instanceAt, sizedFrame } from '../../canvas/components'
+import { FILL, withSizing } from '../../canvas/layout'
 import { ALIGNS, DIRECTIONS, DISTRIBUTIONS, MAX_SPACE, NEW_LAYOUT, SIZINGS, type AutoLayout, type Override } from '../../canvas/links'
 import type { El, Group } from '../../canvas/model'
 import { variantName, variantsOf } from '../../canvas/variants'
 import { acting, idList, tracked } from './context'
-import { choice, number, object, text, type Schema } from './schema'
+import { choice, flag, number, object, text, type Schema } from './schema'
 
 /** Auto layout and components in the fields and actions a client uses. */
 
 export interface LayoutFields extends Partial<Omit<AutoLayout, 'padding'>> { padding?: number | number[] }
-export interface LinkFields { layout?: LayoutFields | null; in_frame?: string }
+export interface LinkFields { layout?: LayoutFields | null; in_frame?: string; fill_width?: boolean; fill_height?: boolean }
 
 const settings = object({
   direction: choice('Which way the children follow each other. vertical when new.', DIRECTIONS), gap: number('Space between children, 10 when new.', 0, MAX_SPACE),
@@ -19,10 +20,12 @@ const settings = object({
 })
 export const LINK_FIELDS: Record<string, Schema> = {
   layout: { ...settings, type: ['object', 'null'], description: 'Auto layout of a frame: it arranges its children in a row or column, in layer order from bottom to top, and again after every change. Settings you leave out stay as they are. What is on the frame becomes its children. Elements join when created on or moved onto it, take the place they were moved to, and leave when moved off it. null turns it off.' },
-  in_frame: text('Id (or ref) of a frame with layout to put the element in, after its other children. It needs no x and y then. To change the order, use edit_layers with move.')
+  in_frame: text('Id (or ref) of a frame with layout to put the element in, after its other children. It needs no x and y then. To change the order, use edit_layers with move.'),
+  fill_width: flag('For an element in a frame with layout: it is as wide as the frame has room, or shares what is left of a row with the others that fill it. No effect along a row that hugs its content. Text wraps to it. Giving the element a width, or false, ends it. Not for curved lines and elements turned differently from the frame.'),
+  fill_height: flag('The same for the height. Not for text, whose height is always measured.')
 }
 
-const FIELD_NAMES: Partial<Record<Override, string>> = { fontSize: 'font_size', color: 'text_color', align: 'text_align', weight: 'font_weight', lineHeight: 'line_height', letterSpacing: 'letter_spacing', spans: 'text_runs', fit: 'image_fit', clip: 'clip_content', strokeWidth: 'stroke_width', strokeAlign: 'stroke_align', strokeWidths: 'stroke_widths', radii: 'corner_radii', startArrow: 'arrows', endArrow: 'arrows', title: 'name' }
+const FIELD_NAMES: Partial<Record<Override, string>> = { fontSize: 'font_size', color: 'text_color', align: 'text_align', weight: 'font_weight', lineHeight: 'line_height', letterSpacing: 'letter_spacing', spans: 'text_runs', fit: 'image_fit', clip: 'clip_content', strokeWidth: 'stroke_width', strokeAlign: 'stroke_align', strokeWidths: 'stroke_widths', radii: 'corner_radii', startArrow: 'arrows', endArrow: 'arrows', title: 'name', maxLines: 'max_lines', hideTitle: 'hide_title', w: 'width', h: 'height' }
 
 /** Applies the fields to a changed copy of an element. */
 export function putLinks(n: Record<string, unknown>, e: El, f: LinkFields & { width?: number; height?: number }, at: string, find: (id: string) => El | undefined) {
@@ -36,33 +39,44 @@ export function putLinks(n: Record<string, unknown>, e: El, f: LinkFields & { wi
       ...(padding !== undefined ? { padding: typeof padding === 'number' ? [padding, padding, padding, padding] : padding } : {})
     }
   }
-  if (f.in_frame === undefined) return
-  const frame = find(f.in_frame), field = at ? `${at}.in_frame` : 'in_frame'
-  if (!frame) throw new Error(`${field}: there is no element with the id or ref "${f.in_frame}".`)
-  if (frame.type !== 'frame' || !frame.layout) throw new Error(`${field}: "${f.in_frame}" is not a frame with layout. Set its layout first, or place the element with x and y.`)
-  if (frame.source) throw new Error(`${field}: "${f.in_frame}" is part of an instance, which only has what its main component has.`)
-  if (frame.id !== e.frameId) Object.assign(n, { frameId: frame.id, groupId: frame.groupId })
+  if (f.in_frame !== undefined) {
+    const frame = find(f.in_frame), field = at ? `${at}.in_frame` : 'in_frame'
+    if (!frame) throw new Error(`${field}: there is no element with the id or ref "${f.in_frame}".`)
+    if (frame.type !== 'frame' || !frame.layout) throw new Error(`${field}: "${f.in_frame}" is not a frame with layout. Set its layout first, or place the element with x and y.`)
+    if (frame.source) throw new Error(`${field}: "${f.in_frame}" is part of an instance, which only has what its main component has.`)
+    if (frame.id !== e.frameId) Object.assign(n, { frameId: frame.id, groupId: frame.groupId })
+  }
+  for (const [k, side] of [['fill_width', 'w'], ['fill_height', 'h']] as const) {
+    // A new element can still land on a frame.
+    if (f[k] && !n.frameId && find(e.id)) throw new Error(`${at ? `${at}.` : ''}${k}: "${e.id}" is not in a frame with layout. Put it in one with in_frame.`)
+    if (f[k]) Object.assign(n, withSizing(n as unknown as El, side, 'fill'))
+    else if (n[FILL[side]] && (f[k] === false || n[side] !== e[side])) Object.assign(n, withSizing(n as unknown as El, side, 'fixed'))
+  }
 }
 
 export const describeLinks = (e: El) => ({
-  in_frame: e.frameId, layout: e.type === 'frame' ? e.layout : undefined, copy_of: e.source,
+  in_frame: e.frameId, fill_width: e.fillWidth, fill_height: e.fillHeight, layout: e.type === 'frame' ? e.layout : undefined, copy_of: e.source,
   overrides: e.overrides && [...new Set(e.overrides.map((k) => FIELD_NAMES[k] ?? k))]
 })
 export const describeFolder = (g: Group) => ({ ...(g.component ? { component: true } : {}), ...(g.variants ? { variants: true } : {}), ...(g.instance ? { instance_of: g.instance } : {}) })
 
-const FIXED = ['x', 'y', 'width', 'height', 'rotation', 'points', 'closed', 'from', 'to', 'route', 'bend', 'flip', 'layout', 'in_frame']
+const SIZES = ['width', 'height', 'fill_width', 'fill_height'], FIXED = ['x', 'y', ...SIZES, 'rotation', 'points', 'closed', 'from', 'to', 'route', 'bend', 'flip', 'layout', 'in_frame']
 const HOW = 'Change the main component, move the whole instance with transform_elements, or use arrange_elements with detach_instance.'
+const OWN_SIZE = 'Only an instance of a component that is one frame with layout can have a width and height of its own, one instance at a time.'
 /** Refuses fields that a part of an instance takes from its main component. */
-export function checkPart(e: El, f: object, at: string) {
-  const k = e.source && Object.keys(f).find((k) => FIXED.includes(k))
-  if (k) throw new Error(`${at}.${k}: "${e.id}" is part of an instance, whose place, size and outline follow the main component. ${HOW}`)
+export function checkPart(board: Board, e: El, f: object, at: string) {
+  const fixed = e.source ? Object.keys(f).filter((k) => FIXED.includes(k)) : []
+  if (!fixed.length) return
+  const k = sizedFrame(board.get(), [e]) ? fixed.find((k) => !SIZES.includes(k)) : fixed[0]
+  if (k) throw new Error(`${at}.${k}: "${e.id}" is part of an instance, whose place, size and outline follow the main component. ${SIZES.includes(k) ? `${OWN_SIZE} ` : ''}${HOW}`)
 }
-/** Refuses to scale or turn instances, and to move only some of their parts. */
+/** Refuses to turn instances, to scale those that cannot have a size of their own, and to move only some of their parts. */
 export function checkTransform(board: Board, ids: string[], a: { width?: number; height?: number; rotate_by?: number }) {
   const { elements, groups } = board.get(), on = new Set(ids), instance = instanceAt(groups), parts = elements.filter((e) => e.source)
   const touched = new Set(parts.flatMap((e) => (on.has(e.id) ? [instance(e.groupId)?.id] : [])))
   if (!touched.size) return
-  if (a.width !== undefined || a.height !== undefined || a.rotate_by) throw new Error(`ids: an instance has the size and angle of its main component. ${HOW}`)
+  const sizes = a.width !== undefined || a.height !== undefined
+  if (a.rotate_by || (sizes && !sizedFrame(board.get(), elements.filter((e) => on.has(e.id))))) throw new Error(`ids: an instance has the size and angle of its main component. ${sizes ? `${OWN_SIZE} ` : ''}${HOW}`)
   if (parts.some((e) => !on.has(e.id) && !e.locked && touched.has(instance(e.groupId)?.id))) throw new Error(`ids: this is only a part of an instance. Give the id of the instance, which is a folder. ${HOW}`)
 }
 /** Refuses to put something into an instance, or a component into itself. */
@@ -121,7 +135,7 @@ const ACTIONS: Record<string, (b: Board, ids: string[], variant?: string) => obj
   }
 }
 export const LINK_ACTIONS = Object.keys(ACTIONS)
-export const LINK_HELP = 'auto_layout turns on layout for a single frame, which keeps its size, or puts the elements into a new frame that hugs them; it returns the frame. remove_auto_layout leaves the children where they are. create_component makes a main component, which is a folder, and returns its id; copies of it made with duplicate_elements are instances. combine_variants makes main components, such as the states of a button, variants of each other in one folder, named after what their names have before a slash; switch_variant makes instances follow another one, named in variant, and keeps their overrides where they fit. detach_instance turns instances into ordinary elements, reset_overrides makes them, or the given parts, look like the main component again.'
+export const LINK_HELP = 'auto_layout turns on layout for a single frame, which keeps its size, or puts the elements into a new frame that hugs them; it returns the frame. remove_auto_layout leaves the children where they are. create_component makes a main component, which is a folder, and returns its id; copies of it made with duplicate_elements are instances. combine_variants makes main components, such as the states of a button, variants of each other in one folder, named after what their names have before a slash; switch_variant makes instances follow another one, named in variant, and keeps their overrides where they fit. When all of it is in one frame with layout, an instance can have its own width and height, in which its parts are arranged again: set them on the instance with transform_elements, or fill_width and fill_height on its frame. detach_instance turns instances into ordinary elements, reset_overrides makes them, or the given parts, look like the main component again, with its size.'
 export function runLink(board: Board, ids: string[], action: string, variant?: string) {
   const before = board.get()
   let out = {}

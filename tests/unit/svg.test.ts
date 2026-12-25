@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import type { DrawEl, El, LineEl, ShapeEl } from '../../src/renderer/src/canvas/model'
+import type { DrawEl, El, FrameEl, LineEl, ShapeEl } from '../../src/renderer/src/canvas/model'
 import { around, elementSvg, esc } from '../../src/renderer/src/canvas/svg'
 
 const base = { id: 'a', x: 0, y: 0, w: 100, h: 60, rotation: 0, opacity: 1 }
@@ -33,6 +33,15 @@ describe('dashes', () => {
   it('are left out when there is nothing to draw', () => {
     expect(elementSvg(line(0, 0, { dash: 'dashed', endArrow: true }))).not.toMatch(/dasharray|polyline|NaN/)
     expect(elementSvg(shape({ dash: 'dashed', strokeWidth: 0 }))).not.toContain('dasharray')
+  })
+})
+
+describe('frames', () => {
+  it('have their title above them, unless it is hidden', () => {
+    const frame = (extra: object = {}) => elementSvg({ ...base, type: 'frame', name: 'Home', fill: '#ffffff', ...extra } as FrameEl)
+    expect(frame()).toContain('>Home</text>')
+    expect(frame({ hideTitle: true })).not.toContain('<text')
+    expect(frame().startsWith(frame({ hideTitle: true }).slice(0, 20))).toBe(true)
   })
 })
 

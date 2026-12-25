@@ -1,7 +1,7 @@
 import type { Board } from './board'
 import { combine, mapRings, ringsOf, type Rings } from './boolean'
 import { segsBox, segsPath } from './curves'
-import { bounds, center, inFrame, inOutline, intersects, rotate, strokeReach } from './geometry'
+import { bounds, center, inFrame, inkReach, inOutline, intersects, rotate } from './geometry'
 import { groupPaths, type Box, type El, type FrameEl, type Group, type Pt } from './model'
 import { cornerRadii } from './outline'
 import { effectReach, outlinePath } from './svg'
@@ -60,7 +60,7 @@ const localPath = (e: El, rings: Rings) => {
 function fits(f: FrameEl, e: El): boolean {
   // Text can run out of a shape, and measuring it for this would cost more than cutting it.
   if (f.rotation || ('text' in e && e.type !== 'text' && e.text)) return false
-  const b = bounds(e), reach = strokeReach(e) + effectReach(e) + (e.type === 'line' ? 7 + e.strokeWidth * 3 : e.type === 'frame' ? 20 : e.type === 'text' ? e.fontSize / 2 : 0), in2 = reach + Math.max(...cornerRadii(f)) * 0.3
+  const b = bounds(e), reach = inkReach(e) + effectReach(e) + (e.type === 'line' ? 7 + e.strokeWidth * 3 : e.type === 'frame' ? 20 : e.type === 'text' ? e.fontSize / 2 : 0), in2 = reach + Math.max(...cornerRadii(f)) * 0.3
   return b.x - in2 >= f.x && b.y - in2 >= f.y && b.x + b.w + in2 <= f.x + f.w && b.y + b.h + in2 <= f.y + f.h
 }
 /** The frames that clip each element: those it is on, and those which these are on. */

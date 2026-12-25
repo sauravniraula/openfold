@@ -317,6 +317,8 @@ export class Harness {
     writeFileSync(path, JSON.stringify({ type: 'canvas-board', version: 1, background: '#f6f7f9', groups, elements, ...more }))
     await this.openFile(path)
     await expect(this.tab()).toContainText(basename(path), { timeout: 30_000 })
+    // A board first shows at a fixed place and then fits its content, so points on it only hold from then on.
+    if (elements.length) await expect(this.page.locator('section:not([hidden]) .world')).not.toHaveCSS('transform', 'matrix(1, 0, 0, 1, 400, 300)')
     return path
   }
   /** Saves the open board under a new name, so a stale file is never read, and returns the file's content. */

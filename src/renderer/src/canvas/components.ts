@@ -1,6 +1,6 @@
 import { SLOTS, type Slot } from './colors'
 import { rotate, center, translate } from './geometry'
-import { inFlow, isGlued, roots, shiftOf } from './layout'
+import { EPS, FILL, inFlow, isAuto, isGlued, resized, roots, shiftOf, SIDES, SIZE, type AutoFrame } from './layout'
 import { alike, OVERRIDABLE, type Layers, type Override } from './links'
 import { groupPaths, layerElements, layerTree, MAX_ELEMENTS, tidyGroups, type El, type Group, type LayerNode, type Pt } from './model'
 import { fitText, REFLOWS } from './svg'
@@ -88,7 +88,18 @@ function dress(e: El, own: El | undefined, over: Override[]): El {
   return 'text' in e && 'text' in next && over.some((k) => k === 'text' || (REFLOWS as readonly string[]).includes(k)) ? fitText(e, next as typeof e) : next
 }
 /** The point of an element that does not move when its size follows from its content. */
-const pin = (e: El): Pt => (e.type === 'line' ? e.a : rotate({ x: e.x, y: e.y }, center(e), e.rotation))
+export const pin = (e: El): Pt => (e.type === 'line' ? e.a : rotate({ x: e.x, y: e.y }, center(e), e.rotation))
+
+/** The auto layout frame that holds all of a component. An instance can give it a size of its own, in which its parts are arranged again. */
+export function wholeFrame(top: El[]): AutoFrame | undefined {
+  const [frame, more] = top
+  return !more && isAuto(frame) ? frame : undefined
+}
+/** That frame as an instance has it: `mine` is the one it has now, `over` what it has of its own. Whether it fills a frame around it is always up to the instance. */
+export function ownSized(m: AutoFrame, mine: El | undefined, over: ReadonlySet<Override>): AutoFrame {
+  const [w, h] = SIDES.map((k) => (mine && (over.has(k) || mine[FILL[k]]) ? mine[k] : m[k])), kept = SIDES.filter((k) => over.has(k))
+  return { ...resized(m, w, h), fillWidth: mine?.fillWidth, fillHeight: mine?.fillHeight, ...(kept.length ? { layout: { ...m.layout, ...Object.fromEntries(kept.map((k) => [SIZE[k], 'fixed'])) } } : {}) }
+}
 
 /** How far all of the elements were moved together, or nowhere if only some were. Connectors follow what they are glued to. */
 function commonShift(pairs: [El, El][]): Pt {
@@ -204,7 +215,7 @@ export function sync(prev: Layers, next: Layers, live = false, checked = checkLi
   for (const main of sorted(checked.groups).order) {
     if (!copies.has(main)) continue
     const mains = layerElements(tree, main), wasMain = layerElements(oldTree, main), mainSame = settled && sameItems(mains, wasMain)
-    const allHidden = mains.every((e) => e.hidden), direct = new Set(roots(mains).map((e) => e.id))
+    const allHidden = mains.every((e) => e.hidden), top = roots(mains), direct = new Set(top.map((e) => e.id)), whole = wholeFrame(top)
     const mainShift = mainSame ? { x: 0, y: 0 } : commonShift(mains.flatMap((e): [El, El][] => { const p = direct.has(e.id) && old.get(e.id); return p ? [[p, e]] : [] }))
     for (const at of copies.get(main)!) {
       const parts = layerElements(tree, at.id)
@@ -219,8 +230,10 @@ export function sync(prev: Layers, next: Layers, live = false, checked = checkLi
       // One that just became an instance of another component is already where it should be.
       const before = was ? wasMain.flatMap((m): [El, El][] => { const i = was.get(m.id); return i ? [[m, i]] : [] }) : [], known = before.length > 0
       const pairs = known ? before : mains.flatMap((m): [El, El][] => { const i = now.get(m.id); return i ? [[m, i]] : [] })
-      const [m0, i0] = pairs.find(([m]) => !isGlued(m)) ?? pairs[0] ?? [mains[0], mains[0]], p = pin(i0), q = pin(dress(m0, i0, i0.overrides ?? []))
-      const shift = known ? commonShift(parts.flatMap((e): [El, El][] => { const o = direct.has(e.source!) && !e.locked && old.get(e.id); return o ? [[o, e]] : [] })) : { x: 0, y: 0 }, less = known ? mainShift : { x: 0, y: 0 }
+      const [m0, i0] = pairs.find(([m]) => !isGlued(m)) ?? pairs[0] ?? [mains[0], mains[0]], p = pin(i0), q = pin(dress(m0, i0, (i0.overrides ?? []).filter((k) => k !== 'w' && k !== 'h')))
+      // Dragging the left or upper side of an instance moves the corner that otherwise stays.
+      const sized = whole && now.get(whole.id), last = whole && was?.get(whole.id), dragged = sized && last && SIDES.some((k) => sized.overrides?.includes(k) && Math.abs(sized[k] - last[k]) > EPS)
+      const shift = dragged ? { x: pin(sized).x - pin(last).x, y: pin(sized).y - pin(last).y } : known ? commonShift(parts.flatMap((e): [El, El][] => { const o = direct.has(e.source!) && !e.locked && old.get(e.id); return o ? [[o, e]] : [] })) : { x: 0, y: 0 }, less = known ? mainShift : { x: 0, y: 0 }
       const dx = p.x - q.x + shift.x - less.x, dy = p.y - q.y + shift.y - less.y
       const outer = parts.find((e) => e.frameId && !own.has(e.frameId) && taken.has(e.frameId) && !parts.some((x) => x.id === e.frameId))?.frameId
 
@@ -228,13 +241,18 @@ export function sync(prev: Layers, next: Layers, live = false, checked = checkLi
         const i = now.get(m.id), o = was?.get(m.id), mine = i ?? (o && !live ? { ...o, hidden: true, overrides: [...(o.overrides ?? []), 'hidden' as const] } : o)
         const over = new Set(mine?.overrides)
         if (i && o && i !== o) for (const k of OVERRIDABLE) {
+          // Layout changes sizes as well. Those that someone chose are marked already, see `keepSizes`.
+          if (k === 'w' || k === 'h') continue
           const get = (e: El) => [(e as unknown as Record<string, unknown>)[k], e.refs?.[k as Slot]]
           if ((k === 'hidden' && allHidden) || alike(get(i), get(o))) continue
           if (alike(get(i), get(m))) over.delete(k)
           else over.add(k)
         }
         if (mine && mine.type !== m.type) for (const k of over) if (!(k in m) && !COMMON.has(k)) over.delete(k)
-        const base = { ...translate(m, dx, dy), id: ids.get(m.id)!, source: m.id, groupId: folder, frameId: (m.frameId && ids.get(m.frameId)) || (direct.has(m.id) ? outer : undefined), locked: mine?.locked } as El
+        // Given the size of the main component, or none because it fills a frame, it has none of its own.
+        const frame = m === whole ? whole : undefined
+        for (const k of SIDES) if (!frame || mine?.[FILL[k]] || (i && o && i[k] !== o[k] && frame.layout[SIZE[k]] === 'fixed' && alike(i[k], m[k]))) over.delete(k)
+        const base = { ...translate(frame ? ownSized(frame, mine, over) : m, dx, dy), id: ids.get(m.id)!, source: m.id, groupId: folder, frameId: (m.frameId && ids.get(m.frameId)) || (direct.has(m.id) ? outer : undefined), locked: mine?.locked } as El
         if (base.type === 'line') {
           const bind = (b: typeof base.aBind) => (b && ids.has(b.id) ? { ...b, id: ids.get(b.id)! } : undefined)
           base.aBind = bind(base.aBind)
@@ -296,6 +314,15 @@ export function freedom(now: Layers, picked: El[]): { move: boolean; size: boole
   const partial = new Set(size ? [] : now.elements.flatMap((e) => { const i = e.source && !ids.has(e.id) && !e.locked && instance(e.groupId); return i ? [i.id] : [] }))
   const whole = !picked.some((e) => { const i = e.source && instance(e.groupId); return !!i && partial.has(i.id) })
   return { size, whole, move: whole && !inFlow(now, ids) }
+}
+/** The frame to change for giving an instance a size of its own, when it is all of that instance that is picked, or only this frame. */
+export function sizedFrame({ elements, groups }: Layers, picked: El[]): AutoFrame | undefined {
+  if (!picked.length || !picked.every((e) => e.source)) return undefined
+  const inside = instanceAt(groups), at = inside(picked[0].groupId), path = groupPaths(groups)
+  if (!at || !picked.every((e) => inside(e.groupId) === at)) return undefined
+  const whole = wholeFrame(roots(elements.filter((e) => path(e.groupId).includes(at.instance!)))), ids = new Set(picked.map((e) => e.id))
+  const parts = elements.filter((e) => inside(e.groupId) === at), frame = whole && parts.find((e) => e.source === whole.id)
+  return isAuto(frame) && !frame.locked && ids.has(frame.id) && (ids.size === 1 || parts.every((e) => ids.has(e.id) || e.locked)) ? frame : undefined
 }
 /** Whether the ids are all that can be selected of one main component. */
 export function isMain({ elements, groups }: Layers, ids: string[]): boolean {

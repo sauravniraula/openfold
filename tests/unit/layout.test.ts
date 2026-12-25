@@ -255,6 +255,72 @@ describe('turning it on and off', () => {
   })
 })
 
+describe('filling the frame', () => {
+  const fixed = (p: Partial<AutoLayout> = {}) => ({ width: 'fixed', height: 'fixed', ...p }) as const
+  it('gives the free space along the direction to those that fill it, in equal parts, and all of it across', () => {
+    const b = open([frame('f', 0, 0, 400, 200, fixed({ direction: 'horizontal' })), kid('a', 'f'), kid('b', 'f', 5, 5, { fillWidth: true, fillHeight: true }), kid('c', 'f', 5, 40, { fillWidth: true })])
+    expect([at(b, 'a'), at(b, 'b'), at(b, 'c')]).toEqual([[20, 20, 100, 40], [130, 20, 120, 160], [260, 20, 120, 40]])
+    set(b, 'f', { w: 300 })
+    expect([at(b, 'b')[2], at(b, 'c')]).toEqual([70, [210, 20, 70, 40]])
+    // Spreading the children leaves the gap when nothing is left to spread, and nothing gets smaller than a line.
+    b.setLayout(['f'], { distribute: 'space-between' })
+    expect(at(b, 'c')).toEqual([210, 20, 70, 40])
+    set(b, 'f', { w: 60 })
+    expect(at(b, 'c')[2]).toBe(1)
+    stable(b)
+  })
+  it('makes children as wide as the widest in a frame that hugs them, and leaves their size along it', () => {
+    const b = open([frame('f', 0, 0), kid('a', 'f', 160), kid('b', 'f', 300, 40, { fillWidth: true, fillHeight: true })])
+    expect([at(b, 'f'), at(b, 'b')]).toEqual([[0, 0, 200, 130], [20, 70, 160, 40]])
+    set(b, 'a', { w: 90 })
+    expect([at(b, 'f')[2], at(b, 'b')[2]]).toEqual([130, 90])
+    b.select(['a']); b.remove()
+    expect(at(b, 'b')).toEqual([20, 20, 90, 40])
+    stable(b)
+  })
+  it('goes through nested frames, whose content counts for a frame that hugs them', () => {
+    const row = (id: string, w: number) => [frame(id, 0, 0, 10, 10, { direction: 'horizontal', padding: [0, 0, 0, 0] }, { frameId: 'f', fillWidth: true }), kid(`${id}1`, id, w), kid(`${id}2`, id, 1, 40, { fillWidth: true })]
+    const b = open([frame('f', 0, 0), ...row('p', 100), ...row('q', 60)])
+    set(b, 'q1', { w: 180 })
+    // The second row is wider now, so the first one follows, and what fills it.
+    expect([at(b, 'f')[2], at(b, 'p')[2], at(b, 'p2')[2] - at(b, 'q2')[2]]).toEqual([at(b, 'q')[2] + 40, at(b, 'q')[2], 80])
+    set(b, 'f', { w: 500 })
+    expect([at(b, 'p')[2], at(b, 'p2')]).toEqual([460, [130, 20, 350, 40]])
+    stable(b)
+  })
+  it('stops when someone sizes the child, and when it leaves', () => {
+    const b = open([frame('f', 0, 0, 400, 300, fixed()), kid('a', 'f', 10, 40, { fillWidth: true }), kid('b', 'f', 10, 40, { fillWidth: true })])
+    set(b, 'a', { w: 90 })
+    expect(get(b, 'a')).toMatchObject({ w: 90, fillWidth: undefined })
+    b.undo()
+    expect(get(b, 'a')).toMatchObject({ w: 360, fillWidth: true })
+    set(b, 'a', { x: 900 })
+    expect(get(b, 'a')).toMatchObject({ w: 360, fillWidth: undefined, frameId: undefined })
+    // During a drag the last size counts, and going back to the start is no change.
+    const before = b.get().elements, drag = (w: number) => b.update(() => before.map((e) => (e.id === 'b' ? ({ ...e, w } as El) : e)))
+    b.mark(); drag(200); drag(200)
+    expect(get(b, 'b')).toMatchObject({ w: 200, fillWidth: undefined })
+    drag(360); b.settle()
+    expect(get(b, 'b')).toMatchObject({ w: 360, fillWidth: true })
+  })
+  it('works for dividers and in turned frames, but not for what is turned in its frame', () => {
+    const line = { id: 'l', type: 'line', frameId: 'f', fillWidth: true, a: { x: 0, y: 0 }, b: { x: 30, y: 0 }, x: 0, y: 0, w: 30, h: 0, rotation: 0, opacity: 1, stroke: '#000', strokeWidth: 1, dash: 'solid', startArrow: false, endArrow: false } as El
+    const b = open([frame('f', 0, 0, 400, 300, fixed()), line, kid('r', 'f', 100, 40, { rotation: 90, fillWidth: true })])
+    expect(get(b, 'l')).toMatchObject({ a: { x: 20, y: 20 }, b: { x: 380, y: 20 }, w: 360 })
+    expect(at(b, 'r').slice(2)).toEqual([100, 40])
+    const t = open([frame('f', 0, 0, 400, 300, fixed(), { rotation: 30 }), kid('a', 'f', 10, 40, { rotation: 30, fillWidth: true, fillHeight: true })])
+    expect(at(t, 'a').slice(2)).toEqual([360, 260])
+    const { x, y, w, h } = get(t, 'a'), f = get(t, 'f')
+    expect([x + w / 2 - f.x, y + h / 2 - f.y]).toEqual([expect.closeTo(200), expect.closeTo(150)])
+    stable(t)
+  })
+  it('is left out of files that do not use it, and ignored when damaged', () => {
+    const b = open([frame('f', 0, 0), kid('a', 'f', 100, 40, { fillWidth: 'yes', fillHeight: 1 })])
+    expect(b.serialize()).not.toMatch(/fillWidth|fillHeight|maxLines|hideTitle/)
+    expect(at(b, 'a')).toEqual([20, 20, 100, 40])
+  })
+})
+
 describe('files', () => {
   it('leaves boards without auto layout alone', () => {
     const text = serializeBoard([frame('f', 0, 0, 400, 300, null), rect('a', 10, 10)], '#fff')
@@ -296,8 +362,8 @@ it('stays settled through random edits, and undo returns every state exactly', (
       ;[
         () => b.nudge(rnd(400) - 200, rnd(400) - 200), () => set(b, e.id, { w: 30.5 + 7 * k }), () => b.duplicate(), () => b.group(), () => b.ungroup(), () => b.order('forward'), () => b.order('back'),
         () => b.setFlag([e.id], 'hidden', !e.hidden), () => b.remove(), () => b.autoLayout(), () => b.turn(), () => b.flip('x'), () => b.setLayout([e.id], { distribute: 'space-between', width: 'fixed' }),
-        () => b.moveInLayers([e.id], { groupId: null, before: null })
-      ][rnd(14)]()
+        () => b.moveInLayers([e.id], { groupId: null, before: null }), () => set(b, e.id, { fillWidth: true }), () => set(b, e.id, { fillHeight: true }), () => b.setLayout([e.id], { width: 'hug', height: 'hug' })
+      ][rnd(17)]()
       stable(b)
       const at = new Map(b.get().elements.map((x, i) => [x.id, i]))
       for (const x of b.get().elements) if (x.frameId) expect(at.get(x.frameId)).toBeLessThan(at.get(x.id)!)

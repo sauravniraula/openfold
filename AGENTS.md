@@ -28,6 +28,7 @@ Interface (`src/`):
 | `src/renderer/src/canvas/colors.ts` | Named colours with light and dark values |
 | `src/renderer/src/canvas/variants.ts` | Variants of a component, switching instances |
 | `src/renderer/src/canvas/{mask,images}.ts` | Masks and frames that clip; how pictures fill their box |
+| `src/renderer/src/canvas/svg-shapes.ts`, `svg-import.ts` | SVG markup to elements; reading markup that nobody checked |
 | `src/renderer/src/canvas/CanvasView.tsx` | Pointer gestures, keyboard, clipboard, culling |
 | `src/renderer/src/canvas/*.tsx` | The rest of the canvas UI: toolbar, inspector, layers, overlay, menus |
 
@@ -54,6 +55,7 @@ Native core (`src-tauri/src/`):
 - Untrusted HTML runs only on `preview://` or in a sandboxed frame, always with an opaque origin. Never add `allow-same-origin`.
 - Only the `main` window has a Tauri capability. Windows that render HTML get none.
 - Rendered Markdown always passes through DOMPurify. Values written into SVG strings always pass through `esc`.
+- SVG that becomes shapes is only read as data (`readSvg`) and never put into the page. What a board cannot show is named in a message.
 - The page can only save to paths the user picked in a dialog or opened. The `mcp*` file calls take any path, but only while an MCP call is running.
 - The MCP server is web only (Streamable HTTP with OAuth, no stdio), listens on this computer only, and is off until switched on. Only the dialog in the app can approve a client. No tool may change MCP settings or approvals.
 - What a person can do in the app, an MCP tool can do too. Add or extend a command in `lib/commands/` with every new feature.

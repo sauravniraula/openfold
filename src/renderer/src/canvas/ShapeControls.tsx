@@ -4,7 +4,9 @@ import type { Board } from './board'
 import { areasIn, combineSelected, type Combine } from './combine'
 import { shortcut } from './ContextMenu'
 import { maskFor, masksIn, maskSelected, unmask } from './mask'
+import type { Pt } from './model'
 import { MASK_ICON } from './shape-icons'
+import { addSvg, convertImages, isSvg, named } from './svg-import'
 
 export const COMBINE = [
   ['union', 'Union', SquaresUnite, 'Alt+Shift+U'], ['subtract', 'Subtract', SquaresSubtract, 'Alt+Shift+S'],
@@ -16,6 +18,14 @@ export const MASK_KEYS = 'Alt+Shift+M'
 const attempt = (run: () => void) => { try { run() } catch (e) { toast((e as Error).message, true) } }
 export const tryCombine = (board: Board, op: Combine) => attempt(() => { combineSelected(board, op) })
 export const useMask = (board: Board) => attempt(() => { maskSelected(board) })
+const tellMissing = (missing: string[]) => { if (missing.length) toast(`Could not convert all of this SVG: ${named(missing)}.`, true) }
+export const convertToShapes = (board: Board) => attempt(() => tellMissing(convertImages(board, board.editable()).missing))
+/** Pastes SVG markup as shapes. Returns false for any other text. */
+export function pasteSvg(board: Board, text: string, at: Pt): boolean {
+  if (!isSvg(text)) return false
+  attempt(() => tellMissing(addSvg(board, text, { center: at }).missing))
+  return true
+}
 
 /** What Alt+Shift with a letter does to the selection, or undefined. Reads the key by its place, because Alt changes what it types on a Mac. */
 export function shapeKey(board: Board, e: KeyboardEvent): (() => void) | undefined {

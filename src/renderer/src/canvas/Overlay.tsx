@@ -1,6 +1,7 @@
 import { memo, useMemo } from 'react'
 import { useStore } from 'zustand'
 import { openFolder } from './arrange'
+import { sizedFrame } from './components'
 import { bendPoint, bounds, center, corners, rotate, union, ANCHORS, bindPoint, lineSegs, type Handle } from './geometry'
 import { segsPath } from './curves'
 import type { Box, Pt } from './model'
@@ -30,12 +31,12 @@ export const Overlay = memo(function Overlay({ board, near }: { board: Board; ne
   const poly = (pts: Pt[]) => pts.map(s).map((p) => `${p.x},${p.y}`).join(' ')
 
   const folder = useMemo(() => union(openFolder(elements, groups, selection).map(bounds)), [elements, groups, selection])
-  const { sel, single, box, outline, ends, origin } = useMemo(() => {
+  const { sel, single, own, box, outline, ends, origin } = useMemo(() => {
     const ids = new Set(selection), sel = elements.filter((e) => ids.has(e.id) && !e.hidden)
     const single = sel.length === 1 ? sel[0] : null
     // Handles act on what is not locked, so they surround only that.
-    const free = sel.filter((e) => !e.locked), around = union((free.length ? free : sel).map(bounds))
-    const box: (Box & { rotation: number }) | null = single ? { x: single.x, y: single.y, w: single.w, h: single.h, rotation: single.rotation } : around && { ...around, rotation: 0 }
+    const free = sel.filter((e) => !e.locked), around = union((free.length ? free : sel).map(bounds)), own = sizedFrame({ elements, groups }, elements.filter((e) => ids.has(e.id) && !e.locked)), alone = own ?? single
+    const box: (Box & { rotation: number }) | null = alone ? { x: alone.x, y: alone.y, w: alone.w, h: alone.h, rotation: alone.rotation } : around && { ...around, rotation: 0 }
     // One path for every outline, relative to a nearby origin so that far away coordinates keep their precision.
     // Panning then only changes its transform, however much is selected.
     const origin = sel[0] ?? { x: 0, y: 0 }
@@ -47,12 +48,12 @@ export const Overlay = memo(function Overlay({ board, near }: { board: Board; ne
       if (e.type === 'line') return segsPath(lineSegs(e).map((g) => ({ a: near(g.a), b: near(g.b), ...(g.c1 && g.c2 ? { c1: near(g.c1), c2: near(g.c2) } : {}) })), false, String)
       return `M${corners(e).map(near).map((p) => `${p.x} ${p.y}`).join('L')}Z`
     }).join('')
-    return { sel, single, box, outline, ends, origin: { x: origin.x, y: origin.y } }
-  }, [elements, selection])
+    return { sel, single, own, box, outline, ends, origin: { x: origin.x, y: origin.y } }
+  }, [elements, groups, selection])
 
   const select = tool === 'select', points = editing?.mode === 'points' && single?.type === 'path' ? single : null
   const at = (nx: number, ny: number) => box && s(rotate({ x: box.x + nx * box.w, y: box.y + ny * box.h }, center(box), box.rotation))
-  const showHandles = box && select && editing?.mode !== 'text' && !points && sel.some((e) => !e.locked && !e.source) && !sel.every((e) => e.type === 'line')
+  const showHandles = box && select && editing?.mode !== 'text' && !points && (own ? !own.hidden : sel.some((e) => !e.locked && !e.source)) && !sel.every((e) => e.type === 'line')
   const o = s(origin)
   const anchors = near ? elements.find((e) => e.id === near) : undefined
   return (
@@ -67,8 +68,8 @@ export const Overlay = memo(function Overlay({ board, near }: { board: Board; ne
       {ends && ['casing ends', 'outline ends'].map((k) => <path key={k} className={k} d={ends} transform={`translate(${o.x} ${o.y}) scale(${c.z})`} vectorEffect="non-scaling-stroke" />)}
       {box && !single && ['casing', 'outline'].map((k) => <polygon key={k} className={k} points={poly(corners(box))} />)}
       {showHandles && <>
-        {/* Just outside a corner turns, and the sides can be grabbed along their whole length. Neither draws anything. */}
-        {HANDLES.filter(([h]) => h.length === 2).map(([h, nx, ny]) => {
+        {/* Just outside a corner turns, and the sides can be grabbed along their whole length. Neither draws anything. An instance has the angle of its main component. */}
+        {!own && HANDLES.filter(([h]) => h.length === 2).map(([h, nx, ny]) => {
           const p = at(nx, ny)!, q = rotate({ x: p.x + (nx * 2 - 1) * 11, y: p.y + (ny * 2 - 1) * 11 }, p, box.rotation)
           return <circle key={h} className="grip turn" data-handle="rotate" cx={q.x} cy={q.y} r={11} />
         })}

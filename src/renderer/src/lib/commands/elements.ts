@@ -2,7 +2,7 @@ import type { Board, Style } from '../../canvas/board'
 import { flip } from '../../canvas/arrange'
 import { makeDoc } from '../../canvas/CanvasView'
 import { ANCHORS, bendPoint, bendTo, bindPoint, bounds, boxFromPoints, center, fitRings, lineWith, pathRings, resolveBindings, withRoute } from '../../canvas/geometry'
-import { BLENDS, BOLD, EFFECTS, FRAME_LINE, isBold, MAX_LINE, MAX_PATH_POINTS, MAX_SPACING, MAX_STROKE, MAX_STROKES, MAX_SUBPATH_POINTS, MAX_SUBPATHS, MIN_LINE, MIN_SPACING, readFont, REGULAR, SHAPES, uid, weightOf, type Blend, type Corners, type Effect, type Gradient, type Stroke, type Bind, type Box, type Dash, type DrawEl, type El, type LineEl, type PathEl, type PathPt, type Pt, type ShapeEl, type ShapeKind, type TextEl } from '../../canvas/model'
+import { BLENDS, BOLD, CAPS, EFFECTS, FRAME_LINE, isBold, JOINS, MAX_LINE, MAX_LINES, MAX_PATH_POINTS, MAX_SPACING, MAX_STROKE, MAX_STROKES, MAX_SUBPATH_POINTS, MAX_SUBPATHS, MIN_LINE, MIN_SPACING, readFont, REGULAR, SHAPES, uid, weightOf, type Blend, type Corners, type Effect, type Gradient, type Stroke, type Bind, type Box, type Cap, type Dash, type DrawEl, type El, type Join, type LineEl, type PathEl, type PathPt, type Pt, type ShapeEl, type ShapeKind, type TextEl } from '../../canvas/model'
 import { hasCorners, textArea } from '../../canvas/outline'
 import { penStyle, togglePoint } from '../../canvas/pen'
 import { GRID, snapMove } from '../../canvas/snap'
@@ -14,7 +14,7 @@ import { base64 } from '../export'
 import { knownFont, useFonts } from '../fonts'
 import { cut } from './context'
 import { describeLinks, LINK_FIELDS, putLinks, type LinkFields } from './links'
-import { absolutePath, choice, flag, list, number, object, text, type Schema } from './schema'
+import { absolutePath, choice, flag, integer, list, number, object, text, type Schema } from './schema'
 
 /** Translates between board elements and the flat, named fields a client reads and writes. */
 
@@ -39,8 +39,8 @@ interface TextRun { text: string; font_weight?: number; text_color?: string; ref
 export interface Fields extends LinkFields {
   clip_content?: boolean; image_fit?: Fit; crop?: { x: number; y: number; width: number; height: number }; theme?: 'light' | 'dark' | 'inherit'; /** Which named colours were given, once `withColors` has looked them up. */ refs?: Refs
   name?: string; x?: number; y?: number; width?: number; height?: number; rotation?: number; opacity?: number; locked?: boolean; hidden?: boolean
-  text?: string; text_runs?: TextRun[]; font_size?: number; text_color?: string; text_align?: 'left' | 'center' | 'right'; bold?: boolean; font_weight?: number; line_height?: number; letter_spacing?: number; font?: string
-  fill?: string; stroke?: string; stroke_width?: number; stroke_widths?: number[]; strokes?: { color: string; ref?: string; width: number; dash?: 'solid' | 'dashed' | 'dotted'; align?: 'inside' | 'center' | 'outside' }[]; dash?: Dash; radius?: number; corner_radii?: number[]; stroke_align?: 'inside' | 'center' | 'outside'
+  text?: string; text_runs?: TextRun[]; font_size?: number; text_color?: string; text_align?: 'left' | 'center' | 'right'; bold?: boolean; font_weight?: number; line_height?: number; letter_spacing?: number; max_lines?: number; font?: string
+  fill?: string; hide_title?: boolean; stroke?: string; stroke_width?: number; stroke_widths?: number[]; strokes?: { color: string; ref?: string; width: number; dash?: 'solid' | 'dashed' | 'dotted'; align?: 'inside' | 'center' | 'outside' }[]; dash?: Dash; cap?: Cap; join?: Join; radius?: number; corner_radii?: number[]; stroke_align?: 'inside' | 'center' | 'outside'
   gradient?: { type?: Gradient['type']; angle?: number; stops: { at: number; color: string; ref?: string }[] }; blend?: Blend
   effects?: { type: string; x?: number; y?: number; blur?: number; spread?: number; color?: string; ref?: string; opacity?: number }[]; flip?: 'none' | 'horizontal' | 'vertical' | 'both'
   points?: Point[]; subpaths?: Point[][]; closed?: boolean; from?: End; to?: End; arrows?: 'none' | 'start' | 'end' | 'both'; route?: Route; bend?: Pt
@@ -83,10 +83,12 @@ export const FIELDS: Record<string, Schema> = {
   text_align: choice('Text alignment.', ['left', 'center', 'right']), bold: flag('Bold text, the same as font_weight 600. false is 400.'),
   font_weight: number('Weight of the text: 400 regular, 500 medium, 600 bold, up to 1000. Counts over bold. A font without this weight shows its closest one.', 1, 1000),
   line_height: number('Distance of the lines as a multiple of font_size. 1.35 when new.', MIN_LINE, MAX_LINE),
-  letter_spacing: number('Space added between characters as a share of font_size, such as -0.02 for tight headings. 0 when new.', MIN_SPACING, MAX_SPACING), font: text('Font family of the text, such as "Georgia". list_fonts has the names, change_fonts adds more. Empty for the usual font.'),
-  fill: color('Fill color of a shape, path, sticky or frame, such as "#dbe7ff". Shapes and paths also accept "none". A path only shows it while closed.'),
+  letter_spacing: number('Space added between characters as a share of font_size, such as -0.02 for tight headings. 0 when new.', MIN_SPACING, MAX_SPACING), max_lines: integer('Shows only this many lines of the text and ends the last one in "…". The element keeps all of its text. 0 shows every line, as when new.', 0, MAX_LINES), font: text('Font family of the text, such as "Georgia". list_fonts has the names, change_fonts adds more. Empty for the usual font.'),
+  fill: color('Fill color of a shape, path, sticky or frame, such as "#dbe7ff". Shapes and paths also accept "none". A path only shows it while closed.'), hide_title: flag('Leaves out the name that is shown above a frame, on the board and in exports.'),
   stroke: color('Color of an outline, line, path or drawing.'), stroke_width: number('In board units. 0 removes the outline of a shape, closed path or frame; anything else is at least 0.5.', 0, 1000),
-  dash: choice('Line style of shapes, paths, lines and arrows.', ['solid', 'dashed', 'dotted']), radius: number('Corner radius in board units, of a rectangle, frame, image, path or any shape with straight sides. A rectangle has 6 when new; use 24 for a rounded one like in the toolbar.', 0),
+  dash: choice('Line style of shapes, paths, lines and arrows.', ['solid', 'dashed', 'dotted']),
+  cap: choice('Ends of a line, arrow or open path, and of its dashes: butt stops at the end, square goes on by half the stroke width. Until set, ends are round and dashes butt, and read_elements leaves it out.', CAPS),
+  join: choice('Corners of a path or elbow line. Until set they are round, and read_elements leaves it out.', JOINS), radius: number('Corner radius in board units, of a rectangle, frame, image, path or any shape with straight sides. A rectangle has 6 when new; use 24 for a rounded one like in the toolbar.', 0),
   corner_radii: list('A radius for each corner of a rectangle, frame or image: top left, top right, bottom right, bottom left. Setting radius makes them equal again.', number('Radius.', 0), 4, 4),
   stroke_align: choice('Which side of its outline the stroke of a shape, closed path or frame is on. center when new.', ['inside', 'center', 'outside']),
   stroke_widths: list('A stroke width for each side of a rectangle or frame: top, right, bottom, left. [0, 0, 1, 0] is a divider at the bottom. Setting stroke_width makes them equal again.', number('Width.', 0, MAX_STROKE), 4, 4),
@@ -120,13 +122,13 @@ export const FIELDS: Record<string, Schema> = {
   ...LINK_FIELDS
 }
 
-const COMMON = ['name', 'opacity', 'blend', 'locked', 'hidden'], BOX = ['x', 'y', 'width', 'height', 'rotation', 'in_frame']
-const TEXT = ['text', 'text_runs', 'font_size', 'text_color', 'text_align', 'bold', 'font_weight', 'line_height', 'letter_spacing', 'font'], PAINT = ['stroke', 'stroke_width']
-const SHAPE = [...BOX, ...TEXT, 'fill', 'gradient', ...PAINT, 'stroke_align', 'strokes', 'dash', 'flip', 'effects'], LINE = ['from', 'to', 'arrows', 'route', 'bend', ...PAINT, 'dash', 'effects'], CARD = [...BOX, 'content', 'path']
+const COMMON = ['name', 'opacity', 'blend', 'locked', 'hidden'], FILLS = ['fill_width', 'fill_height'], BOX = ['x', 'y', 'width', 'height', 'rotation', 'in_frame', ...FILLS]
+const TEXT = ['text', 'text_runs', 'font_size', 'text_color', 'text_align', 'bold', 'font_weight', 'line_height', 'letter_spacing', 'max_lines', 'font'], PAINT = ['stroke', 'stroke_width']
+const SHAPE = [...BOX, ...TEXT, 'fill', 'gradient', ...PAINT, 'stroke_align', 'strokes', 'dash', 'flip', 'effects'], LINE = ['from', 'to', 'arrows', 'route', 'bend', ...PAINT, 'dash', 'cap', 'join', 'effects', ...FILLS], CARD = [...BOX, 'content', 'path']
 const ACCEPTS: Record<string, string[]> = {
   ...Object.fromEntries(Object.keys(SHAPE_OF).map((name) => [name, hasCorners(SHAPE_OF[name]) ? [...SHAPE, 'radius'] : SHAPE])), rectangle: [...SHAPE, 'stroke_widths', 'radius', 'corner_radii'],
-  sticky: [...BOX, ...TEXT, 'fill', 'effects'], text: [...BOX, ...TEXT, 'effects'], frame: [...BOX, 'layout', 'theme', 'clip_content', 'fill', 'gradient', ...PAINT, 'stroke_align', 'stroke_widths', 'strokes', 'dash', 'radius', 'corner_radii', 'effects'], drawing: [...BOX, 'points', ...PAINT, 'effects'],
-  path: [...BOX, 'points', 'subpaths', 'closed', 'fill', 'gradient', ...PAINT, 'stroke_align', 'strokes', 'dash', 'radius', 'effects'], line: LINE, arrow: LINE, image: [...BOX, 'src', 'path', 'image_fit', 'crop', 'flip', 'radius', 'corner_radii', 'effects'], markdown: CARD, html: CARD
+  sticky: [...BOX, ...TEXT, 'fill', 'effects'], text: [...BOX.filter((k) => k !== 'fill_height'), ...TEXT, 'effects'], frame: [...BOX, 'layout', 'hide_title', 'theme', 'clip_content', 'fill', 'gradient', ...PAINT, 'stroke_align', 'stroke_widths', 'strokes', 'dash', 'radius', 'corner_radii', 'effects'], drawing: [...BOX, 'points', ...PAINT, 'effects'],
+  path: [...BOX, 'points', 'subpaths', 'closed', 'fill', 'gradient', ...PAINT, 'stroke_align', 'strokes', 'dash', 'cap', 'join', 'radius', 'effects'], line: LINE, arrow: LINE, image: [...BOX, 'src', 'path', 'image_fit', 'crop', 'flip', 'radius', 'corner_radii', 'effects'], markdown: CARD, html: CARD
 }
 
 const at2 = (at: string, field: string) => (at ? `${at}.${field}` : field)
@@ -298,8 +300,10 @@ export function change(e: El, f: Fields, at: string, find: Find): El {
   if (weight !== undefined) n.weight = Math.round(weight) === REGULAR ? undefined : Math.round(weight)
   if (f.line_height !== undefined) n.lineHeight = f.line_height === LINE_HEIGHT ? undefined : f.line_height
   if (f.letter_spacing !== undefined) n.letterSpacing = f.letter_spacing || undefined
+  if (f.max_lines !== undefined) n.maxLines = f.max_lines || undefined
+  if (f.hide_title !== undefined) n.hideTitle = f.hide_title || undefined
   if (f.font !== undefined) n.font = fontFor(f.font, at)
-  put('fill', f.fill); put('stroke', f.stroke); put('dash', f.dash); put('radius', f.radius)
+  put('fill', f.fill); put('stroke', f.stroke); put('dash', f.dash); put('cap', f.cap); put('join', f.join); put('radius', f.radius)
   for (const [k, given] of [['fill', f.fill], ['stroke', f.stroke], ['color', f.text_color]] as const) if (given !== undefined) n.refs = colored(n as unknown as El, k, given, f.refs?.[k]).refs
   if (f.clip_content !== undefined) n.clip = f.clip_content || undefined
   if (f.image_fit && f.image_fit !== 'crop') Object.assign(n, { fit: f.image_fit === 'stretch' ? undefined : f.image_fit, crop: undefined })
@@ -465,12 +469,13 @@ export function describe(e: El, z: number, full: boolean, alone = false, colors:
   if (e.type === 'doc') Object.assign(out, { content: clip(e.content, full ? FULL : PREVIEW), content_characters: e.content.length })
   if (full) {
     out.opacity = e.opacity
-    if ('fontSize' in e) Object.assign(out, { font_size: e.fontSize, text_color: name(e.color, e.refs?.color), text_align: e.align, bold: isBold(e), font_weight: weightOf(e), line_height: e.lineHeight ?? LINE_HEIGHT, letter_spacing: e.letterSpacing ?? 0, ...(e.font ? { font: e.font } : {}) })
-    if (e.type === 'frame') Object.assign(out, { theme: e.theme, clip_content: e.clip })
+    if ('fontSize' in e) Object.assign(out, { font_size: e.fontSize, text_color: name(e.color, e.refs?.color), text_align: e.align, bold: isBold(e), font_weight: weightOf(e), line_height: e.lineHeight ?? LINE_HEIGHT, letter_spacing: e.letterSpacing ?? 0, ...(e.maxLines ? { max_lines: e.maxLines } : {}), ...(e.font ? { font: e.font } : {}) })
+    if (e.type === 'frame') Object.assign(out, { theme: e.theme, clip_content: e.clip, hide_title: e.hideTitle })
     if (e.type === 'image') Object.assign(out, { image_fit: fitOf(e), crop: e.crop && { x: share(e.crop.x), y: share(e.crop.y), width: share(e.crop.w), height: share(e.crop.h) } })
     if ('fill' in e) out.fill = name(e.fill, e.refs?.fill)
     if ('stroke' in e) Object.assign(out, { stroke: name(e.stroke, e.refs?.stroke), stroke_width: e.strokeWidth })
     if ('dash' in e) out.dash = e.dash
+    if (e.type === 'path' || e.type === 'line') Object.assign(out, { cap: e.cap, join: e.join })
     if ('radii' in e && e.radii) out.corner_radii = e.radii
     else if (typeOf(e) === 'rectangle' || ('radius' in e && e.radius)) out.radius = (e as ShapeEl).radius
     if ('gradient' in e) out.gradient = e.gradient && { ...e.gradient, stops: e.gradient.stops.map(named) }

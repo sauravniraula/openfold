@@ -198,6 +198,57 @@ test('an app can write and read text in parts', async ({ app }) => {
   expect((await get()).text).toBe('Plain')
 })
 
+test('shows a number of lines and ends in dots, and keeps all of the text', async ({ app, page }) => {
+  await app.openBoard([words('a', 0, { w: 150, h: 81 })])
+  const drawn = async () => (await page.locator('[data-element=a] tspan').allTextContents()).join('|')
+  const all = await drawn(), before = await first(app)
+  expect(all).not.toContain('…')
+  await pick(app, 20)
+  const lines = props(app).getByLabel('Maximum lines')
+  await expect(lines).toHaveValue('')
+  await type(app, 'Maximum lines', '2')
+  expect(await first(app)).toMatchObject({ text: LONG, maxLines: 2, w: 150, h: 54 })
+  expect(await drawn()).toMatch(/[a-z]…$/)
+  // The dots fit in the width as well.
+  expect(await page.locator('[data-element=a] text').evaluate((t: SVGTextElement) => t.getBBox().width)).toBeLessThanOrEqual(150.5)
+  expect(String(await app.exportAs('svg'))).toContain('…')
+  for (const format of ['png', 'pdf'] as const) { await app.exportAs(format); expect(app.converted.at(-1)!.svg).toContain('…') }
+  // While it is edited, all of it is there.
+  await edit(app)
+  expect(await editor(app).evaluate((t: HTMLElement) => t.innerText.replace(/\n$/, ''))).toBe(LONG)
+  await page.keyboard.press('Escape')
+  expect(await first(app)).toMatchObject({ text: LONG, h: 54 })
+  // A copy has it too, and emptying the field shows everything again.
+  await app.paste({ text: (await app.copy())! })
+  expect((await app.saveAs()).elements.map((e: { maxLines?: number }) => e.maxLines)).toEqual([2, 2])
+  await app.menu('undo')
+  await pick(app, 20)
+  await type(app, 'Maximum lines', '')
+  expect(await first(app)).toEqual({ ...before, h: (await first(app)).h })
+  expect(await drawn()).toBe(all)
+})
+
+test('cutting works for line breaks, shapes, mixed styles and text that fits', async ({ app, page }) => {
+  await app.openBoard([
+    words('a', 0, { text: 'One\nTwo\nThree', maxLines: 2 }), words('b', 0, { y: 100, text: 'One\n\nThree', maxLines: 2 }), words('c', 0, { y: 200, text: 'One\nTwo', maxLines: 2 }),
+    words('d', 0, { y: 300, w: 120, maxLines: 1, spans: [{ from: 0, to: LONG.length, weight: 700, underline: true }] }), words('e', 0, { y: 400, w: 120, text: 'Unbreakablewordthatgoeson', maxLines: 1 }),
+    { ...words('s', 600), type: 'shape', shape: 'rect', w: 140, h: 90, fill: '#ffffff', stroke: '#000000', strokeWidth: 1, dash: 'solid', radius: 0, maxLines: 1 }
+  ])
+  const drawn = async (id: string) => (await page.locator(`[data-element=${id}] tspan`).allTextContents()).join('|')
+  expect(await drawn('a')).toBe('One|Two…')
+  expect(await drawn('b')).toBe('One|…')
+  expect(await drawn('c')).toBe('One|Two')
+  for (const id of ['d', 'e', 's']) expect(await drawn(id), id).toMatch(/^\w.*…$/)
+  await expect(page.locator('[data-element=d] tspan').last()).toHaveAttribute('font-weight', '700')
+  const get = async (id: string) => (await app.call('read_elements', { ids: [id], detail: 'full' })).elements[0]
+  expect(await get('a')).toMatchObject({ text: 'One\nTwo\nThree', max_lines: 2 })
+  await app.call('update_elements', { updates: [{ ids: ['a'], max_lines: 0 }] })
+  expect(await get('a')).not.toHaveProperty('max_lines')
+  expect(await drawn('a')).toBe('One|Two|Three')
+  const { created: [{ id }] } = await app.call('create_elements', { elements: [{ type: 'text', x: 0, y: 600, width: 100, text: LONG, font_size: 20, max_lines: 1 }] })
+  expect(await get(id)).toMatchObject({ text: LONG, max_lines: 1, height: 27 })
+})
+
 test('parts of a main component find their words in an instance with other words', async ({ app }) => {
   const groups = [{ id: 'm', name: 'M', component: true }, { id: 'i', name: 'M', instance: 'm' }], spans = [{ from: 4, to: 7, weight: 700 }]
   await app.openBoard([words('a', 0, { groupId: 'm', text: 'One two', spans }), words('b', 0, { y: 100, groupId: 'i', source: 'a', text: 'One and two', overrides: ['text'] })], groups)

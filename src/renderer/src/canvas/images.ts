@@ -34,5 +34,13 @@ export function zoomed(c: Box, zoom: number): Box {
 export const slide = (c: Box, axis: 'x' | 'y'): number => { const room = 1 - (axis === 'x' ? c.w : c.h); return room < 1e-6 ? 0.5 : c[axis] / room }
 export const slid = (c: Box, axis: 'x' | 'y', to: number): Box => onPicture({ ...c, [axis]: (1 - (axis === 'x' ? c.w : c.h)) * to })
 
+/** Where the whole picture is, relative to the box. It reaches past the box where a part of it is cut off. */
+export function pictureBox(e: ImageEl, picture: { w: number; h: number }): Box {
+  if (e.crop) { const w = e.w / e.crop.w, h = e.h / e.crop.h; return { x: -e.crop.x * w, y: -e.crop.y * h, w, h } }
+  if (!e.fit) return { x: 0, y: 0, w: e.w, h: e.h }
+  const k = Math[e.fit === 'fill' ? 'max' : 'min'](e.w / picture.w, e.h / picture.h), w = picture.w * k, h = picture.h * k
+  return { x: (e.w - w) / 2, y: (e.h - h) / 2, w, h }
+}
+
 export type Fit = 'stretch' | 'fill' | 'fit' | 'crop'
 export const fitOf = (e: ImageEl): Fit => (e.crop ? 'crop' : (e.fit ?? 'stretch'))

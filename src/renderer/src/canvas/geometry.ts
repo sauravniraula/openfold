@@ -101,6 +101,25 @@ export function strokeReach(e: El): number {
   return Math.max(own, ...(e.strokes ?? []).map((s) => reach(s.width, s.align)))
 }
 
+/** The miter limit of SVG: sharper corners than this are cut off instead of pointed. */
+export const MITER = 4
+/** How far the point of a corner reaches, in halves of the stroke width, for each corner of connected pieces. */
+export function cornerReaches(segs: Seg[], closed: boolean): number[] {
+  const away = (from: Pt, all: (Pt | undefined)[]) => { const p = all.find((q) => q && (q.x !== from.x || q.y !== from.y)); return p && { x: p.x - from.x, y: p.y - from.y } }
+  return segs.flatMap((s, i) => {
+    const next = segs[i + 1] ?? (closed ? segs[0] : undefined), p = away(s.b, [s.c2, s.c1, s.a]), q = next && away(s.b, [next.c1, next.c2, next.b])
+    return p && q ? [1 / Math.sqrt(Math.max(1e-9, (1 - (p.x * q.x + p.y * q.y) / (Math.hypot(p.x, p.y) * Math.hypot(q.x, q.y))) / 2))] : []
+  })
+}
+/** How far what is drawn reaches past the outline. Pointed corners and square ends go further than half the stroke. */
+export function inkReach(e: El): number {
+  const reach = strokeReach(e)
+  if (!reach || (e.type !== 'path' && e.type !== 'line')) return reach
+  let far = e.cap === 'square' ? Math.SQRT2 : 1
+  if (e.join === 'miter') for (const segs of e.type === 'line' ? [lineSegs(e)] : pathOutlines(e)) for (const r of cornerReaches(segs, e.type === 'path' && e.closed)) if (r <= MITER) far = Math.max(far, r)
+  return reach * far
+}
+
 /** Absorbs rounding, so points exactly on an outline count as touching it. */
 const EPS = 1e-6
 /** Where a point in an element's box is on the drawing before mirroring, and the other way round. */

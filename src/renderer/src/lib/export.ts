@@ -1,5 +1,5 @@
 import type { ExportFormat } from '../../../shared/api'
-import { boxFromPoints, center, rotate, strokeReach, union } from '../canvas/geometry'
+import { boxFromPoints, center, inkReach, rotate, union } from '../canvas/geometry'
 import { BOLD, DOC_HEADER, type Box, type DocEl, type El } from '../canvas/model'
 import { NO_MASKS, type Masks } from '../canvas/mask'
 import { backdropBlur, effectReach, elementSvg, esc, FONT, measureText, plainSvg, withEffects } from '../canvas/svg'
@@ -140,7 +140,7 @@ async function docSvg(e: DocEl, id: string, font: string): Promise<string> {
 function drawn(els: El[], font: string): { markup: string; box: Box }[] {
   const markup = els.map((e, i) => (e.type === 'doc' ? '' : plainSvg(e, false, `e${i}`, font === FONT || ('text' in e && !!e.font)).replaceAll(esc(FONT), esc(font))))
   return laidOut(els.map((e, i) => (e.type === 'image' ? '' : markup[i])), (groups) => els.map((e, i) => {
-    const b = groups[i].getBBox(), s = strokeReach(e), far = effectReach(e)
+    const b = groups[i].getBBox(), s = inkReach(e), far = effectReach(e)
     const x = e.x + Math.min(0, b.x) - s, y = e.y + Math.min(0, b.y) - s
     const r = e.x + Math.max(e.w, b.x + b.width) + s, d = e.y + Math.max(e.h, b.y + b.height) + s
     const c = center(e), box = boxFromPoints([{ x, y }, { x: r, y }, { x: r, y: d }, { x, y: d }].map((p) => rotate(p, c, e.rotation)))

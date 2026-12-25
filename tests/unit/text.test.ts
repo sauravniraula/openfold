@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { createBoard } from '../../src/renderer/src/canvas/board'
 import { parseBoard, serializeBoard, type TextEl } from '../../src/renderer/src/canvas/model'
 import { textCss } from '../../src/renderer/src/canvas/svg'
-import { looks, paintSpans, pieces, restyled, shiftSpans, weightsOf, type Span } from '../../src/renderer/src/canvas/text'
+import { cutSpans, looks, paintSpans, pieces, restyled, shiftSpans, weightsOf, type Span } from '../../src/renderer/src/canvas/text'
 import { faceFor } from '../../src/renderer/src/lib/fonts'
 
 const text = (more: object = {}) => ({ id: 't', type: 'text', x: 0, y: 0, w: 100, h: 27, rotation: 0, opacity: 1, text: 'One two', fontSize: 20, color: '#111111', align: 'left', ...more })
@@ -46,6 +46,22 @@ describe('the file taken for a weight a font does not have', () => {
   })
   it('is a variable one when that covers it', () => {
     expect(faceFor([{ from: 700, to: 700 }, { from: 100, to: 900 }], 650)).toEqual({ from: 100, to: 900 })
+  })
+})
+
+describe('a maximum number of lines', () => {
+  it('is read, and what is damaged falls back', () => {
+    expect(read({ maxLines: 2 }).maxLines).toBe(2)
+    expect(read({ maxLines: 1e9 }).maxLines).toBe(1000)
+    for (const bad of [0, -3, 'x', null, {}, undefined]) expect(read({ maxLines: bad }).maxLines, String(bad)).toBeUndefined()
+  })
+  it('gives the dots the look of the letter before them', () => {
+    const red = { from: 4, to: 7, color: '#ff0000' }
+    expect(cutSpans([red], 6)).toEqual([red])
+    expect(cutSpans([red], 7)).toEqual([{ ...red, to: 8 }])
+    expect(cutSpans([red], 5)).toEqual([{ ...red, to: 6 }])
+    expect(cutSpans([red], 4)).toEqual([])
+    expect(cutSpans(undefined, 4)).toBeUndefined()
   })
 })
 

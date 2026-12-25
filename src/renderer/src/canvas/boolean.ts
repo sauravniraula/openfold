@@ -267,9 +267,10 @@ export function ringArea(ring: Seg[]): number {
 
 /**
  * Combines areas; `subtract` takes all others away from the first. The result has outer outlines clockwise and holes
- * the other way round, the largest first, and none that overlap. It is empty when nothing is left.
+ * the other way round, the largest first, and none that overlap. It is empty when nothing is left. `evenodd` keeps what
+ * the outlines, all together, go around an odd number of times, for drawings that count holes that way.
  */
-export function combine(op: BooleanOp, areas: Rings[]): Rings {
+export function combine(op: BooleanOp | 'evenodd', areas: Rings[]): Rings {
   const all = segsBox(areas.flat(2)), size = Math.max(all.w, all.h)
   if (!(size > 0) || !Number.isFinite(size)) return []
   // Close enough not to be seen however far one zooms in, and in proportion, so that the scale of a drawing does not matter.
@@ -298,7 +299,8 @@ export function combine(op: BooleanOp, areas: Rings[]): Rings {
   })
   raw = untangle(raw, corners, eps)
 
-  const inside: Record<BooleanOp, (t: Int32Array) => boolean> = {
+  const inside: Record<BooleanOp | 'evenodd', (t: Int32Array) => boolean> = {
+    evenodd: (t) => t.reduce((sum, n) => sum + n, 0) % 2 !== 0,
     union: (t) => t.some((n) => n !== 0), intersect: (t) => t.every((n) => n !== 0),
     subtract: (t) => t[0] !== 0 && !t.some((n, i) => i > 0 && n !== 0), exclude: (t) => t.reduce((sum, n) => sum + (n ? 1 : 0), 0) % 2 === 1
   }

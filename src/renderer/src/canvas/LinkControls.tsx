@@ -4,6 +4,7 @@ import type { Board } from './board'
 import { instanceAt } from './components'
 import { shortcut } from './ContextMenu'
 import { Num, same } from './fields'
+import { SizeControls } from './FrameControls'
 import { MAX_SPACE, type AutoLayout } from './links'
 import { groupPaths, type El, type FrameEl } from './model'
 import { canCombine, mainsOf, variantName, variantsOf } from './variants'
@@ -26,7 +27,7 @@ export function LayoutControls({ board, items }: { board: Board; items: El[] }) 
   const pads = on.map((e) => e.layout.padding), pad = [0, 1, 2, 3].map((i) => same(pads.map((p) => p[i]))), even = pads.every((p) => p.every((v) => v === p[0])), each = sides || !even
   const direction = all('direction'), limit = (v: number) => Math.min(MAX_SPACE, v)
   const icon = (label: string, Icon: typeof X, pressed: boolean, run: () => void) => <button key={label} title={label} aria-label={label} aria-pressed={pressed} onClick={run}><Icon size={16} /></button>
-  const pick = <K extends 'distribute' | 'width' | 'height'>(k: K, label: string, options: readonly (readonly [AutoLayout[K], string])[]) =>
+  const pick = <K extends 'distribute'>(k: K, label: string, options: readonly (readonly [AutoLayout[K], string])[]) =>
     <select aria-label={label} value={all(k) ?? ''} onChange={(e) => { set({ [k]: e.target.value } as Partial<AutoLayout>); e.target.blur() }}>
       <option value="" hidden disabled>Mixed</option>{options.map(([v, name]) => <option key={v} value={v}>{name}</option>)}
     </select>
@@ -50,10 +51,7 @@ export function LayoutControls({ board, items }: { board: Board; items: El[] }) 
         }} />)}
       </div>}
       <button className="button wide" onClick={() => { if (!even) set({ padding: Array(4).fill(pad[0] ?? 0) as AutoLayout['padding'] }); setSides(!each) }}><Scan size={14} />{each ? 'Same padding on all sides' : 'Padding for each side'}</button>
-      <div className="grid2">
-        {pick('width', 'Frame width', [['hug', 'Hug width'], ['fixed', 'Fixed width']])}
-        {pick('height', 'Frame height', [['hug', 'Hug height'], ['fixed', 'Fixed height']])}
-      </div>
+      <SizeControls board={board} items={on} of="Frame" />
     </section>
   )
 }

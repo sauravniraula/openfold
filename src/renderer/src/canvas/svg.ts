@@ -1,10 +1,10 @@
 import { getStroke } from 'perfect-freehand'
 import { combine } from './boolean'
 import { flatten, pathLength, pathSegs, segsPath, type Seg } from './curves'
-import { arrowHeads, boxFromPoints, center, corners, lineSegs, outline, outlines, pathOutlines, resizeTo, rotate, strokeReach } from './geometry'
-import { weightOf, type Dash, type DrawEl, type El, type FrameEl, type Gradient, type ImageEl, type LineEl, type PathEl, type PathPt, type Pt, type Shadow, type Sides, type Stroke, type ShapeEl, type TextEl, type TextStyle } from './model'
+import { arrowHeads, boxFromPoints, center, corners, inkReach, lineSegs, outline, outlines, pathOutlines, resizeTo, rotate } from './geometry'
+import { weightOf, type Cap, type Dash, type DrawEl, type El, type FrameEl, type Gradient, type ImageEl, type Join, type LineEl, type PathEl, type PathPt, type Pt, type Shadow, type Sides, type Stroke, type ShapeEl, type TextEl, type TextStyle } from './model'
 import { boxSegs, cornerRadii, isCurved, lidSegs, outlineSegs, roundSegs, shapePoints, textArea } from './outline'
-import { pieces, type SpanLook } from './text'
+import { cutSpans, pieces, type SpanLook } from './text'
 
 export { shapePoints }
 
@@ -27,9 +27,9 @@ const n = (v: number) => String(Math.round(v * 100) / 100)
 const fine = (v: number) => String(Math.round(v * 1e4) / 1e4)
 
 /** One look for the editor and the layout probe, so text never moves when editing starts or ends. */
-export type Face = Pick<TextStyle, 'fontSize' | 'weight' | 'lineHeight' | 'letterSpacing' | 'font' | 'spans'> & { align?: TextStyle['align'] }
+export type Face = Pick<TextStyle, 'fontSize' | 'weight' | 'lineHeight' | 'letterSpacing' | 'font' | 'spans' | 'maxLines'> & { align?: TextStyle['align'] }
 /** Changes that make text take up different room. */
-export const REFLOWS = ['fontSize', 'weight', 'lineHeight', 'letterSpacing', 'font', 'spans'] as const
+export const REFLOWS = ['fontSize', 'weight', 'lineHeight', 'letterSpacing', 'font', 'spans', 'maxLines'] as const
 const spacingOf = (e: Face) => (e.letterSpacing ?? 0) * e.fontSize
 export const textCss = (e: Face) => ({
   font: `${weightOf(e)} ${e.fontSize}px/${e.lineHeight ?? LINE_HEIGHT} ${fontStack(e.font)}`, textAlign: e.align ?? 'left', letterSpacing: `${spacingOf(e)}px`,
@@ -56,8 +56,8 @@ interface Run extends Spot { text: string; spaced?: Spaced }
 interface Piece { node: Text; from: number; to: number; weight: number; look: SpanLook }
 /** The parts that text with letter spacing is drawn in, from the start of the run. */
 interface Spaced { width: number; parts: { from: number; x: number }[] }
-/** `lines` are the places that are underlined or struck through. */
-interface Layout { runs: Run[]; lines: Spot[]; width: number; height: number }
+/** `lines` are the places that are underlined or struck through, `ends` where each line stops in the text. */
+interface Layout { runs: Run[]; lines: Spot[]; ends: number[]; width: number; height: number }
 
 const WIDE = '[\\u2600-\\u27bf\\u2e80-\\ufdff\\ufe10-\\uffff]'
 const IS_WIDE = new RegExp(WIDE)
@@ -115,6 +115,29 @@ export function around(boxes: Box[]): Box {
   return { left: Math.min(...all.map((b) => b.left)), right: Math.max(...all.map((b) => b.right)), top, height: Math.max(...all.map((b) => b.top + b.height)) - top }
 }
 
+function remember(key: string, layout: Layout): Layout {
+  if (layouts.size >= 2000) layouts.clear()
+  layouts.set(key, layout)
+  return layout
+}
+
+const letters = new Intl.Segmenter(undefined, { granularity: 'grapheme' })
+/** Lays out as much of a text as fits in a number of lines, and ends it in "…". Text that fits stays as it is. */
+function layoutCut(text: string, width: number | null, face: Face, most: number): Layout {
+  const style = { ...face, maxLines: undefined }, all = layoutText(text, width, style)
+  if (all.ends.length <= most) return all
+  const start = all.ends[most - 2] ?? 0, last = text.slice(start, all.ends[most - 1])
+  // The dots take up room as well, so letters at the end of the last line go until there is enough.
+  const cuts = [last.length, ...Array.from(letters.segment(last), (s) => s.index).reverse()]
+  let layout = all
+  for (const n of cuts) {
+    const at = start + last.slice(0, n).replace(/[ \t]+$/, '').length
+    layout = layoutText(`${text.slice(0, at)}…`, width, { ...style, spans: cutSpans(style.spans, at) })
+    if (layout.ends.length <= most) break
+  }
+  return layout
+}
+
 /**
  * Lays text out with the browser's own engine, since only that breaks lines exactly like the editor
  * does (CJK, emoji, hyphens, tabs, bidi). Without a width it only breaks at newlines.
@@ -123,6 +146,7 @@ function layoutText(text: string, width: number | null, style: Face): Layout {
   const key = `${width}|${REFLOWS.map((k) => (k === 'spans' ? '' : (style[k] ?? ''))).join('|')}|${style.align ?? ''}|${style.spans ? JSON.stringify(style.spans) : ''}|${text}`
   const known = layouts.get(key)
   if (known) return known
+  if (style.maxLines) return remember(key, layoutCut(text, width, style, style.maxLines))
   probe ??= createProbe()
   const document = probe.ownerDocument
   Object.assign(probe.style, textCss(style),
@@ -156,9 +180,9 @@ function layoutText(text: string, width: number | null, style: Face): Layout {
   const rectOf = (node: Node, from: number, to: number) => { range.setStart(node, from); range.setEnd(node, to); return around([...range.getClientRects()]) }
   const box = probe.getBoundingClientRect()
   const ascents = new Map([...rulers].map(([w, { ruler, foot }]) => [w, foot.getBoundingClientRect().bottom - rectOf(ruler.firstChild!, 0, 1).top]))
-  const runs: Run[] = [], lines: Layout['lines'] = []
+  const runs: Run[] = [], lines: Layout['lines'] = [], ends: number[] = []
   for (const { from: start, to: stop, nodes } of paragraphs) {
-    if (!text.slice(start, stop).trim()) continue
+    if (!text.slice(start, stop).trim()) { ends.push(stop); continue }
     const at = (i: number) => nodes.find((n) => i < n.to)!, rect = (n: Piece, from: number, to: number) => rectOf(n.node, from - n.from, to - n.from)
     /** The baseline of a character. Second halves of emoji have no box in some engines; they share the line of what precedes them. */
     const base = (i: number) => {
@@ -197,13 +221,12 @@ function layoutText(text: string, width: number | null, style: Face): Layout {
       const end = from + text.slice(from, last + 1).trimEnd().length
       for (const p of inside(from, end)) if (p.n.look.underline || p.n.look.strike) lines.push(placed(p.n, p.from, p.to))
       from = last + 1
+      ends.push(from)
     }
   }
-  const layout = { runs, lines, width: box.width, height: [...rulers.values()][0].ruler.getBoundingClientRect().top - box.top }
+  const layout = { runs, lines, ends, width: box.width, height: [...rulers.values()][0].ruler.getBoundingClientRect().top - box.top }
   probe.replaceChildren()
-  if (layouts.size >= 2000) layouts.clear()
-  layouts.set(key, layout)
-  return layout
+  return remember(key, layout)
 }
 
 /** The frame text is measured in. It has fonts of its own. */
@@ -213,8 +236,8 @@ export function measuringWindow(): Window & typeof globalThis {
 }
 export const forgetMeasured = (): void => layouts.clear()
 
-/** Width of the longest line. */
-export const measureText = (text: string, face: Face): number => layoutText(text, null, { ...face, align: 'left' }).width
+/** Width of the longest line, also when it is one that is cut off. */
+export const measureText = (text: string, face: Face): number => layoutText(text, null, { ...face, align: 'left', maxLines: undefined }).width
 
 export const textHeight = (text: string, width: number, face: Face): number => Math.ceil(layoutText(text, width, { ...face, align: 'left' }).height)
 /** The height of a text box always follows from its text. */
@@ -284,12 +307,13 @@ function textSvg(e: TextualEl, apart: boolean): string {
 }
 
 /** Dashes are stretched slightly to fit the length: lines start and end on one, closed outlines show no seam. */
-function dashAttr(dash: Dash, w: number, length: number, closed = false): string {
+function dashAttr(dash: Dash, w: number, length: number, closed = false, cap?: Cap): string {
   if (dash === 'solid' || !w || !length) return ''
-  const on = dash === 'dashed' ? w * 4 : 0.01, period = on + w * (dash === 'dashed' ? 3 : 2.2)
+  // Dots are ends without a line between them. Flat ends would leave nothing of them, so those are drawn as short dashes.
+  const flat = dash === 'dotted' && cap === 'butt', on = dash === 'dashed' ? w * 4 : flat ? w : 0.01, period = on + w * (dash === 'dashed' ? 3 : flat ? 1.2 : 2.2)
   const count = Math.max(1, Math.round((closed ? length : length - on) / period))
   const k = length / (count * period + (closed ? 0 : on))
-  return ` stroke-dasharray="${fine(on * k)} ${fine((period - on) * k)}"${dash === 'dotted' ? ' stroke-linecap="round"' : ''}`
+  return ` stroke-dasharray="${fine(on * k)} ${fine((period - on) * k)}"${dash === 'dotted' || cap ? ` stroke-linecap="${esc(cap ?? 'round')}"` : ''}`
 }
 
 function outlineLength(e: ShapeEl, radius: number): number {
@@ -311,6 +335,8 @@ function gradientSvg(g: Gradient | undefined, w: number, h: number, id: string):
   return `<linearGradient id="${id}" gradientUnits="userSpaceOnUse" x1="${fine(w / 2 - x * half)}" y1="${fine(h / 2 - y * half)}" x2="${fine(w / 2 + x * half)}" y2="${fine(h / 2 + y * half)}">${stops}</linearGradient>`
 }
 
+/** The ends and corners set for a path, which all of its strokes have. */
+const endsOf = (e: El): [Cap?, Join?] => (e.type === 'path' ? [e.cap, e.join] : [])
 /** Paints a closed outline. `body` draws it with the attributes it gets, `d` is the same outline as path data. */
 function painted(e: ShapeEl | PathEl | FrameEl, key: string, length: () => number, body: (attrs: string) => string, d: () => string): string {
   const defs = gradientSvg(e.gradient, e.w, e.h, `${key}-fill`), fill = e.gradient ? `url(#${key}-fill)` : esc(e.fill), sides = 'strokeWidths' in e ? e.strokeWidths : undefined
@@ -318,8 +344,8 @@ function painted(e: ShapeEl | PathEl | FrameEl, key: string, length: () => numbe
     const own: Stroke = { color: e.stroke, width: e.strokeWidth, dash: e.dash, align: e.strokeAlign }
     return `${defs}${body(`fill="${fill}" stroke="none"`)}${(e.strokes ?? []).map((s, i) => band(e, s, `${key}-s${i}`, length, body, d)).reverse().join('')}${sides ? sidesSvg(e as ShapeEl | FrameEl, sides) : band(e, own, `${key}-edge`, length, body, d)}`
   }
-  const dash = dashAttr(e.dash, e.strokeWidth, e.dash === 'solid' ? 0 : length(), true)
-  const stroke = (width: number) => `stroke="${esc(width ? e.stroke : 'none')}" stroke-width="${esc(width)}" stroke-linejoin="round"${dash}`
+  const [cap, join = 'round'] = endsOf(e), dash = dashAttr(e.dash, e.strokeWidth, e.dash === 'solid' ? 0 : length(), true, cap)
+  const stroke = (width: number) => `stroke="${esc(width ? e.stroke : 'none')}" stroke-width="${esc(width)}" stroke-linejoin="${esc(join)}"${dash}`
   if (!e.strokeAlign || !e.strokeWidth) return `${defs}${body(`fill="${fill}" ${stroke(e.strokeWidth)}`)}`
   // Twice as wide, with the half on the other side cut off.
   const id = `${key}-edge`, wide = stroke(e.strokeWidth * 2), m = e.strokeWidth * 2 + 1
@@ -331,7 +357,7 @@ function painted(e: ShapeEl | PathEl | FrameEl, key: string, length: () => numbe
 /** One stroke of several, by itself. */
 function band(e: El, s: Stroke, id: string, length: () => number, body: (attrs: string) => string, d: () => string): string {
   if (!s.width) return ''
-  const line = (width: number) => body(`fill="none" stroke="${esc(s.color)}" stroke-width="${esc(width)}" stroke-linejoin="round"${dashAttr(s.dash, s.width, s.dash === 'solid' ? 0 : length(), true)}`)
+  const [cap, join = 'round'] = endsOf(e), line = (width: number) => body(`fill="none" stroke="${esc(s.color)}" stroke-width="${esc(width)}" stroke-linejoin="${esc(join)}"${dashAttr(s.dash, s.width, s.dash === 'solid' ? 0 : length(), true, cap)}`)
   if (!s.align) return line(s.width)
   const m = s.width * 2 + 1
   const kept = s.align === 'inside' ? body('') : `<path clip-rule="evenodd" d="M${n(-m)} ${n(-m)}H${n(e.w + m)}V${n(e.h + m)}H${n(-m)}Z${d()}"/>`
@@ -402,19 +428,19 @@ function drawPath(e: DrawEl): string {
 function lineSvg(e: LineEl): string {
   const at = (p: Pt): Pt => ({ x: p.x - e.x, y: p.y - e.y }), stroke = `stroke="${esc(e.stroke)}" stroke-width="${esc(e.strokeWidth)}"`
   const segs = lineSegs(e).map((s): Seg => ({ a: at(s.a), b: at(s.b), ...(s.c1 && s.c2 ? { c1: at(s.c1), c2: at(s.c2) } : {}) })), [one] = segs
-  const style = `${stroke} ${e.dash === 'solid' ? 'stroke-linecap="round"' : dashAttr(e.dash, e.strokeWidth, pathLength(flatten(segs)))}`
-  const line = segs.length === 1 && !one.c1 ? `<line x1="${n(one.a.x)}" y1="${n(one.a.y)}" x2="${n(one.b.x)}" y2="${n(one.b.y)}" ${style}/>` : `<path d="${segsPath(segs, false, fine)}" fill="none" stroke-linejoin="round" ${style}/>`
-  return line + arrowHeads(e).map((head) => `<polyline points="${head.map(at).map((p) => `${n(p.x)},${n(p.y)}`).join(' ')}" fill="none" ${stroke} stroke-linecap="round" stroke-linejoin="round"/>`).join('')
+  const { cap = 'round', join = 'round' } = e, style = `${stroke} ${e.dash === 'solid' ? `stroke-linecap="${esc(cap)}"` : dashAttr(e.dash, e.strokeWidth, pathLength(flatten(segs)), false, e.cap)}`
+  const line = segs.length === 1 && !one.c1 ? `<line x1="${n(one.a.x)}" y1="${n(one.a.y)}" x2="${n(one.b.x)}" y2="${n(one.b.y)}" ${style}/>` : `<path d="${segsPath(segs, false, fine)}" fill="none" stroke-linejoin="${esc(join)}" ${style}/>`
+  return line + arrowHeads(e).map((head) => `<polyline points="${head.map(at).map((p) => `${n(p.x)},${n(p.y)}`).join(' ')}" fill="none" ${stroke} stroke-linecap="${esc(cap)}" stroke-linejoin="${esc(join)}"/>`).join('')
 }
 
 /** What a path looks like from its points in any space. An open one is never filled, whatever colour it keeps for when it is closed. */
 export const pathSvg = (pts: PathPt[], e: PathLook): string => ringsSvg([roundSegs(pathSegs(pts, e.closed), e.closed, e.radius)], e)
-type PathLook = Pick<PathEl, 'closed' | 'fill' | 'stroke' | 'strokeWidth' | 'dash' | 'radius'>
+type PathLook = Pick<PathEl, 'closed' | 'fill' | 'stroke' | 'strokeWidth' | 'dash' | 'radius' | 'cap' | 'join'>
 function ringsSvg(rings: Seg[][], e: PathLook): string {
   // Dashes start over on every outline, so each needs its own to end where it began.
   if (e.dash !== 'solid' && e.strokeWidth && rings.length > 1) return (e.closed && e.fill !== 'none' ? ringsSvg(rings, { ...e, strokeWidth: 0 }) : '') + rings.map((r) => ringsSvg([r], { ...e, fill: 'none' })).join('')
-  const dash = dashAttr(e.dash, e.strokeWidth, e.dash === 'solid' ? 0 : pathLength(flatten(rings[0])), e.closed)
-  return `<path d="${ringsPath(rings, e.closed)}" fill="${esc(e.closed ? e.fill : 'none')}" stroke="${esc(e.strokeWidth ? e.stroke : 'none')}" stroke-width="${esc(e.strokeWidth)}" stroke-linejoin="round"${dash.includes('linecap') ? '' : ` stroke-linecap="${e.dash === 'solid' ? 'round' : 'butt'}"`}${dash}/>`
+  const dash = dashAttr(e.dash, e.strokeWidth, e.dash === 'solid' ? 0 : pathLength(flatten(rings[0])), e.closed, e.cap)
+  return `<path d="${ringsPath(rings, e.closed)}" fill="${esc(e.closed ? e.fill : 'none')}" stroke="${esc(e.strokeWidth ? e.stroke : 'none')}" stroke-width="${esc(e.strokeWidth)}" stroke-linejoin="${esc(e.join ?? 'round')}"${dash.includes('linecap') ? '' : ` stroke-linecap="${esc(e.dash === 'solid' ? (e.cap ?? 'round') : 'butt')}"`}${dash}/>`
 }
 const ringsPath = (rings: Seg[][], closed: boolean) => rings.map((r) => segsPath(r, closed, fine)).join('')
 
@@ -480,7 +506,7 @@ export function withEffects(e: El, svg: string, key: string): string {
   if (blur) steps.push(`<feGaussianBlur in="${steps.length ? 'all' : 'SourceGraphic'}" stdDeviation="${n(blur / 2)}"/>`)
   if (!steps.length) return svg
   // Text, arrowheads and titles can stick out of the box.
-  const tall = 'text' in e && e.text ? Math.max(0, textBox(e).height - e.h) : 0, room = effectReach(e) + 40 + tall + ('strokeWidth' in e ? e.strokeWidth * 6 : 0) + strokeReach(e)
+  const tall = 'text' in e && e.text ? Math.max(0, textBox(e).height - e.h) : 0, room = effectReach(e) + 40 + tall + ('strokeWidth' in e ? e.strokeWidth * 6 : 0) + inkReach(e)
   // Shadows fall the same way however the element is turned, so the filter works in the directions of the board.
   const own = { x: 0, y: 0, w: e.w, h: e.h }, c = center(own), box = boxFromPoints(corners({ ...own, rotation: e.rotation })), turn = (by: number, s: string) => (e.rotation ? `<g transform="rotate(${fine(by)} ${n(c.x)} ${n(c.y)})">${s}</g>` : s)
   return `<filter id="${key}-fx" filterUnits="userSpaceOnUse" x="${n(box.x - room)}" y="${n(box.y - room)}" width="${n(box.w + room * 2)}" height="${n(box.h + room * 2)}" color-interpolation-filters="sRGB">${steps.join('')}</filter>` +
@@ -512,7 +538,7 @@ export function plainSvg(e: El, hideText: boolean, key: string, apart = true): s
     case 'text': return text
     case 'frame':
       return frameSvg(e, key) +
-        `<text x="0" y="-8" font-family="${esc(FONT)}" font-size="12" fill="#6b7280">${esc(e.name || 'Frame')}</text>`
+        (e.hideTitle ? '' : `<text x="0" y="-8" font-family="${esc(FONT)}" font-size="12" fill="#6b7280">${esc(e.name || 'Frame')}</text>`)
     case 'draw': return `<path d="${drawPath(e)}" fill="${esc(e.stroke)}"/>`
     case 'line': return lineSvg(e)
     case 'path': return e.closed && (e.gradient || e.strokeAlign || e.strokes) ? closedPathSvg(e, key) : ringsSvg(pathOutlines(e), e)
