@@ -16,4 +16,4 @@ Openfold is an editor for Markdown, HTML and edgeless boards, with a built-in MC
 
 Apple has not checked this app, so macOS stops it the first time. Open System Settings > Privacy & Security and choose Open Anyway.
 
-The Linux builds are new and have been tried much less than the Mac one. Please report what does not work.
+The Linux builds are new and have been tried much less than the Mac one. HTML pages, and boards with HTML documents on them, cannot be exported as PDF or PNG on Linux yet. Please report what else does not work.

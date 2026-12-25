@@ -10,6 +10,10 @@ Documents open in tabs. Changes are saved by themselves about a second after you
 
 Everything you make is kept in one folder, `Openfold` in your Documents, which the app creates on first start. Its place is fixed. The sidebar on the left shows what is in it: make documents and folders there, rename them, drag them from one folder to another, drag them onto a board, or move them to the trash. New documents go into the selected folder. It is an ordinary folder, so Finder and other apps can use it too. Save As… and Open… reach files anywhere else.
 
+## Download
+
+Installers for Macs with Apple silicon and for Linux on x86_64 and ARM64 are on the [releases page](https://github.com/sauravniraula/openfold/releases). The Mac version is also on [openfold.pages.dev](https://openfold.pages.dev).
+
 ## Running
 
 Openfold is a [Tauri 2](https://v2.tauri.app) app with a React and TypeScript interface. It draws in the system's web view: WKWebView on macOS, WebView2 on Windows and WebKitGTK on Linux. There is no Electron code.
@@ -24,6 +28,8 @@ npm run tauri dev
 ## Fonts
 
 Text on boards can use any font that is installed on your computer. The font list in the properties panel also adds your own `.ttf` and `.otf` files, and families from Google Fonts. Those are downloaded once, when you pick them, and work offline from then on. Added fonts are kept in the app, travel inside exported PDF, SVG and HTML files, and can be removed from the same list. A board opened on a computer without its font shows the usual one, and the list says that it is missing.
+
+PDF and PNG files show PingFang, which Apple stores in a format of its own, in another font.
 
 The app only contacts Google when you open the font list or pick a Google font.
 
@@ -50,7 +56,7 @@ node --test --test-concurrency=1 tests/native/*.test.mjs
 npm run tauri build
 ```
 
-This builds an installer for the system it runs on. The app icon is drawn in `build/icon.svg`; `build/icon.png` is the 1024 × 1024 version that the platform icons are generated from.
+This builds an installer for the system it runs on. To publish a release, set the version in `package.json`, `src-tauri/Cargo.toml` and `src-tauri/tauri.conf.json`, describe it in `.github/release-notes.md`, and push a tag such as `v0.2.0`. GitHub then builds, tests and publishes all installers. The app icon is drawn in `build/icon.svg`; `build/icon.png` is the 1024 × 1024 version that the platform icons are generated from.
 
 ## AI apps (MCP)
 
@@ -119,6 +125,8 @@ The Export menu saves the current document as PDF, PNG, SVG or HTML. On a board 
 | HTML | A4 pages | One tall image, 2560 pixels wide | One image of the page inside an SVG file | The document itself; files it links to are not included |
 
 Very large boards are scaled down to fit the limits of PDF pages and PNG images.
+
+On Linux, HTML pages and boards with HTML documents on them cannot be exported as PDF or PNG yet.
 
 ## License
 

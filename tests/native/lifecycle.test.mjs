@@ -287,13 +287,16 @@ native('adds a font file, shows and measures text in it, and keeps it', {}, asyn
   const png = (font) => app.run(`return [...await window.api.svgToPng(${JSON.stringify(svg(font))}, 1)].join()`)
   assert.equal(await png('Openfold Ow'), await png('Courier New'))
   assert.notEqual(await png('Openfold Ow'), await png('No Such Font'))
-  // The page finds it by itself when it starts again.
-  await app.eval('location.reload()')
-  await sleep(1500)
-  await until('the font in the page', () => app.eval(`[...document.fonts].some((f) => f.family.includes('Openfold Ow') && f.status === 'loaded')`))
-  await until('the font in the measuring frame', () => app.eval(`[...document.querySelectorAll('iframe[aria-hidden]')].some((f) => [...f.contentDocument.fonts].some((x) => x.family.includes('Openfold Ow') && x.status === 'loaded'))`))
-  await app.run(`await window.api.fontRemove('Openfold Ow'); return true`)
-  assert.deepEqual((await app.run('return window.api.fontList()')).added, [])
+  // It is there again after a restart, in the page and in the frame that measures text.
+  await app.stop()
+  const again = await App.start({ data: app.data })
+  try {
+    const has = (doc) => `[...${doc}.fonts].some((f) => f.family.includes('Openfold Ow') && f.status === 'loaded')`
+    await until('the font in the page', () => again.eval(has('document')))
+    await until('the font in the measuring frame', () => again.eval(`[...document.querySelectorAll('iframe[aria-hidden]')].some((i) => ${has('i.contentDocument')})`))
+    await again.run(`await window.api.fontRemove('Openfold Ow'); return true`)
+    assert.deepEqual((await again.run('return window.api.fontList()')).added, [])
+  } finally { await again.stop() }
 })
 
 // Only here: the web view of macOS has missed style changes that the one in the interface tests notices.

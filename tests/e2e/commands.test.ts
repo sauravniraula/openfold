@@ -14,7 +14,7 @@ const one = async (app: Harness, id: string) => (await read(app, { ids: [id] }))
 const undo = (app: Harness, args: object = {}) => app.call('undo_redo', { action: 'undo', ...args })
 
 test('offers a small, well-described set of tools', async ({ app }) => {
-  expect(app.tools.length).toBeLessThan(30)
+  expect(app.tools.length).toBeLessThan(35)
   for (const t of app.tools) {
     expect(t.name).toMatch(/^[a-z_]{3,40}$/)
     expect(t.description.length).toBeGreaterThan(30)

@@ -313,6 +313,7 @@ main > section { position: absolute; inset: 0 0 var(--inset); }
 .font .color-value { width: 100%; padding: 0 8px; }
 .font .grow, .font-row .grow { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: left; }
 .font-popup { position: fixed; width: 270px; padding: 8px; font-weight: 400; }
+.font-popup .num input:focus-visible { outline: none; }
 .font-popup .num .lucide { flex: none; color: var(--muted); }
 .font-popup > .muted { margin: 8px 6px 0; }
 .font-list { overflow-y: auto; margin: 6px -4px 0; padding: 0 4px; }

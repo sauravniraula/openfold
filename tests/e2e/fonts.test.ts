@@ -6,6 +6,7 @@ const words = (id: string, x: number, more: object = {}) => ({ id, type: 'text',
 const select = async (app: Harness, x: number, y = 12) => { const p = await app.at(x, y); await app.page.mouse.click(p.x, p.y) }
 const trigger = (app: Harness) => app.page.getByRole('button', { name: /^Font: / })
 const search = async (app: Harness, text: string) => { await trigger(app).click(); await app.page.getByRole('combobox', { name: 'Search fonts' }).fill(text) }
+const options = (app: Harness) => app.page.getByRole('listbox', { name: 'Fonts' }).getByRole('option')
 const option = (app: Harness, name: string) => app.page.getByRole('option', { name, exact: true })
 const family = (app: Harness, id: string) => app.page.locator(`[data-element=${id}] text`).getAttribute('font-family')
 
@@ -16,7 +17,7 @@ test('sets text in an installed font, refits it, and undoes that in one step', a
   const before = (await app.saveAs()).elements[0]
   await search(app, 'cour')
   // The first result is ready for Enter.
-  await expect(page.getByRole('option')).toHaveCount(1)
+  await expect(options(app)).toHaveCount(1)
   await page.keyboard.press('Enter')
   await expect(trigger(app)).toHaveAccessibleName('Font: Courier New')
   await expect(trigger(app)).toBeFocused()
@@ -38,7 +39,7 @@ test('downloads a Google font when it is picked and puts it into exported files'
   await app.openBoard([words('a', 0), words('b', 600, { font: 'Georgia' })])
   await select(app, 20)
   await search(app, 'lobster')
-  await expect(page.getByRole('option')).toHaveText(['Lobster', 'Lobster Two'])
+  await expect(options(app)).toHaveText(['Lobster', 'Lobster Two'])
   await option(app, 'Lobster').click()
   await expect(trigger(app)).toHaveAccessibleName('Font: Lobster')
   expect(app.addedFonts.map((f) => [f.family, f.source])).toEqual([['Lobster', 'google']])
@@ -78,8 +79,8 @@ test('stays quick with thousands of fonts, and useful without a connection', asy
   await app.openBoard([words('a', 0)])
   await select(app, 20)
   await trigger(app).click()
-  await expect(page.getByRole('heading', { name: 'On this computer' })).toBeVisible()
-  expect(await page.getByRole('option').count()).toBeLessThan(40)
+  await expect(page.getByText('On this computer', { exact: true })).toBeVisible()
+  expect(await options(app).count()).toBeLessThan(40)
   await page.getByRole('listbox', { name: 'Fonts' }).evaluate((l) => { l.scrollTop = l.scrollHeight })
   await expect(option(app, 'Family 1499')).toBeVisible()
   await page.keyboard.press('Escape')
