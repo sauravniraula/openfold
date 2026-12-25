@@ -77,6 +77,8 @@ strong { font-weight: 650; }
 /* Download */
 .download { display: grid; grid-template-columns: 128px 1fr 1fr; gap: 40px 48px; align-items: start; padding: var(--gap) var(--edge); }
 .download h2 { margin-bottom: 24px; }
+.download h3[id] { margin-top: 40px; }
+.download ul { margin: 10px 0 14px; padding: 0; list-style: none; line-height: 1.9; }
 .install p { margin-top: 10px; }
 .install details { margin-top: 16px; font-size: 15px; color: var(--muted); }
 .install summary { min-height: 44px; display: list-item; align-content: center; cursor: pointer; }

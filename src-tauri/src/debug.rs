@@ -1,8 +1,8 @@
-//! Lets tests script the running app. Compiled into debug builds only, and silent unless OPENFOLD_DEBUG_PORT is set.
+//! Lets tests script the running app. Compiled into debug builds only, and silent unless OPENPLEAT_DEBUG_PORT is set.
 //!
-//! - `OPENFOLD_HIDDEN=1` keeps the window off the screen and the app out of the Dock.
-//! - `OPENFOLD_DATA_DIR` moves the app's settings, and makes the copy independent of other running copies.
-//! - `OPENFOLD_DEBUG_PORT` listens on 127.0.0.1 for one JSON request per line; see `handle`.
+//! - `OPENPLEAT_HIDDEN=1` keeps the window off the screen and the app out of the Dock.
+//! - `OPENPLEAT_DATA_DIR` moves the app's settings, and makes the copy independent of other running copies.
+//! - `OPENPLEAT_DEBUG_PORT` listens on 127.0.0.1 for one JSON request per line; see `handle`.
 
 use serde_json::{json, Value};
 use std::hash::{DefaultHasher, Hash, Hasher};
@@ -16,7 +16,7 @@ use tauri::{AppHandle, Context, Manager, Wry};
 
 pub fn prepare(context: &mut Context<Wry>) {
     let config = context.config_mut();
-    if let Some(dir) = std::env::var_os("OPENFOLD_DATA_DIR") {
+    if let Some(dir) = std::env::var_os("OPENPLEAT_DATA_DIR") {
         let mut hash = DefaultHasher::new();
         dir.hash(&mut hash);
         config.identifier = format!("{}.test{:x}", config.identifier, hash.finish());
@@ -38,7 +38,7 @@ pub fn chosen(picked: Vec<PathBuf>) -> Vec<PathBuf> {
 }
 
 pub fn start(app: &AppHandle) {
-    let Some(port) = std::env::var("OPENFOLD_DEBUG_PORT").ok().and_then(|p| p.parse::<u16>().ok()) else { return };
+    let Some(port) = std::env::var("OPENPLEAT_DEBUG_PORT").ok().and_then(|p| p.parse::<u16>().ok()) else { return };
     let listener = TcpListener::bind(("127.0.0.1", port)).expect("the debug port is in use");
     let app = app.clone();
     std::thread::spawn(move || {

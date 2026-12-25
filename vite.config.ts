@@ -1,7 +1,7 @@
 import react from '@vitejs/plugin-react'
 import { defineConfig } from 'vite'
 
-const port = Number(process.env.OPENFOLD_PORT ?? 5317)
+const port = Number(process.env.OPENPLEAT_PORT ?? 5317)
 
 export default defineConfig({
   root: 'src/renderer',

@@ -1,8 +1,8 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "Openfold",
-  "version": "0.2.0",
-  "identifier": "com.sauravniraula.openfold",
+  "productName": "Openpleat",
+  "version": "0.3.0",
+  "identifier": "com.sauravniraula.openpleat",
   "build": {
     "beforeDevCommand": "npm run dev:web",
     "devUrl": "http://localhost:5317",
@@ -13,7 +13,7 @@
     "windows": [
       {
         "label": "main",
-        "title": "Openfold",
+        "title": "Openpleat",
         "width": 1360,
         "height": 860,
         "minWidth": 820,
@@ -36,7 +36,7 @@
     "icon": ["icons/32x32.png", "icons/128x128.png", "icons/128x128@2x.png", "icons/icon.icns", "icons/icon.ico"],
     "macOS": { "signingIdentity": "-", "minimumSystemVersion": "13.0", "dmg": { "background": "../build/dmg.tiff", "windowSize": { "width": 660, "height": 432 }, "appPosition": { "x": 180, "y": 212 }, "applicationFolderPosition": { "x": 480, "y": 212 } } },
     "fileAssociations": [
-      { "ext": ["board"], "name": "Openfold Board", "role": "Editor", "mimeType": "application/x-canvas-board" },
+      { "ext": ["board"], "name": "Openpleat Board", "role": "Editor", "mimeType": "application/x-canvas-board" },
       { "ext": ["md", "markdown"], "name": "Markdown Document", "role": "Editor", "mimeType": "text/markdown" },
       { "ext": ["html", "htm"], "name": "HTML Document", "role": "Editor", "mimeType": "text/html" }
     ]

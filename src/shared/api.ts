@@ -1,5 +1,5 @@
 /** The product name. Everything the interface says about the app uses it. */
-export const APP_NAME = 'Openfold'
+export const APP_NAME = 'Openpleat'
 
 export type DocKind = 'markdown' | 'html' | 'canvas'
 export type ExportFormat = 'pdf' | 'png' | 'svg' | 'html'

@@ -8,7 +8,7 @@ import { join } from 'node:path'
 import { createInterface } from 'node:readline'
 import { fileURLToPath } from 'node:url'
 
-export const BINARY = fileURLToPath(new URL('../../src-tauri/target/debug/openfold', import.meta.url))
+export const BINARY = fileURLToPath(new URL('../../src-tauri/target/debug/openpleat', import.meta.url))
 export const sleep = (ms) => new Promise((ok) => setTimeout(ok, ms))
 export const scratch = () => realpathSync(mkdtempSync(join(tmpdir(), 'canvas-native-')))
 
@@ -29,7 +29,7 @@ export class App {
     const app = new App()
     app.port = 20000 + Math.floor(Math.random() * 20000)
     app.data = data
-    app.env = { ...process.env, HOME: home, OPENFOLD_HIDDEN: '1', OPENFOLD_DATA_DIR: data, OPENFOLD_DEBUG_PORT: String(app.port), ...env }
+    app.env = { ...process.env, HOME: home, OPENPLEAT_HIDDEN: '1', OPENPLEAT_DATA_DIR: data, OPENPLEAT_DEBUG_PORT: String(app.port), ...env }
     app.child = spawn(command, args, { env: app.env, cwd, stdio: ['ignore', 'inherit', 'inherit'] })
     app.exit = new Promise((ok) => app.child.on('exit', (code, signal) => { app.exited = { code, signal }; ok(app.exited) }))
     // A copy left running would keep the whole test run from ending.

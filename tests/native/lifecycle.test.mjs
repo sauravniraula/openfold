@@ -307,24 +307,24 @@ native('adds a font file, shows and measures text in it, and keeps it', {}, asyn
   assert.ok(system.includes('Helvetica') && system.includes('Courier New') && !system.some((n) => n.startsWith('.')), 'the installed fonts are listed')
   // A copy under a name of its own, so that nothing on this Mac can stand in for it.
   const file = join(app.data, 'Own.ttf'), bytes = readFileSync('/System/Library/Fonts/Supplemental/Courier New.ttf')
-  const own = Buffer.from(bytes.toString('latin1').replaceAll('C\0o\0u\0r\0i\0e\0r\0 \0N\0e\0w', 'O\0p\0e\0n\0f\0o\0l\0d\0 \0O\0w').replaceAll('Courier New', 'Openfold Ow'), 'latin1')
+  const own = Buffer.from(bytes.toString('latin1').replaceAll('C\0o\0u\0r\0i\0e\0r\0 \0N\0e\0w', 'O\0p\0e\0n\0p\0l\0e\0a\0t\0 \0O').replaceAll('Courier New', 'Openpleat O'), 'latin1')
   writeFileSync(file, own)
   await app.run('window.picked = window.api.fontImport(); return true')
   await app.choose(file)
-  assert.deepEqual(await app.run('return window.picked'), ['Openfold Ow'])
-  assert.deepEqual((await app.run('return window.api.fontList()')).added.map((f) => [f.family, f.source, f.faces.length]), [['Openfold Ow', 'file', 1]])
+  assert.deepEqual(await app.run('return window.picked'), ['Openpleat O'])
+  assert.deepEqual((await app.run('return window.api.fontList()')).added.map((f) => [f.family, f.source, f.faces.length]), [['Openpleat O', 'file', 1]])
   const svg = (font) => `<svg xmlns="http://www.w3.org/2000/svg" width="300" height="40"><text x="5" y="28" font-size="24" font-family="'${font}', sans-serif">iiii WWWW</text></svg>`
   const png = (font) => app.run(`return [...await window.api.svgToPng(${JSON.stringify(svg(font))}, 1)].join()`)
-  assert.equal(await png('Openfold Ow'), await png('Courier New'))
-  assert.notEqual(await png('Openfold Ow'), await png('No Such Font'))
+  assert.equal(await png('Openpleat O'), await png('Courier New'))
+  assert.notEqual(await png('Openpleat O'), await png('No Such Font'))
   // It is there again after a restart, in the page and in the frame that measures text.
   await app.stop()
   const again = await App.start({ data: app.data })
   try {
-    const has = (doc) => `[...${doc}.fonts].some((f) => f.family.includes('Openfold Ow') && f.status === 'loaded')`
+    const has = (doc) => `[...${doc}.fonts].some((f) => f.family.includes('Openpleat O') && f.status === 'loaded')`
     await until('the font in the page', () => again.eval(has('document')))
     await until('the font in the measuring frame', () => again.eval(`[...document.querySelectorAll('iframe[aria-hidden]')].some((i) => ${has('i.contentDocument')})`))
-    await again.run(`await window.api.fontRemove('Openfold Ow'); return true`)
+    await again.run(`await window.api.fontRemove('Openpleat O'); return true`)
     assert.deepEqual((await again.run('return window.api.fontList()')).added, [])
   } finally { await again.stop() }
 })
@@ -391,4 +391,19 @@ test('starts at login without a window', { timeout: 240_000 }, async () => {
     assert.equal(await new Promise((ok) => late.on('exit', ok)), 0)
     assert.equal(existsSync(loginItem(data)), false)
   } finally { await app.stop(); rmSync(data, { recursive: true, force: true }) }
+})
+
+native('takes over what the app kept under its old name', (dir) => {
+  const old = join(dir, 'com.sauravniraula.openfold')
+  mkdirSync(join(old, 'Openfold/Plans'), { recursive: true })
+  const plan = put(join(old, 'Openfold/Plans'), 'plan.md', '# Plan')
+  put(old, 'library.json', '{"path":null}')
+  put(old, 'recent.json', JSON.stringify([{ path: plan, opened: Date.now() }]))
+  return { home: dir, data: join(dir, 'com.sauravniraula.openpleat') }
+}, async (app) => {
+  await until('the folder', () => app.eval(`!!document.querySelector('.workspace-row[aria-label="Plans"]')`))
+  const plan = join(app.data, NAME, 'Plans/plan.md')
+  assert.equal(read(plan), '# Plan')
+  assert.ok(!existsSync(join(app.data, '../com.sauravniraula.openfold')))
+  assert.deepEqual((await app.run('return window.api.recentFiles()')).map((r) => r.path), [plan])
 })

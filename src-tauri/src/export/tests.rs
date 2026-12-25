@@ -379,19 +379,19 @@ fn added_fonts_are_used_and_come_before_installed_ones() {
     assert_eq!((info.from, info.to, info.italic), (400, 400, false));
     let svg = |font: &str| format!(r#"<svg xmlns="http://www.w3.org/2000/svg" width="300" height="40"><text x="5" y="28" font-size="24" font-family="'{font}', sans-serif">iiii WWWW</text></svg>"#);
     let picture = |font: &str| to_png(&svg(font), 1.0).unwrap();
-    let before = picture("Only In Openfold");
+    let before = picture("Only In Openpleat");
     let mut fonts = Fonts::new();
     let id = |fonts: &mut Fonts, name: &str, weight| fonts.stack(name, weight, false)[0].id;
-    let missing = id(&mut fonts, "'Only In Openfold', sans-serif", 400);
+    let missing = id(&mut fonts, "'Only In Openpleat', sans-serif", 400);
     // The name the app gives a font counts, not the one in the file.
-    let face = |from, to| super::AddedFace { family: "Only In Openfold".into(), path: path.clone(), from, to, italic: false };
+    let face = |from, to| super::AddedFace { family: "Only In Openpleat".into(), path: path.clone(), from, to, italic: false };
     super::set_added(vec![face(400, 400), face(700, 900)]);
     let mut fonts = Fonts::new();
-    let (plain, bold) = (id(&mut fonts, "'only in openfold', sans-serif", 400), id(&mut fonts, "'Only In Openfold', sans-serif", 600));
+    let (plain, bold) = (id(&mut fonts, "'only in openpleat', sans-serif", 400), id(&mut fonts, "'Only In Openpleat', sans-serif", 600));
     assert!(plain != missing && bold != missing && plain != bold);
-    assert_eq!(id(&mut fonts, "'Only In Openfold'", 500), plain);
-    assert!(picture("Only In Openfold") != before, "the picture shows the added font");
-    assert!(to_pdf(&svg("Only In Openfold")).unwrap().starts_with(b"%PDF"));
+    assert_eq!(id(&mut fonts, "'Only In Openpleat'", 500), plain);
+    assert!(picture("Only In Openpleat") != before, "the picture shows the added font");
+    assert!(to_pdf(&svg("Only In Openpleat")).unwrap().starts_with(b"%PDF"));
     super::set_added(vec![]);
-    assert!(picture("Only In Openfold") == before);
+    assert!(picture("Only In Openpleat") == before);
 }

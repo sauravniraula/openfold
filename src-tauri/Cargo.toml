@@ -1,13 +1,13 @@
 [package]
-name = "openfold"
-version = "0.2.0"
+name = "openpleat"
+version = "0.3.0"
 description = "Desktop editor for Markdown, HTML and edgeless canvas documents"
 authors = ["Saurav Niraula"]
 license = "MIT"
 edition = "2021"
 
 [lib]
-name = "openfold_lib"
+name = "openpleat_lib"
 crate-type = ["staticlib", "cdylib", "rlib"]
 
 [build-dependencies]

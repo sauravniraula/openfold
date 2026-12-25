@@ -3,14 +3,14 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Openfold: Markdown, HTML and an edgeless canvas for Mac</title>
-<meta name="description" content="A Mac editor for Markdown, HTML and edgeless boards. Put live documents on a canvas, draw around them, and keep everything as plain files in one folder.">
-<link rel="canonical" href="https://openfold.pages.dev/">
+<title>Openpleat: Markdown, HTML and an edgeless canvas for Mac and Linux</title>
+<meta name="description" content="An editor for Markdown, HTML and edgeless boards. Put live documents on a canvas, draw around them, and keep everything as plain files in one folder.">
+<link rel="canonical" href="https://openpleat.pages.dev/">
 <meta property="og:type" content="website">
-<meta property="og:title" content="Openfold">
-<meta property="og:description" content="Markdown, HTML and an edgeless canvas, in one Mac app.">
-<meta property="og:url" content="https://openfold.pages.dev/">
-<meta property="og:image" content="https://openfold.pages.dev/og.png">
+<meta property="og:title" content="Openpleat">
+<meta property="og:description" content="Markdown, HTML and an edgeless canvas, in one app for Mac and Linux.">
+<meta property="og:url" content="https://openpleat.pages.dev/">
+<meta property="og:image" content="https://openpleat.pages.dev/og.png">
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
 <meta name="twitter:card" content="summary_large_image">
@@ -25,7 +25,7 @@
 
 <div class="hero">
   <header class="bar">
-    <a href="/" aria-label="Openfold home"><img src="/wordmark.svg" alt="Openfold" height="26"></a>
+    <a href="/" aria-label="Openpleat home"><img src="/wordmark.svg" alt="Openpleat" height="26"></a>
     <nav aria-label="Page">
       <a href="#canvas">Canvas</a>
       <a href="#documents">Documents</a>
@@ -35,9 +35,9 @@
   </header>
   <div class="hero-text">
     <h1>Notes, pages and a canvas without edges.</h1>
-    <p>Openfold is a Mac app for Markdown, HTML and drawing boards. Lay your documents out on a board, draw around them, and keep it all as files in one folder.</p>
-    <a class="button" href="/download/Openfold-0.2.0.dmg" download>Download for Mac</a>
-    <small>Version 0.2.0, 8 MB. For Macs with Apple silicon, macOS 13 or later.</small>
+    <p>Openpleat is an app for Markdown, HTML and drawing boards, on Mac and Linux. Lay your documents out on a board, draw around them, and keep it all as files in one folder.</p>
+    <a class="button" href="/download/Openpleat-0.3.0.dmg" download>Download for Mac</a>
+    <small>Version 0.3.0, 8 MB. For Macs with Apple silicon, macOS 13 or later. <a href="#linux">Get it for Linux</a></small>
   </div>
   <!-- The page from the app icon. Its right edge runs down and carries on as the horizon. -->
   <svg class="sweep" viewBox="0 -100 540 484" preserveAspectRatio="xMinYMax slice" aria-hidden="true"><path d="M0 -100H198V18H316V264C316 345 400 384 540 384H0ZM224 -100L316 -8H224Z"/></svg>
@@ -50,10 +50,10 @@
       <p>A Markdown note or an HTML page sits on the canvas like any other object. Scroll it, click it, edit it in place, and connect it to the things around it.</p>
     </div>
     <figure class="window">
-      <img src="/board.webp" srcset="/board-1360.webp 1360w, /board.webp 2720w" sizes="(max-width: 1280px) 94vw, 1200px" width="2720" height="1700" alt="A board in Openfold with a Markdown plan, a flow of three shapes and a live HTML page, connected by arrows. The properties panel shows a gradient and a shadow.">
+      <img src="/board.webp" srcset="/board-1360.webp 1360w, /board.webp 2720w" sizes="(max-width: 1280px) 94vw, 1200px" width="2720" height="1700" alt="A board in Openpleat with a Markdown plan, a flow of three shapes and a live HTML page, connected by arrows. The properties panel shows a gradient and a shadow.">
     </figure>
     <dl class="spec">
-      <div><dt>Draw</dt><dd>Seventeen shapes you can join, cut and mask, curved and elbow connectors, a pen tool with Bézier handles, freehand strokes, text, sticky notes and images.</dd></div>
+      <div><dt>Draw</dt><dd>Seventeen shapes you can join, cut and mask, curved and elbow connectors, a pen tool with Bézier handles, freehand strokes, sticky notes and images. Text in any font you have, or one from Google Fonts.</dd></div>
       <div><dt>Style</dt><dd>Shadows, blurs, gradients, blend modes, strokes inside or outside, and a radius for every corner.</dd></div>
       <div><dt>Arrange</dt><dd>Snapping with measured gaps, layers and nested groups. Frames with auto layout, and components that update everywhere when you change the original.</dd></div>
     </dl>
@@ -86,34 +86,41 @@
   <section class="ai" id="ai">
     <div>
       <h2>Your AI app can use it too</h2>
-      <p>Openfold has an MCP server built in. Connect Claude, Cursor or another app that speaks MCP, and it can write notes, draw on boards and export files with the same tools you have.</p>
-      <p>It’s off until you switch it on, answers only on your own Mac, and asks you before letting an app in. An app you allow can open and save files anywhere you can, so allow only the ones you trust.</p>
+      <p>Openpleat has an MCP server built in. Connect Claude, Cursor or another app that speaks MCP, and it can write notes, draw on boards and export files with the same tools you have.</p>
+      <p>It’s off until you switch it on, answers only on your own computer, and asks you before letting an app in. An app you allow can open and save files anywhere you can, so allow only the ones you trust.</p>
     </div>
     <ol>
       <li><span>Switch it on in <strong>File &gt; MCP Server…</strong></span></li>
-      <li><span>Add the address to your AI app. For Claude Code:</span><pre tabindex="0"><code>claude mcp add --transport http openfold http://127.0.0.1:23847/mcp</code></pre></li>
-      <li><span>Sign in, then choose <strong>Allow</strong> in Openfold.</span></li>
+      <li><span>Add the address to your AI app. For Claude Code:</span><pre tabindex="0"><code>claude mcp add --transport http openpleat http://127.0.0.1:23847/mcp</code></pre></li>
+      <li><span>Sign in, then choose <strong>Allow</strong> in Openpleat.</span></li>
     </ol>
   </section>
 
   <section class="download" id="download">
     <img src="/icon.svg" alt="" width="128" height="128">
     <div>
-      <h2>Get Openfold</h2>
-      <a class="button" href="/download/Openfold-0.2.0.dmg" download>Download for Mac</a>
-      <small>Version 0.2.0, 8 MB. For Macs with Apple silicon, macOS 13 or later. No account needed.</small>
+      <h2>Get Openpleat</h2>
+      <a class="button" href="/download/Openpleat-0.3.0.dmg" download>Download for Mac</a>
+      <small>Version 0.3.0, 8 MB. For Macs with Apple silicon, macOS 13 or later. No account needed.</small>
+      <h3 id="linux">For Linux</h3>
+      <ul>
+        <li>Debian, Ubuntu (.deb): <a href="https://github.com/sauravniraula/openpleat/releases/download/v0.3.0/Openpleat_0.3.0_amd64.deb">x86-64</a> or <a href="https://github.com/sauravniraula/openpleat/releases/download/v0.3.0/Openpleat_0.3.0_arm64.deb">ARM64</a></li>
+        <li>Fedora, openSUSE (.rpm): <a href="https://github.com/sauravniraula/openpleat/releases/download/v0.3.0/Openpleat-0.3.0-1.x86_64.rpm">x86-64</a> or <a href="https://github.com/sauravniraula/openpleat/releases/download/v0.3.0/Openpleat-0.3.0-1.aarch64.rpm">ARM64</a></li>
+        <li>Others (.AppImage): <a href="https://github.com/sauravniraula/openpleat/releases/download/v0.3.0/Openpleat_0.3.0_amd64.AppImage">x86-64</a> or <a href="https://github.com/sauravniraula/openpleat/releases/download/v0.3.0/Openpleat_0.3.0_aarch64.AppImage">ARM64</a></li>
+      </ul>
+      <small>New and less tested than the Mac version. HTML pages can’t be exported as PDF or PNG on Linux yet.</small>
     </div>
     <div class="install">
-      <h3>The first time you open it</h3>
-      <p>This is an early version that Apple hasn’t checked yet, so macOS will stop it once. Drag Openfold to Applications and open it. Then go to <strong>System Settings &gt; Privacy &amp; Security</strong> and choose <strong>Open Anyway</strong>.</p>
-      <details><summary>Check the download</summary><p>SHA-256 of the file:</p><code class="sum">__SHA256__</code></details>
+      <h3>The first time you open it on a Mac</h3>
+      <p>This is an early version that Apple hasn’t checked yet, so macOS will stop it once. Drag Openpleat to Applications and open it. Then go to <strong>System Settings &gt; Privacy &amp; Security</strong> and choose <strong>Open Anyway</strong>.</p>
+      <details><summary>Check the download</summary><p>SHA-256 of the Mac file:</p><code class="sum">__SHA256__</code></details>
     </div>
   </section>
 </main>
 
 <footer>
-  <p>Made by Saurav Niraula.</p>
-  <p>Not related to the OpenFold protein structure project.</p>
+  <p>Made by Saurav Niraula. <a href="https://github.com/sauravniraula/openpleat">Open source</a> under the MIT license.</p>
+  <p>Openpleat was called Openfold until version 0.2.0.</p>
 </footer>
 </body>
 </html>
