@@ -65,7 +65,7 @@ export function quarterTurn(els: El[], ids: Set<string>, c: Pt): El[] {
 
 /** The element's own side that shows along an axis. Lying on its side, an element's width is its height on screen. */
 const sideOf = (e: El, size: 'w' | 'h') => (Math.round(e.rotation / 90) % 2 ? (size === 'w' ? 'h' : 'w') : size)
-const refit = (e: El): El => (e.type === 'text' ? { ...e, h: textHeight(e.text, e.w, e.fontSize, e.bold) } : e)
+const refit = (e: El): El => (e.type === 'text' ? { ...e, h: textHeight(e.text, e.w, e.fontSize, e.bold, e.font) } : e)
 
 /** Gives every item, an element or a whole folder, the width or height of the largest. Their top left corners stay. */
 export function sameSize(items: El[][], size: 'w' | 'h'): Map<string, El> {

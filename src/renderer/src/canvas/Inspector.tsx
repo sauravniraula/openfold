@@ -11,6 +11,7 @@ import { SHAPES, type Box, type Dash, type El, type TextEl } from './model'
 import { fitText, measureText, textHeight } from './svg'
 import { byPointer, panelInput, sameState } from './Toolbar'
 import { Color, Num, same } from './fields'
+import { FontPicker } from './FontPicker'
 import { BlendControl, Corners, Effects, FillType, hasRadius, StrokeSide } from './LookControls'
 import { ShapeActions } from './ShapeControls'
 import { VectorControls } from './VectorControls'
@@ -22,15 +23,18 @@ function resized<E extends El>(e: E, w: number, h: number): E {
   return { ...e, w, h, x: c.x - w / 2, y: c.y - h / 2 }
 }
 
+/** Changes that make text take up different room. */
+const REFLOWS = new Set(['fontSize', 'bold', 'font'])
+
 /** Restyles a text box so that lines that fitted keep fitting, as when dragging its corner. */
 function restyleText(e: TextEl, p: Partial<TextEl>): TextEl {
   const next = { ...e, ...p }
-  const widest = (t: TextEl) => Math.max(...t.text.split('\n').map((l) => measureText(l, t.fontSize, t.bold)))
+  const widest = (t: TextEl) => Math.max(...t.text.split('\n').map((l) => measureText(l, t.fontSize, t.bold, t.font)))
   const scaled = (e.w * next.fontSize) / e.fontSize
   const w = widest(e) <= e.w + 0.5 ? Math.max(scaled, Math.ceil(widest(next)) + 2) : scaled
-  return resized(next, w, textHeight(next.text, w, next.fontSize, next.bold))
+  return resized(next, w, textHeight(next.text, w, next.fontSize, next.bold, next.font))
 }
-const refit = (e: El): El => (e.type === 'text' ? { ...e, h: textHeight(e.text, e.w, e.fontSize, e.bold) } : e)
+const refit = (e: El): El => (e.type === 'text' ? { ...e, h: textHeight(e.text, e.w, e.fontSize, e.bold, e.font) } : e)
 
 const SHAPE_TOOLS = new Set<string>([...SHAPES, 'round-rect', 'pen'])
 const STROKE_TOOLS = new Set(['line', 'arrow', 'curve', 'elbow', 'draw'])
@@ -111,7 +115,7 @@ export const Inspector = memo(function Inspector({ board, state }: { board: Boar
   const { style, tool } = state
   // What auto layout or a main component decides cannot be typed in.
   const can = freedom(state, items), main = isMain(state, ids)
-  const setText = (key: string, p: Partial<TextEl>, live?: boolean) => change(key, (e) => (e.type === 'text' ? (key === 'fontSize' || key === 'bold' ? restyleText(e, p) : { ...e, ...p }) : 'fontSize' in e ? (key === 'fontSize' || key === 'bold' ? fitText(e, { ...e, ...p } as typeof e) : ({ ...e, ...p } as El)) : e), live)
+  const setText = (key: string, p: Partial<TextEl>, live?: boolean) => change(key, (e) => (e.type === 'text' ? (REFLOWS.has(key) ? restyleText(e, p) : { ...e, ...p }) : 'fontSize' in e ? (REFLOWS.has(key) ? fitText(e, { ...e, ...p } as typeof e) : ({ ...e, ...p } as El)) : e), live)
   const bold = texts.length > 0 && texts.every((e) => e.bold), align = same(texts.map((e) => e.align))
   const strokeMin = (drawing ? SHAPE_TOOLS.has(tool) : strokes.some(isArea)) ? 0 : THINNEST
   const opacity = drawing ? style.opacity : same(items.map((e) => e.opacity))
@@ -188,6 +192,7 @@ export const Inspector = memo(function Inspector({ board, state }: { board: Boar
         </section>}
         {texts.length > 0 && <section>
           <Color label="Text" value={same(texts.map((e) => e.color))} onPick={endDrag} onChange={(color, live) => setText('color', { color }, live)} />
+          <FontPicker value={texts.every((e) => e.font === texts[0].font) ? texts[0].font : null} onChange={(font) => { if (texts.some((e) => e.font !== font)) setText('font', { font }) }} />
           <div className="row">
             <Num label="Size" name="Text size" value={same(texts.map((e) => e.fontSize))} min={4} onChange={(fontSize) => setText('fontSize', { fontSize })} />
             {btn('Bold', Bold, () => setText('bold', { bold: !bold }), { pressed: bold })}

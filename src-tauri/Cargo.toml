@@ -1,6 +1,6 @@
 [package]
 name = "openfold"
-version = "0.1.0"
+version = "0.2.0"
 description = "Desktop editor for Markdown, HTML and edgeless canvas documents"
 authors = ["Saurav Niraula"]
 license = "MIT"

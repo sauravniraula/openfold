@@ -2,12 +2,13 @@ import type { Board, Style } from '../../canvas/board'
 import { flip } from '../../canvas/arrange'
 import { makeDoc } from '../../canvas/CanvasView'
 import { ANCHORS, bendPoint, bendTo, bindPoint, bounds, boxFromPoints, center, fitRings, lineWith, pathRings, resizeTo, resolveBindings, withRoute } from '../../canvas/geometry'
-import { BLENDS, EFFECTS, MAX_PATH_POINTS, MAX_SUBPATH_POINTS, MAX_SUBPATHS, SHAPES, uid, type Blend, type Corners, type Effect, type Gradient, type Bind, type Box, type Dash, type DrawEl, type El, type LineEl, type PathEl, type PathPt, type Pt, type ShapeEl, type ShapeKind, type TextEl } from '../../canvas/model'
+import { BLENDS, EFFECTS, MAX_PATH_POINTS, MAX_SUBPATH_POINTS, MAX_SUBPATHS, readFont, SHAPES, uid, type Blend, type Corners, type Effect, type Gradient, type Bind, type Box, type Dash, type DrawEl, type El, type LineEl, type PathEl, type PathPt, type Pt, type ShapeEl, type ShapeKind, type TextEl } from '../../canvas/model'
 import { hasCorners, textArea } from '../../canvas/outline'
 import { penStyle, togglePoint } from '../../canvas/pen'
 import { GRID, snapMove } from '../../canvas/snap'
 import { fitText, measureText, TEXT_PAD, textBox, textHeight } from '../../canvas/svg'
 import { base64 } from '../export'
+import { knownFont, useFonts } from '../fonts'
 import { cut } from './context'
 import { describeLinks, LINK_FIELDS, putLinks, type LinkFields } from './links'
 import { absolutePath, choice, flag, list, number, object, text, type Schema } from './schema'
@@ -33,7 +34,7 @@ type Point = number[] | { x: number; y: number; in?: Pt; out?: Pt; smooth?: bool
 type Route = 'straight' | 'curve' | 'elbow'
 export interface Fields extends LinkFields {
   name?: string; x?: number; y?: number; width?: number; height?: number; rotation?: number; opacity?: number; locked?: boolean; hidden?: boolean
-  text?: string; font_size?: number; text_color?: string; text_align?: 'left' | 'center' | 'right'; bold?: boolean
+  text?: string; font_size?: number; text_color?: string; text_align?: 'left' | 'center' | 'right'; bold?: boolean; font?: string
   fill?: string; stroke?: string; stroke_width?: number; dash?: Dash; radius?: number; corner_radii?: number[]; stroke_align?: 'inside' | 'center' | 'outside'
   gradient?: { type?: Gradient['type']; angle?: number; stops: { at: number; color: string }[] }; blend?: Blend
   effects?: { type: string; x?: number; y?: number; blur?: number; spread?: number; color?: string; opacity?: number }[]; flip?: 'none' | 'horizontal' | 'vertical' | 'both'
@@ -71,7 +72,7 @@ export const FIELDS: Record<string, Schema> = {
   locked: flag('Locked elements cannot be changed or selected by clicking.'), hidden: flag('Hidden elements are not drawn or exported.'),
   text: text('Text of a shape, sticky or text element. It wraps to the width.'),
   font_size: number('Text size.', 1, 2000), text_color: color('Text color, such as "#1f2430".'),
-  text_align: choice('Text alignment.', ['left', 'center', 'right']), bold: flag('Bold text.'),
+  text_align: choice('Text alignment.', ['left', 'center', 'right']), bold: flag('Bold text.'), font: text('Font family of the text, such as "Georgia". list_fonts has the names, change_fonts adds more. Empty for the usual font.'),
   fill: color('Fill color of a shape, path, sticky or frame, such as "#dbe7ff". Shapes and paths also accept "none". A path only shows it while closed.'),
   stroke: color('Color of an outline, line, path or drawing.'), stroke_width: number('In board units. 0 removes the outline of a shape or closed path; anything else is at least 0.5.', 0, 1000),
   dash: choice('Line style of shapes, paths, lines and arrows.', ['solid', 'dashed', 'dotted']), radius: number('Corner radius in board units, of a rectangle, frame, image, path or any shape with straight sides. A rectangle has 6 when new; use 24 for a rounded one like in the toolbar.', 0),
@@ -101,7 +102,7 @@ export const FIELDS: Record<string, Schema> = {
 }
 
 const COMMON = ['name', 'opacity', 'blend', 'locked', 'hidden'], BOX = ['x', 'y', 'width', 'height', 'rotation', 'in_frame']
-const TEXT = ['text', 'font_size', 'text_color', 'text_align', 'bold'], PAINT = ['stroke', 'stroke_width']
+const TEXT = ['text', 'font_size', 'text_color', 'text_align', 'bold', 'font'], PAINT = ['stroke', 'stroke_width']
 const SHAPE = [...BOX, ...TEXT, 'fill', 'gradient', ...PAINT, 'stroke_align', 'dash', 'flip', 'effects'], LINE = ['from', 'to', 'arrows', 'route', 'bend', ...PAINT, 'dash', 'effects'], CARD = [...BOX, 'content', 'path']
 const ACCEPTS: Record<string, string[]> = {
   ...Object.fromEntries(Object.keys(SHAPE_OF).map((name) => [name, hasCorners(SHAPE_OF[name]) ? [...SHAPE, 'radius'] : SHAPE])), rectangle: [...SHAPE, 'radius', 'corner_radii'],
@@ -204,23 +205,32 @@ const sameStroke = (e: DrawEl, pts: number[][]) =>
   pts.length === e.points.length && e.points.every(([x, y, p], i) => near({ x: e.x + x * e.w, y: e.y + y * e.h }, { x: pts[i][0], y: pts[i][1] }) && Math.abs(p - (pts[i][2] ?? 0.5)) < 0.006)
 
 /** What the inspector does when the size or weight of a text changes: lines that fitted keep fitting. */
-function restyle(e: TextEl, fontSize: number, bold?: boolean): TextEl {
-  const widest = (size: number, b?: boolean) => Math.max(...e.text.split('\n').map((l) => measureText(l, size, b)))
-  const scaled = (e.w * fontSize) / e.fontSize, w = widest(e.fontSize, e.bold) <= e.w + 0.5 ? Math.max(scaled, Math.ceil(widest(fontSize, bold)) + 2) : scaled
-  return { ...e, fontSize, bold, ...resizeTo(e, e.rotation, 'se', { w, h: textHeight(e.text, w, fontSize, bold) }) }
+function restyle(e: TextEl, { fontSize, bold, font }: TextEl): TextEl {
+  const widest = (size: number, b?: boolean, f?: string) => Math.max(...e.text.split('\n').map((l) => measureText(l, size, b, f)))
+  const scaled = (e.w * fontSize) / e.fontSize, w = widest(e.fontSize, e.bold, e.font) <= e.w + 0.5 ? Math.max(scaled, Math.ceil(widest(fontSize, bold, font)) + 2) : scaled
+  return { ...e, fontSize, bold, font, ...resizeTo(e, e.rotation, 'se', { w, h: textHeight(e.text, w, fontSize, bold, font) }) }
 }
 /** Refits an element to its new words as the interface does, but keeps every number the caller gave. */
 function reword<E extends Extract<El, { text: string }>>(e: E, next: E, f: Fields): E {
-  const restyled = next.fontSize !== e.fontSize || !!next.bold !== !!e.bold
+  const restyled = next.fontSize !== e.fontSize || !!next.bold !== !!e.bold || next.font !== e.font
   let n = next
   if (n.type === 'text') {
     if (f.width === undefined) {
-      const old = { ...n, text: e.text, fontSize: e.fontSize, bold: e.bold } as TextEl, styled = restyled ? restyle(old, n.fontSize, n.bold) : old
+      const old = { ...n, text: e.text, fontSize: e.fontSize, bold: e.bold, font: e.font } as TextEl, styled = restyled ? restyle(old, n) : old
       n = (n.text === e.text ? styled : fitText(styled, { ...styled, text: n.text })) as E & TextEl
     }
     n = refit(n) as typeof n
   } else if (f.height === undefined && (restyled || n.text !== e.text)) n = fitText(e, n)
   return { ...n, ...(f.x !== undefined ? { x: next.x } : {}), ...(f.y !== undefined ? { y: next.y } : {}) }
+}
+
+/** A font that is not here would show as another one without anyone noticing. Keeping what an element has is always fine. */
+function fontFor(name: string, at: string): string | undefined {
+  const font = readFont(name)
+  if (!font || !useFonts.getState().system.length) return font
+  const known = knownFont(font)
+  if (!known) throw new Error(`${at2(at, 'font')}: "${font}" is not available. list_fonts has the names, and change_fonts can add one from Google Fonts or a file.`)
+  return known
 }
 
 /** Applies checked fields to an element. Text keeps its measured height. */
@@ -238,6 +248,7 @@ export function change(e: El, f: Fields, at: string, find: Find): El {
   if (f.locked !== undefined) n.locked = f.locked || undefined
   if (f.hidden !== undefined) n.hidden = f.hidden || undefined
   if (f.bold !== undefined) n.bold = f.bold || undefined
+  if (f.font !== undefined) n.font = fontFor(f.font, at)
   put('fill', f.fill); put('stroke', f.stroke); put('dash', f.dash); put('radius', f.radius)
   if (f.radius !== undefined && n.radii) n.radii = undefined
   if (f.corner_radii) n.radii = f.corner_radii as Corners
@@ -270,10 +281,10 @@ export function change(e: El, f: Fields, at: string, find: Find): El {
   }
   if (next.type === 'text' && f.text !== undefined && !next.text.trim()) throw new Error(`${at2(at, 'text')} must not be empty, because nothing would show. Use delete_elements to remove a text.`)
   if (next.type === 'line') next = reroute(next, f, at, find)
-  else if ('text' in next && 'text' in e && [f.text, f.font_size, f.bold, f.width, f.height].some((v) => v !== undefined)) next = reword(e, next as typeof e, f)
+  else if ('text' in next && 'text' in e && [f.text, f.font_size, f.bold, f.font, f.width, f.height].some((v) => v !== undefined)) next = reword(e, next as typeof e, f)
   return same(e, next) ? e : next
 }
-export const refit = (e: El): El => (e.type === 'text' ? { ...e, h: textHeight(e.text, e.w, e.fontSize, e.bold) } : e)
+export const refit = (e: El): El => (e.type === 'text' ? { ...e, h: textHeight(e.text, e.w, e.fontSize, e.bold, e.font) } : e)
 /** An unchanged element must keep its identity, or it would cost an undo step that does nothing. */
 export const same = (a: El, b: El) => {
   const p = a as unknown as Record<string, unknown>, q = b as unknown as Record<string, unknown>
@@ -382,7 +393,7 @@ export function describe(e: El, z: number, full: boolean, alone = false): Record
   if (e.type === 'doc') Object.assign(out, { content: clip(e.content, full ? FULL : PREVIEW), content_characters: e.content.length })
   if (full) {
     out.opacity = e.opacity
-    if ('fontSize' in e) Object.assign(out, { font_size: e.fontSize, text_color: e.color, text_align: e.align, bold: !!e.bold })
+    if ('fontSize' in e) Object.assign(out, { font_size: e.fontSize, text_color: e.color, text_align: e.align, bold: !!e.bold, ...(e.font ? { font: e.font } : {}) })
     if ('fill' in e) out.fill = e.fill
     if ('stroke' in e) Object.assign(out, { stroke: e.stroke, stroke_width: e.strokeWidth })
     if ('dash' in e) out.dash = e.dash

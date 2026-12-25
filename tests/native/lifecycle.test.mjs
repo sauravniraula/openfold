@@ -90,7 +90,6 @@ native('keeps documents in one folder of its own', {}, async (app) => {
   const library = join(app.data, NAME), rows = () => app.eval(`[...document.querySelectorAll('.workspace-row')].map((r) => r.getAttribute('aria-label'))`)
   const shows = (want) => until(`rows ${want}`, async () => JSON.stringify(await rows()) === JSON.stringify(want))
   assert.ok(existsSync(library), 'made at the first start')
-  assert.ok((await app.menu('Open Folder…', true)).error, 'its place cannot be changed')
   await app.menu('New Markdown Document'); await tabs(app, ['Untitled note.md']); await shows(['Untitled note.md'])
   await sleep(400); await app.type('kept '); await app.menu('Save'); await tabs(app, ['Untitled note.md'])
   assert.match(read(join(library, 'Untitled note.md')), /^kept #/)
@@ -116,6 +115,37 @@ native('keeps documents in one folder of its own', {}, async (app) => {
   await app.type('moved '); await app.menu('Save'); await tabs(app, ['Untitled note.md'])
   assert.match(read(join(library, 'Ideas/Untitled note.md')), /moved/)
   assert.ok(!existsSync(join(library, 'Untitled note.md')))
+
+  // To another folder, files and open tab included, and there again after a restart.
+  const other = join(app.data, 'Elsewhere')
+  mkdirSync(other)
+  await app.menu('Change Library Folder…'); await app.choose(other); await app.answer('Cancel')
+  assert.ok(existsSync(join(library, 'Ideas')), 'cancelled')
+  await app.menu('Change Library Folder…'); await app.choose(other); await app.answer('Move Files')
+  await until('the files', () => existsSync(join(other, 'Ideas/Untitled note.md')) && !existsSync(join(library, 'Ideas')))
+  await app.type('again '); await app.menu('Save'); await tabs(app, ['Untitled note.md'])
+  assert.match(read(join(other, 'Ideas/Untitled note.md')), /again/)
+  await app.stop()
+  const next = await App.start({ data: app.data })
+  try {
+    assert.equal((await next.run('return window.api.library()')).path, other)
+    // A folder that is gone is not made again.
+    rmSync(other, { recursive: true })
+    assert.match(await next.run('return window.api.library().then(() => "", String)'), /can’t be found/)
+    assert.ok(!existsSync(other))
+  } finally { await next.stop() }
+})
+
+native('files of the first version move into the app’s own folder', (dir) => {
+  mkdirSync(join(dir, 'Documents', NAME), { recursive: true })
+  const plan = put(join(dir, 'Documents', NAME), 'plan.md', '# Plan')
+  put(dir, 'recent.json', JSON.stringify([{ path: plan, opened: Date.now() }]))
+  return { data: dir }
+}, async (app) => {
+  await until('the file', () => app.eval(`!!document.querySelector('.workspace-row[aria-label="plan.md"]')`))
+  assert.equal(read(join(app.data, NAME, 'plan.md')), '# Plan')
+  assert.ok(!existsSync(join(app.data, 'Documents', NAME)))
+  assert.deepEqual((await app.run('return window.api.recentFiles()')).map((r) => r.path), [join(app.data, NAME, 'plan.md')])
 })
 
 native('saves without losing anyone’s changes', (dir) => ({ args: ['a.md', 'dos.md', 'locked.md'], cwd: (put(dir, 'a.md', 'one\n'), put(dir, 'dos.md', 'x\r\ny\r\n'), chmodSync(put(dir, 'locked.md', 'keep\n'), 0o444), dir) }), async (app, dir) => {
@@ -268,6 +298,35 @@ native('stays running in the background when asked to', {}, async (app) => {
   await until('the window', async () => (await app.info()).visible)
   await until('the icon to go', async () => (await app.info()).tray === 0)
   assert.equal(existsSync(plist), false)
+})
+
+native('adds a font file, shows and measures text in it, and keeps it', {}, async (app) => {
+  await app.menu('New Canvas')
+  await until('a board', () => app.eval(`!!document.querySelector('.canvas')`))
+  const { system } = await app.run('return window.api.fontList()')
+  assert.ok(system.includes('Helvetica') && system.includes('Courier New') && !system.some((n) => n.startsWith('.')), 'the installed fonts are listed')
+  // A copy under a name of its own, so that nothing on this Mac can stand in for it.
+  const file = join(app.data, 'Own.ttf'), bytes = readFileSync('/System/Library/Fonts/Supplemental/Courier New.ttf')
+  const own = Buffer.from(bytes.toString('latin1').replaceAll('C\0o\0u\0r\0i\0e\0r\0 \0N\0e\0w', 'O\0p\0e\0n\0f\0o\0l\0d\0 \0O\0w').replaceAll('Courier New', 'Openfold Ow'), 'latin1')
+  writeFileSync(file, own)
+  await app.run('window.picked = window.api.fontImport(); return true')
+  await app.choose(file)
+  assert.deepEqual(await app.run('return window.picked'), ['Openfold Ow'])
+  assert.deepEqual((await app.run('return window.api.fontList()')).added.map((f) => [f.family, f.source, f.faces.length]), [['Openfold Ow', 'file', 1]])
+  const svg = (font) => `<svg xmlns="http://www.w3.org/2000/svg" width="300" height="40"><text x="5" y="28" font-size="24" font-family="'${font}', sans-serif">iiii WWWW</text></svg>`
+  const png = (font) => app.run(`return [...await window.api.svgToPng(${JSON.stringify(svg(font))}, 1)].join()`)
+  assert.equal(await png('Openfold Ow'), await png('Courier New'))
+  assert.notEqual(await png('Openfold Ow'), await png('No Such Font'))
+  // It is there again after a restart, in the page and in the frame that measures text.
+  await app.stop()
+  const again = await App.start({ data: app.data })
+  try {
+    const has = (doc) => `[...${doc}.fonts].some((f) => f.family.includes('Openfold Ow') && f.status === 'loaded')`
+    await until('the font in the page', () => again.eval(has('document')))
+    await until('the font in the measuring frame', () => again.eval(`[...document.querySelectorAll('iframe[aria-hidden]')].some((i) => ${has('i.contentDocument')})`))
+    await again.run(`await window.api.fontRemove('Openfold Ow'); return true`)
+    assert.deepEqual((await again.run('return window.api.fontList()')).added, [])
+  } finally { await again.stop() }
 })
 
 // Only here: the web view of macOS has missed style changes that the one in the interface tests notices.

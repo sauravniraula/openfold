@@ -44,6 +44,19 @@ fn add(file: &Path, path: &Path, now: u64) -> Reply<()> {
     files::write_atomic(file, &serde_json::to_vec(&all).map_err(|e| e.to_string())?)
 }
 
+/// Entries inside a folder that moved keep working.
+pub fn follow(file: &Path, from: &Path, to: &Path) {
+    let _one_at_a_time = WRITING.lock().unwrap();
+    let mut all = read(file);
+    for o in &mut all {
+        if let Ok(inner) = o.path.strip_prefix(from) {
+            o.path = to.join(inner);
+        }
+    }
+    // The list is a convenience, so failing to update it stops nothing.
+    let _ = serde_json::to_vec(&all).map(|b| files::write_atomic(file, &b));
+}
+
 /// Files that were moved or deleted are left out, but come back if the file does, on an external disk for example.
 fn shown(all: Vec<Opened>, home: Option<&Path>) -> Vec<Recent> {
     let known = all.into_iter().filter_map(|o| Some((files::kind_of(&o.path)?, o))).filter(|(_, o)| o.path.is_file());

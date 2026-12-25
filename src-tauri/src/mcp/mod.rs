@@ -203,8 +203,15 @@ fn changed(app: &AppHandle) -> Reply<Status> {
     Ok(status)
 }
 
-/// The two commands below take any path, so they only work while an agent waits for an answer.
-fn agent_path(mcp: &Mcp, path: &str) -> Reply<PathBuf> {
+impl Mcp {
+    /// Whether an agent waits for an answer.
+    pub fn busy(&self) -> bool {
+        self.hub.busy()
+    }
+}
+
+/// The commands below take any path, so they only work while an agent waits for an answer.
+pub fn agent_path(mcp: &Mcp, path: &str) -> Reply<PathBuf> {
     if !mcp.hub.busy() {
         return Err("Only a connected agent can name a path.".into());
     }
@@ -224,6 +231,12 @@ pub fn mcp_open_path(mcp: State<Mcp>, state: State<AppState>, path: String) -> R
 #[tauri::command(async)]
 pub fn mcp_read_file(mcp: State<Mcp>, path: String) -> Reply<tauri::ipc::Response> {
     read_image(&agent_path(&mcp, &path)?).map(tauri::ipc::Response::new)
+}
+
+/// Adds a font file and returns the names of its families.
+#[tauri::command(async)]
+pub fn mcp_add_font(app: AppHandle, mcp: State<Mcp>, path: String) -> Reply<Vec<String>> {
+    crate::typefaces::add_path(&app, agent_path(&mcp, &path)?)
 }
 
 fn read_image(path: &Path) -> Reply<Vec<u8>> {

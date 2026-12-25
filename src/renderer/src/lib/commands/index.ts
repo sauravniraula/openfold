@@ -1,13 +1,14 @@
 import { boardCommands } from './board'
 import { documentCommands } from './documents'
 import { fileCommands } from './files'
+import { fontCommands } from './fonts'
 import type { Command } from './schema'
 import { shapeCommands } from './shapes'
 
 export type { Command } from './schema'
 
 /** Everything a person can do in the app, for callers that cannot see the screen. */
-export const commands: Command[] = [...documentCommands, ...boardCommands, ...shapeCommands, ...fileCommands]
+export const commands: Command[] = [...documentCommands, ...boardCommands, ...shapeCommands, ...fontCommands, ...fileCommands]
 
 const byName = new Map(commands.map((c) => [c.name, c]))
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e))

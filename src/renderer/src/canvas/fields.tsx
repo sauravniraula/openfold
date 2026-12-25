@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState } from 'react'
+import { useLayoutEffect, useRef, useState, type RefObject } from 'react'
 import { flushSync } from 'react-dom'
 import { byPointer } from './Toolbar'
 
@@ -67,15 +67,8 @@ const parseHex = (s: string) => {
 
 const ARROWS: Record<string, number> = { ArrowLeft: -2, ArrowRight: 2, ArrowUp: -1, ArrowDown: 1 }
 
-/**
- * One row that shows a colour and opens a popover to change it.
- * `onPick` runs when the custom picker opens; `live` marks the stream of changes it then sends.
- */
-export function Color({ label, value, onChange, onPick, none }: { label: string; value: string | null; onChange: (v: string, live?: boolean) => void; onPick: () => void; none?: boolean }) {
-  const [open, setOpen] = useState(false)
-  const root = useRef<HTMLDivElement>(null), trigger = useRef<HTMLButtonElement>(null), popup = useRef<HTMLDivElement>(null)
-  const current = value?.toLowerCase(), shown = value === null ? 'Mixed' : current === 'none' ? 'None' : current
-  const swatches = () => [...popup.current!.querySelectorAll<HTMLElement>('.swatches .swatch')]
+/** Places a popup beside the panel it belongs to and closes it on Escape and on a press elsewhere. */
+export function usePopup(open: boolean, setOpen: (open: boolean) => void, root: RefObject<HTMLElement | null>, trigger: RefObject<HTMLElement | null>, popup: RefObject<HTMLElement | null>, focus: () => void): void {
   useLayoutEffect(() => {
     if (!open) return
     // Beside the panel, which would clip it, and level with its row.
@@ -85,7 +78,7 @@ export function Color({ label, value, onChange, onPick, none }: { label: string;
       p.style.top = `${Math.max(8, Math.min(trigger.current!.getBoundingClientRect().top - 12, window.innerHeight - p.offsetHeight - 12))}px`
     }
     place()
-    if (!byPointer()) (popup.current!.querySelector<HTMLElement>('[aria-pressed=true]') ?? swatches()[0]).focus()
+    focus()
     const outside = (e: PointerEvent) => {
       if (root.current!.contains(e.target as Node)) return
       // A half-typed value is applied on blur, which closing first would skip.
@@ -112,7 +105,20 @@ export function Color({ label, value, onChange, onPick, none }: { label: string;
       window.removeEventListener('resize', place)
       window.removeEventListener('scroll', place, true)
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open])
+}
+
+/**
+ * One row that shows a colour and opens a popover to change it.
+ * `onPick` runs when the custom picker opens; `live` marks the stream of changes it then sends.
+ */
+export function Color({ label, value, onChange, onPick, none }: { label: string; value: string | null; onChange: (v: string, live?: boolean) => void; onPick: () => void; none?: boolean }) {
+  const [open, setOpen] = useState(false)
+  const root = useRef<HTMLDivElement>(null), trigger = useRef<HTMLButtonElement>(null), popup = useRef<HTMLDivElement>(null)
+  const current = value?.toLowerCase(), shown = value === null ? 'Mixed' : current === 'none' ? 'None' : current
+  const swatches = () => [...popup.current!.querySelectorAll<HTMLElement>('.swatches .swatch')]
+  usePopup(open, setOpen, root, trigger, popup, () => { if (!byPointer()) (popup.current!.querySelector<HTMLElement>('[aria-pressed=true]') ?? swatches()[0]).focus() })
   const swatch = (c: string, title: string, name: string) => (
     <button key={c} className={`swatch ${c === 'none' ? 'none' : ''}`} style={c === 'none' ? undefined : { background: c }} title={title} aria-label={name} aria-pressed={current === c} onClick={() => { if (current !== c) onChange(c) }} />
   )

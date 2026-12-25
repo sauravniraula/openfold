@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSy
 import { tmpdir } from 'node:os'
 import { basename, dirname, join } from 'node:path'
 import { build } from 'vite'
-import type { DocKind, Entry, ExportFormat, McpStatus, McpTool, MenuCommand, OpenedFile } from '../../src/shared/api'
+import type { AddedFont, DocKind, Entry, ExportFormat, McpStatus, McpTool, MenuCommand, OpenedFile } from '../../src/shared/api'
 import { kindFromName } from '../../src/shared/api'
 
 /**
@@ -33,6 +33,10 @@ export class Harness {
   readonly mcpAnswers: { id: number; allow: boolean }[] = []
   /** The library. Without one the sidebar starts hidden and new documents stay in their tab, so most tests need no files. */
   library: string | null = null
+  /** The next answer to changing the library: the folder picked, and whether to move the files. Null cancels. */
+  nextLibrary: { path: string; move: boolean } | null = null
+  /** The app's own folder, when the library was changed to another one. */
+  defaultLibrary: string | null = null
   /** Every folder listing the page asked for, newest last. */
   readonly listed: string[] = []
   /** Milliseconds each listing takes, to see the loading states. */
@@ -45,6 +49,13 @@ export class Harness {
   tools: McpTool[] = []
   /** How often the page asked for the window to come forward. */
   shown = 0
+  /** Installed font families, and those added to the app. Every added file holds the interface font. */
+  systemFonts: string[] = ['Courier New', 'Georgia', 'Times New Roman']
+  addedFonts: AddedFont[] = []
+  /** Families in the files that the next font dialog picks. */
+  pickedFonts: string[] = []
+  /** Google Fonts cannot be reached while this is set. */
+  fontFailure: string | null = null
   private recent: string[] = []
   private previews = new Map<string, { html: string; dir: string | null }>()
   private dropped = new Map<string, string>()
@@ -72,7 +83,36 @@ export class Harness {
       writeFileSync(path, content)
       return path
     }
+    const addFont = (family: string, source: 'file' | 'google') => {
+      const faces = [400, 700].map((w) => ({ file: `${family}-${w}.ttf`, from: w, to: w, italic: false }))
+      this.addedFonts = [...this.addedFonts.filter((f) => f.family !== family), { family, source, faces }]
+      return family
+    }
+    const info = () => ({ path: this.library!, name: basename(this.library!), isDefault: !this.defaultLibrary })
+    const change = (path: string | null, move: boolean) => {
+      const from = this.library!, to = path ?? this.defaultLibrary!
+      mkdirSync(to, { recursive: true })
+      const names = move ? readdirSync(from) : [], taken = names.find((n) => existsSync(join(to, n)))
+      if (taken) throw new Error(`The new folder already has something named “${taken}”, so nothing was moved.`)
+      names.forEach((n) => renameSync(join(from, n), join(to, n)))
+      this.defaultLibrary = path ? (this.defaultLibrary ?? from) : null
+      this.library = to
+      return { moved: move ? from : null, library: info() }
+    }
     const calls: Record<string, (...a: never[]) => unknown> = {
+      fontList: () => ({ system: this.systemFonts, added: this.addedFonts }),
+      fontFile: () => readFileSync('src/renderer/src/fonts/schibsted-grotesk-latin-wght-normal.woff2').toString('base64'),
+      fontImport: () => this.pickedFonts.map((f) => addFont(f, 'file')),
+      fontRemove: (family: string) => { this.addedFonts = this.addedFonts.filter((f) => f.family !== family) },
+      fontCatalog: () => {
+        if (this.fontFailure) throw new Error(this.fontFailure)
+        return [{ family: 'Roboto', category: 'Sans Serif' }, { family: 'Lobster', category: 'Display' }, { family: 'Lobster Two', category: 'Display' }, ...Array.from({ length: 1500 }, (_, i) => ({ family: `Family ${i}`, category: 'Serif' }))]
+      },
+      fontGoogle: (family: string) => {
+        if (this.fontFailure) throw new Error(this.fontFailure)
+        return addFont(family, 'google')
+      },
+      mcpAddFont: (path: string) => [addFont(basename(path).replace(/\.[^.]+$/, ''), 'file')],
       save: ({ path, name, kind, content, choose, quiet }: { path: string | null; name: string; kind: DocKind; content: string; choose: boolean; quiet?: boolean }) => {
         this.saves.push({ path, quiet: !!quiet })
         if (quiet && this.quietError) throw new Error(this.quietError)
@@ -89,8 +129,13 @@ export class Harness {
       library: () => {
         if (!this.library) throw new Error('This test has no library.')
         mkdirSync(this.library, { recursive: true })
-        return { path: this.library, name: basename(this.library) }
+        return info()
       },
+      libraryChange: (toDefault: boolean) => {
+        const next = this.nextLibrary
+        return next && change(toDefault ? null : next.path, next.move)
+      },
+      mcpSetLibrary: (path: string | null, move: boolean) => change(path, move),
       createDocument: (parent: string, name: string, kind: DocKind, content: string) => entry(add(parent, name, kind, content)),
       listDir: async (path: string) => {
         this.listed.push(path)
@@ -199,7 +244,7 @@ export class Harness {
           openExternal: (u: string) => void native('openExternal', u),
           setDirty: () => {}, setTheme: () => {}, setAutoSave: () => {}, finishClose: () => {}, closeWindow: () => {},
           onCommand: on('command'), onOpenFile: on('open-file'), onCloseRequest: on('close-request'),
-          ...Object.fromEntries(['library', 'listDir', 'createEntry', 'createDocument', 'renameEntry', 'moveEntry', 'trashEntry', 'confirmTrash', 'openPath', 'revealEntry', 'mcpRegister', 'mcpOpenPath', 'showWindow', 'recentFiles', 'noteRecent', 'openRecent']
+          ...Object.fromEntries(['fontList', 'fontImport', 'fontRemove', 'fontCatalog', 'fontGoogle', 'mcpAddFont', 'library', 'libraryChange', 'mcpSetLibrary', 'listDir', 'createEntry', 'createDocument', 'renameEntry', 'moveEntry', 'trashEntry', 'confirmTrash', 'openPath', 'revealEntry', 'mcpRegister', 'mcpOpenPath', 'showWindow', 'recentFiles', 'noteRecent', 'openRecent']
             .map((name) => [name, (...a: unknown[]) => native(name, ...a)])),
           dropEntry: async (path: string, clientX: number, clientY: number) => {
             const name = path.split('/').pop()!, bytes = Uint8Array.from(atob(await native('readEntry', path)), (c) => c.charCodeAt(0))
@@ -208,6 +253,7 @@ export class Harness {
             document.elementFromPoint(clientX, clientY)!.dispatchEvent(new DragEvent('drop', { bubbles: true, cancelable: true, clientX, clientY, dataTransfer }))
           },
           onWorkspaceChange: on('workspace-change'),
+          fontFile: async (file: string) => Uint8Array.from(atob(await native('fontFile', file)), (c) => c.charCodeAt(0)),
           mcpReadFile: async (path: string) => Uint8Array.from(atob(await native('mcpReadFile', path)), (c) => c.charCodeAt(0)),
           mcpWritePath: (path: string, data: Uint8Array | string, overwrite: boolean) => native('mcpWritePath', path, b64(data), overwrite),
           onMcpCall: on('mcp-call'),
@@ -364,7 +410,7 @@ export class Harness {
 
   /** Bundles a module of the interface and puts its exports on `window[name]`, for tests that call it directly. */
   async load(module: string, name: string) {
-    const lib = await build({ configFile: false, logLevel: 'silent', build: { write: false, lib: { entry: join(__dirname, '../../src/renderer/src', module), formats: ['iife'], name } } })
+    const lib = await build({ configFile: false, logLevel: 'silent', define: { 'process.env.NODE_ENV': '"production"' }, build: { write: false, lib: { entry: join(__dirname, '../../src/renderer/src', module), formats: ['iife'], name } } })
     const { output } = (Array.isArray(lib) ? lib[0] : lib) as { output: { code: string }[] }
     await this.page.evaluate(`${output[0].code};globalThis.${name} = ${name}`)
   }

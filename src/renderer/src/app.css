@@ -309,6 +309,25 @@ main > section { position: absolute; inset: 0 0 var(--inset); }
 .num:focus-within { outline: 2px solid var(--accent); outline-offset: -1px; box-shadow: none; }
 .row .num { flex: none; width: 107px; margin: 0 5px; }
 
+/* The list of fonts opens beside the panel, like colours. */
+.font .color-value { width: 100%; padding: 0 8px; }
+.font .grow, .font-row .grow { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: left; }
+.font-popup { position: fixed; width: 270px; padding: 8px; font-weight: 400; }
+.font-popup .num input:focus-visible { outline: none; }
+.font-popup .num .lucide { flex: none; color: var(--muted); }
+.font-popup > .muted { margin: 8px 6px 0; }
+.font-list { overflow-y: auto; margin: 6px -4px 0; padding: 0 4px; }
+.font-list > div { position: relative; }
+.font-list h3, .font-row { position: absolute; left: 0; right: 0; margin: 0; padding: 0 6px; display: flex; align-items: center; gap: 6px; }
+.font-list h3 { align-items: flex-end; padding-bottom: 5px; }
+.font-list > .muted { margin: 10px 6px; }
+.font-row { border-radius: 6px; font-size: 14px; line-height: 1.4; }
+.font-row.at { background: var(--hover); }
+.font-row .check { flex: none; width: 14px; display: flex; }
+.font-row > .lucide { flex: none; color: var(--muted); }
+.font-row button { flex: none; width: 24px; height: 24px; padding: 0; color: var(--muted); }
+.font-popup .font-add { width: calc(100% + 16px); margin: 8px -8px -8px; padding: 0 14px; height: 38px; gap: 8px; justify-content: flex-start; border-top: 1px solid var(--line); border-radius: 0 0 11px 11px; }
+
 /* One row per colour. The popover opens beside the panel; Inspector.tsx places it. */
 .color { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; align-items: center; }
 .color-value { justify-content: flex-start; gap: 8px; height: var(--control); padding: 0 8px 0 5px; border-radius: 6px; background: var(--field); font-variant-numeric: tabular-nums; }
@@ -618,6 +637,8 @@ main[data-size='small'] .segmented button span { display: none; }
   .art-shape { transition: transform var(--slow) var(--ease); }
   .art-guide { transition: opacity var(--fast) 80ms; }
   .tree .skeleton::before { animation: wait 1.2s ease-in-out infinite alternate; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  .spin { animation: spin 900ms linear infinite; }
   @keyframes rise { from { opacity: 0; transform: translateY(6px); } }
   @keyframes drop { from { opacity: 0; transform: translateY(-4px); } }
   @keyframes appear { from { opacity: 0; } }

@@ -17,7 +17,7 @@ import { activate, activeDoc, closeAll, closeDoc, exportDoc, setAutoSave, openDi
 import { togglePanel, usePanels, visible } from './lib/panels'
 import { loadRecent, useRecent } from './lib/recent'
 import { setTheme, THEMES, useTheme, type Theme } from './lib/theme'
-import { attempt, createDoc, toggleSidebar, useWorkspace } from './lib/workspace'
+import { attempt, changeLibrary, createDoc, toggleSidebar, useWorkspace } from './lib/workspace'
 
 const KINDS: [DocKind, string, string][] = [
   ['canvas', 'Canvas', 'Edgeless board for shapes, drawing and documents'],
@@ -51,6 +51,7 @@ function run(cmd: MenuCommand) {
     case 'undo': case 'redo': return history(cmd)
     case 'toggle-sidebar': return toggleSidebar()
     case 'toggle-layers': case 'toggle-properties': dropFocus(); return togglePanel(cmd === 'toggle-layers' ? 'layers' : 'properties')
+    case 'change-library': return void attempt(changeLibrary())
     case 'mcp-settings': return useMcp.setState({ open: true })
     case 'theme-system': case 'theme-light': case 'theme-dark': return setTheme(cmd.slice(6) as Theme)
   }

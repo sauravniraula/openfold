@@ -1,5 +1,6 @@
 import { createRoot } from 'react-dom/client'
 import type { Api } from '../../shared/api'
+import { loadFonts } from './lib/fonts'
 import { openLinksOutside } from './lib/links'
 import { useDocs } from './lib/docs'
 import { startTheme } from './lib/theme'
@@ -17,6 +18,7 @@ async function start() {
     bridgeFileDrops()
   }
   startTheme()
+  void loadFonts()
   window.api.setAutoSave(useDocs.getState().autoSave)
   openLinksOutside()
   const { App } = await import('./App')

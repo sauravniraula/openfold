@@ -58,7 +58,13 @@ interface Paint {
 }
 /** The drawing is mirrored inside its box. Text in it never is. */
 interface Flip { flipX?: boolean; flipY?: boolean }
-export interface TextStyle { text: string; fontSize: number; color: string; align: 'left' | 'center' | 'right'; bold?: boolean }
+export interface TextStyle { text: string; fontSize: number; color: string; align: 'left' | 'center' | 'right'; bold?: boolean; /** A font family. Without one, the font of the interface is used. */ font?: string }
+
+/** A family name that is safe to put into CSS and SVG, or none. */
+export function readFont(v: unknown): string | undefined {
+  // eslint-disable-next-line no-control-regex
+  return typeof v === 'string' ? v.replace(/[\u0000-\u001f"'\\,;{}<>]/g, '').trim().slice(0, 100) || undefined : undefined
+}
 
 export interface ShapeEl extends Base, Paint, TextStyle, Flip { type: 'shape'; shape: ShapeKind; radius: number; radii?: Corners }
 export interface StickyEl extends Base, TextStyle { type: 'sticky'; fill: string }
@@ -232,13 +238,13 @@ const radiusOf = (e: Raw) => (isNum(e.radius) && e.radius > 0 ? e.radius : undef
 const radiiOf = (e: Raw) => (Array.isArray(e.radii) && e.radii.length === 4 && e.radii.every(isNum) ? (e.radii.map((r: number) => Math.max(0, r)) as Corners) : undefined)
 const textOf = (e: Raw, align: TextStyle['align']) => ({
   text: str(e.text), fontSize: isNum(e.fontSize) && e.fontSize > 0 ? e.fontSize : 16, color: color(e.color, '#1f2430'),
-  align: oneOf<TextStyle['align']>(e.align, ['left', 'center', 'right'], align), bold: e.bold === true || undefined
+  align: oneOf<TextStyle['align']>(e.align, ['left', 'center', 'right'], align), bold: e.bold === true || undefined, font: readFont(e.font)
 })
 const bindOf = (v: unknown): Bind | undefined =>
   isObj(v) && typeof v.id === 'string' && isNum(v.nx) && isNum(v.ny) ? { id: v.id, nx: v.nx, ny: v.ny } : undefined
 
 const TYPE_FIELDS = new Set([
-  'shape', 'radius', 'fill', 'stroke', 'strokeWidth', 'dash', 'text', 'fontSize', 'color', 'align', 'bold', 'points',
+  'shape', 'radius', 'fill', 'stroke', 'strokeWidth', 'dash', 'text', 'fontSize', 'color', 'align', 'bold', 'font', 'points',
   'a', 'b', 'aBind', 'bBind', 'startArrow', 'endArrow', 'route', 'bend', 'via', 'closed', 'src', 'kind', 'title', 'content', 'flipX', 'flipY',
   'radii', 'gradient', 'strokeAlign', 'subpaths', 'mask', 'layout'
 ])

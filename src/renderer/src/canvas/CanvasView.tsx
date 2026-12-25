@@ -707,7 +707,7 @@ export const CanvasView = memo(function CanvasView({ board, active }: { board: B
     const fitText = (x: El, was: El): El => {
       if (x.type !== 'text' || was.type !== 'text') return x
       const fontSize = corner ? Math.max(4, Math.floor(was.fontSize * (x.w / (was.w || 1)) * 100) / 100) : was.fontSize
-      return { ...x, fontSize, h: textHeight(x.text, x.w, fontSize, x.bold) }
+      return { ...x, fontSize, h: textHeight(x.text, x.w, fontSize, x.bold, x.font) }
     }
     if (one) {
       const b = resizeRotated(g.box, one.rotation, g.handle, q, size), next = fitText({ ...one, ...b }, one)
@@ -755,7 +755,7 @@ export const CanvasView = memo(function CanvasView({ board, active }: { board: B
     let next: El
     if (g.before) {
       const cur = board.get().elements.find((x) => x.id === el.id)!
-      const w = Math.max(1, cur.w), h = cur.type === 'text' ? textHeight('', w, cur.fontSize) : Math.max(1, cur.h)
+      const w = Math.max(1, cur.w), h = cur.type === 'text' ? textHeight('', w, cur.fontSize, cur.bold, cur.font) : Math.max(1, cur.h)
       if (w === cur.w && h === cur.h) return true
       next = { ...cur, w, h }
     } else {

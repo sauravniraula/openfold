@@ -2,6 +2,7 @@ import { Eye, Maximize2, MousePointerClick, SquarePen } from 'lucide-react'
 import { memo, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { CodeEditor, HtmlPreview, MarkdownPreview } from '../components/DocumentEditor'
 import { KindIcon } from '../components/icons'
+import { useFonts } from '../lib/fonts'
 import type { Board, Editing } from './board'
 import { alike } from './links'
 import { uid, type DocEl, type El, type TextStyle } from './model'
@@ -46,6 +47,7 @@ function TextEditor({ e, board }: { e: TextualEl; board: Board }) {
     if (fresh.current) board.update(apply)
     else board.commit(apply, `text-${e.id}`)
   }
+  useFonts((s) => s.version)
   const box = textBox(e)
   return (
     <div className="text-editor" data-interactive>
@@ -119,10 +121,11 @@ const looksSame = (a: El, b: El) => a === b || (a.type !== 'line' && (a.rotation
 
 function Drawing({ e, hideText, clip }: { e: El; hideText: boolean; clip?: string }) {
   // Moving an element must not rebuild its markup, which can be megabytes for an image.
-  const last = useRef<{ e: El; hideText: boolean; html: string }>(null)
+  const last = useRef<{ e: El; hideText: boolean; fonts: number; html: string }>(null)
+  const fonts = useFonts((s) => s.version)
   // Two open boards can hold the same element ids.
   const [key] = useState(() => `s${uid().replace(/\W/g, '')}`)
-  if (!last.current || last.current.hideText !== hideText || !looksSame(last.current.e, e)) last.current = { e, hideText, html: elementSvg(e, hideText, key) }
+  if (!last.current || last.current.hideText !== hideText || last.current.fonts !== fonts || !looksSame(last.current.e, e)) last.current = { e, hideText, fonts, html: elementSvg(e, hideText, key) }
   // Browsers skip an SVG with no width or height, which would hide straight lines and dots.
   return <svg width={Math.max(1, e.w)} height={Math.max(1, e.h)} style={{ clipPath: clip }} dangerouslySetInnerHTML={{ __html: last.current.html }} />
 }

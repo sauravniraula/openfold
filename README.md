@@ -8,7 +8,13 @@ Openfold is a desktop editor for three kinds of document:
 
 Documents open in tabs. Changes are saved by themselves about a second after you stop; File > Auto Save turns that off. A dot marks changes that are not saved yet, and Openfold asks before closing anything that has them. It never saves by itself over a file that another app has changed, moved or deleted. Files can be opened from the start screen, the + menu or by dropping them on the window. The window follows the system's light or dark setting; documents and boards keep their own colours.
 
-Everything you make is kept in one folder, `Openfold` in your Documents, which the app creates on first start. Its place is fixed. The sidebar on the left shows what is in it: make documents and folders there, rename them, drag them from one folder to another, drag them onto a board, or move them to the trash. New documents go into the selected folder. It is an ordinary folder, so Finder and other apps can use it too. Save As… and Open… reach files anywhere else.
+Everything you make is kept in one folder, the library. It starts out in the app's own data: `~/Library/Application Support/com.sauravniraula.openfold/Openfold` on a Mac, `~/.local/share/com.sauravniraula.openfold/Openfold` on Linux. **Change Folder…** in the sidebar menu, or File > Change Library Folder…, puts it anywhere else, such as a folder that is synced or backed up, and takes your files along if you want. Programs that remove apps completely may delete the app's data too, so choose a folder of your own if you use one.
+
+The sidebar on the left shows what is in the library: make documents and folders there, rename them, drag them from one folder to another, drag them onto a board, or move them to the trash. New documents go into the selected folder. It is an ordinary folder, so Finder and other apps can use it too; Reveal in Finder in the sidebar menu opens it. Save As… and Open… reach files anywhere else.
+
+## Download
+
+Installers for Macs with Apple silicon and for Linux on x86_64 and ARM64 are on the [releases page](https://github.com/sauravniraula/openfold/releases). The Mac version is also on [openfold.pages.dev](https://openfold.pages.dev).
 
 ## Running
 
@@ -20,6 +26,14 @@ You need Node.js, Rust and the [Tauri prerequisites](https://v2.tauri.app/start/
 npm install
 npm run tauri dev
 ```
+
+## Fonts
+
+Text on boards can use any font that is installed on your computer. The font list in the properties panel also adds your own `.ttf` and `.otf` files, and families from Google Fonts. Those are downloaded once, when you pick them, and work offline from then on. Added fonts are kept in the app, travel inside exported PDF, SVG and HTML files, and can be removed from the same list. A board opened on a computer without its font shows the usual one, and the list says that it is missing.
+
+PDF and PNG files show PingFang, which Apple stores in a format of its own, in another font.
+
+The app only contacts Google when you open the font list or pick a Google font.
 
 ## Testing
 
@@ -44,7 +58,7 @@ node --test --test-concurrency=1 tests/native/*.test.mjs
 npm run tauri build
 ```
 
-This builds an installer for the system it runs on. The app icon is drawn in `build/icon.svg`; `build/icon.png` is the 1024 × 1024 version that the platform icons are generated from.
+This builds an installer for the system it runs on. To publish a release, set the version in `package.json`, `src-tauri/Cargo.toml` and `src-tauri/tauri.conf.json`, describe it in `.github/release-notes.md`, and push a tag such as `v0.2.0`. GitHub then builds, tests and publishes the installers. When it has no Mac free, the release comes out without the `.dmg`; build it on a Mac and add it with `gh release upload`, along with a new `SHA256SUMS.txt`. The app icon is drawn in `build/icon.svg`; `build/icon.png` is the 1024 × 1024 version that the platform icons are generated from.
 
 ## AI apps (MCP)
 
@@ -113,6 +127,8 @@ The Export menu saves the current document as PDF, PNG, SVG or HTML. On a board 
 | HTML | A4 pages | One tall image, 2560 pixels wide | One image of the page inside an SVG file | The document itself; files it links to are not included |
 
 Very large boards are scaled down to fit the limits of PDF pages and PNG images.
+
+On Linux, HTML pages and boards with HTML documents on them cannot be exported as PDF or PNG yet.
 
 ## License
 

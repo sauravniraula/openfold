@@ -4,7 +4,7 @@ use super::client_id::Documents;
 use super::hub::Hub;
 use super::oauth::{now, random, Auth, Form, Progress, Refused, Stop, SCOPE};
 use super::APP;
-use http_body_util::{combinators::BoxBody, BodyExt, Full, Limited};
+use http_body_util::{combinators::BoxBody, BodyExt, Full};
 use hyper::body::{Bytes, Incoming};
 use hyper::header::{self, HeaderMap, HeaderValue};
 use hyper::{Method, Request, Response, StatusCode};
@@ -129,6 +129,19 @@ impl App {
     async fn mcp(&self, request: Request<Incoming>) -> Reply {
         let bearer = single(request.headers(), header::AUTHORIZATION).and_then(|v| v.split_once(' ')).filter(|(scheme, _)| scheme.eq_ignore_ascii_case("bearer"));
         if bearer.is_some_and(|(_, token)| self.auth.accepts(token.trim(), now())) {
+            let size = single(request.headers(), header::CONTENT_LENGTH).and_then(|v| v.parse::<usize>().ok());
+            if size.is_some_and(|size| size > MAX_MESSAGE) {
+                // Hanging up while the client still sends would reset the connection, and it would never see the answer.
+                let mut body = request.into_body();
+                let mut left = 4 * MAX_MESSAGE;
+                let _ = tokio::time::timeout(Duration::from_secs(10), async {
+                    while let Some(Ok(frame)) = body.frame().await {
+                        left = left.saturating_sub(frame.data_ref().map_or(0, Bytes::len));
+                        if left == 0 { break }
+                    }
+                }).await;
+                return text(StatusCode::PAYLOAD_TOO_LARGE, "The message is too large");
+            }
             return self.mcp.handle(request).await;
         }
         let problem = if request.headers().contains_key(header::AUTHORIZATION) { r#"error="invalid_token", "# } else { "" };
@@ -213,14 +226,29 @@ fn invalid(code: &'static str, text: &str) -> Refused {
     Refused { status: 400, code, text: text.into() }
 }
 
+/// How much of a form that is too large is read and dropped. Hanging up earlier would reset the connection, and the client would never see the answer.
+const DRAIN: usize = 1 << 20;
+
 async fn body(request: Request<Incoming>, kind: &str) -> Result<Bytes, Refused> {
     let given = single(request.headers(), header::CONTENT_TYPE).and_then(|v| v.split(';').next()).unwrap_or_default();
     if !given.trim().eq_ignore_ascii_case(kind) {
         return Err(Refused { status: 415, code: "invalid_request", text: format!("Content-Type must be {kind}") });
     }
-    let read = tokio::time::timeout(Duration::from_secs(10), Limited::new(request.into_body(), MAX_FORM).collect()).await;
+    let read = tokio::time::timeout(Duration::from_secs(10), async {
+        let (mut body, mut form, mut size) = (request.into_body(), Vec::new(), 0);
+        while let Some(frame) = body.frame().await {
+            let Ok(part) = frame.map_err(drop)?.into_data() else { continue };
+            size += part.len();
+            if size <= MAX_FORM {
+                form.extend_from_slice(&part);
+            } else if size > DRAIN {
+                break;
+            }
+        }
+        if size > MAX_FORM { Err(()) } else { Ok(Bytes::from(form)) }
+    }).await;
     match read {
-        Ok(Ok(body)) => Ok(body.to_bytes()),
+        Ok(Ok(body)) => Ok(body),
         Ok(Err(_)) => Err(Refused { status: 413, code: "invalid_request", text: "The request is too large or was cut off".into() }),
         Err(_) => Err(Refused { status: 408, code: "invalid_request", text: "The request took too long".into() }),
     }

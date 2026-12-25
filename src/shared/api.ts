@@ -30,7 +30,7 @@ export type MenuCommand =
   | 'new-canvas' | 'new-markdown' | 'new-html' | 'open' | 'save' | 'save-as' | 'auto-save' | 'close-tab'
   | 'export-pdf' | 'export-png' | 'export-svg' | 'export-html' | 'undo' | 'redo'
   | 'theme-system' | 'theme-light' | 'theme-dark'
-  | 'toggle-sidebar' | 'toggle-layers' | 'toggle-properties' | 'mcp-settings'
+  | 'toggle-sidebar' | 'toggle-layers' | 'toggle-properties' | 'change-library' | 'mcp-settings'
 
 export interface RecentFile {
   path: string; name: string; kind: DocKind
@@ -40,7 +40,14 @@ export interface RecentFile {
   opened: number
 }
 
-export interface Workspace { path: string; name: string }
+export interface Workspace {
+  path: string
+  name: string
+  /** Whether it is the app's own folder and not one the person chose. */
+  isDefault: boolean
+}
+/** `moved` is where the library was, when its files moved along to the new place. */
+export interface LibraryChange { moved: string | null; library: Workspace }
 export interface Entry { path: string; name: string; kind: 'folder' | DocKind | 'other' }
 
 export interface McpTool { name: string; description: string; inputSchema: object; readOnly?: boolean }
@@ -62,6 +69,14 @@ export interface McpApprovalRequest {
   /** When the request stops being valid, in milliseconds since 1970. */
   expires: number
 }
+
+export interface AddedFont {
+  family: string
+  source: 'file' | 'google'
+  /** One file for each weight and slant. A variable font covers a range of weights. */
+  faces: { file: string; from: number; to: number; italic: boolean }[]
+}
+export interface GoogleFont { family: string; category: string }
 
 export interface Api {
   openDialog(): Promise<OpenedFile[]>
@@ -99,6 +114,17 @@ export interface Api {
   onCommand(cb: (cmd: MenuCommand) => void): () => void
   onOpenFile(cb: (file: OpenedFile) => void): () => void
   onCloseRequest(cb: () => void): () => void
+  /** Installed families by name, and the fonts added to the app. */
+  fontList(): Promise<{ system: string[]; added: AddedFont[] }>
+  /** The bytes of a face of an added font. */
+  fontFile(file: string): Promise<Uint8Array>
+  /** Asks for font files and returns the families that were added. */
+  fontImport(): Promise<string[]>
+  fontRemove(family: string): Promise<void>
+  /** Families of Google Fonts, most used first. */
+  fontCatalog(): Promise<GoogleFont[]>
+  /** Downloads a family from Google Fonts and returns its exact name. */
+  fontGoogle(family: string): Promise<string>
   /** Newest first, without files that no longer exist. */
   recentFiles(): Promise<RecentFile[]>
   /** Puts an open document at the top and returns the new list. */
@@ -108,8 +134,10 @@ export interface Api {
   /** Shows the main window and brings it to the front. */
   showWindow(): Promise<void>
 
-  /** Opens the one folder documents are kept in, and makes it when it is missing. The calls below only work inside it. */
+  /** Opens the one folder documents are kept in. The calls below only work inside it. */
   library(): Promise<Workspace>
+  /** Asks for another folder, or goes back to the app's own, and asks whether to move the files. Null when cancelled. */
+  libraryChange(toDefault: boolean): Promise<LibraryChange | null>
   /** Direct children only, in no particular order. */
   listDir(path: string): Promise<Entry[]>
   createEntry(parent: string, name: string, folder: boolean): Promise<Entry>
@@ -144,6 +172,10 @@ export interface Api {
   mcpApprovalReply(reply: { id: number; allow: boolean }): Promise<void>
   /** These take any full path and work only while an MCP call is running. */
   mcpOpenPath(path: string): Promise<OpenedFile>
+  /** Changes the folder of the library without asking. Null is the app's own folder. */
+  mcpSetLibrary(path: string | null, moveFiles: boolean): Promise<LibraryChange>
+  /** Adds a font file. */
+  mcpAddFont(path: string): Promise<string[]>
   /** Images only. */
   mcpReadFile(path: string): Promise<Uint8Array>
   mcpWritePath(path: string, data: Uint8Array | string, overwrite: boolean): Promise<{ path: string; name: string; version?: string }>

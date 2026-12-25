@@ -3,7 +3,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperti
 import { APP_NAME, type Entry } from '../../../shared/api'
 import { activeDoc, toast, useDocs } from '../lib/docs'
 import {
-  attempt, confirmAndTrash, createEntry, expand, moveEntry, openEntry, openLibrary, parentOf, reason, rebase, refresh, renameEntry,
+  attempt, changeLibrary, confirmAndTrash, createEntry, expand, moveEntry, openEntry, openLibrary, parentOf, reason, rebase, refresh, renameEntry,
   select, startWorkspace, useWorkspace, type NewKind
 } from '../lib/workspace'
 import { LineArt, Mark } from './Art'
@@ -177,7 +177,7 @@ export function Workspace() {
         <div className="workspace-state" role="alert">
           <strong>Your library can’t be shown</strong>
           <p>{error}</p>
-          <div className="actions"><button className="button" onClick={() => void openLibrary()}>Try again</button></div>
+          <div className="actions"><button className="button" onClick={() => void openLibrary()}>Try again</button><button className="button" onClick={() => void attempt(changeLibrary())}>Change folder…</button></div>
         </div>
       )}
     </aside>
@@ -222,7 +222,7 @@ export function Workspace() {
     { label: mac ? 'Reveal in Finder' : 'Show in file manager', run: () => attempt(window.api.revealEntry(e?.path ?? root.path)) },
     null,
     ...(e ? [{ label: 'Move to trash', run: () => attempt(confirmAndTrash(e)), danger: true }]
-      : [{ label: 'Refresh', run: () => refresh() }])
+      : [{ label: 'Refresh', run: () => refresh() }, { label: 'Change folder…', run: () => attempt(changeLibrary()) }, ...(root.isDefault ? [] : [{ label: 'Use default folder', run: () => attempt(changeLibrary(true)) }])])
   ]
   const below = (el: Element, items: MenuState['items']) => { const b = el.getBoundingClientRect(); setMenu({ x: b.left, y: b.bottom + 4, items }) }
   const rowElement = (i: number) => tree.current?.querySelector(`#workspace-row-${i}`)

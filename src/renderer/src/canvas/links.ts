@@ -40,7 +40,7 @@ export function readLayout(v: unknown): AutoLayout | undefined {
 
 /** What a part of an instance can have of its own: how it looks and what it says. Its place, size and outline always follow the main component. */
 export const OVERRIDABLE = [
-  'name', 'opacity', 'effects', 'blend', 'hidden', 'text', 'fontSize', 'color', 'align', 'bold', 'fill', 'gradient', 'stroke', 'strokeWidth', 'strokeAlign', 'dash',
+  'name', 'opacity', 'effects', 'blend', 'hidden', 'text', 'fontSize', 'color', 'align', 'bold', 'font', 'fill', 'gradient', 'stroke', 'strokeWidth', 'strokeAlign', 'dash',
   'radius', 'radii', 'startArrow', 'endArrow', 'title', 'content', 'src'
 ] as const
 export type Override = (typeof OVERRIDABLE)[number]

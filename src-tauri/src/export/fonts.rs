@@ -6,7 +6,8 @@
 use resvg::usvg::fontdb::{Database, Family, Query, Source, Stretch, Style, Weight, ID};
 use std::collections::HashMap;
 use std::rc::Rc;
-use std::sync::{Arc, Mutex, OnceLock};
+use std::path::PathBuf;
+use std::sync::{Arc, Mutex, OnceLock, RwLock};
 use ttf_parser::{Face, Tag};
 
 /// What the CSS names mean here, and which fonts to try for characters the chosen font lacks.
@@ -82,8 +83,56 @@ const PLATFORM: Platform = Platform {
     ],
 };
 
+/// What a font file says about itself.
+#[derive(Clone, Debug, PartialEq)]
+pub struct FaceInfo {
+    pub family: String,
+    /// The weights it covers.
+    pub from: u16,
+    pub to: u16,
+    pub italic: bool,
+}
+
+/// A font file the person added to the app.
+#[derive(Clone)]
+pub struct AddedFace {
+    pub family: String,
+    pub path: PathBuf,
+    pub from: u16,
+    pub to: u16,
+    pub italic: bool,
+}
+
+/// Reads the name, weight and slant of a single font.
+pub fn inspect(bytes: &[u8]) -> Result<FaceInfo, String> {
+    match bytes.get(..4) {
+        Some(b"wOFF" | b"wOF2") => return Err("Web fonts cannot be used. Add the .ttf or .otf file of the font instead.".into()),
+        Some(b"ttcf") => return Err("It holds several fonts. Add them as separate .ttf or .otf files.".into()),
+        _ => {}
+    }
+    let broken = "It is not a font that can be read. Use a .ttf or .otf file.";
+    let range = Face::parse(bytes, 0).map_err(|_| broken)?.variation_axes().into_iter().find(|a| a.tag == Tag::from_bytes(b"wght")).map(|a| (a.min_value as u16, a.max_value as u16));
+    let mut db = Database::new();
+    db.load_font_data(bytes.to_vec());
+    let face = db.faces().next().ok_or(broken)?;
+    let (from, to) = range.unwrap_or((face.weight.0, face.weight.0));
+    // The same characters the page leaves out, so both know the font by one name.
+    let family: String = face.families.first().ok_or(broken)?.0.chars().filter(|c| !c.is_control() && !"\"'\\,;{}<>".contains(*c)).collect();
+    let family = family.trim().to_owned();
+    if family.is_empty() { Err(broken.into()) } else { Ok(FaceInfo { family, from, to, italic: face.style != Style::Normal }) }
+}
+
+struct Own {
+    id: ID,
+    from: u16,
+    to: u16,
+    italic: bool,
+}
+
 /// The installed fonts. Reading their names takes a moment, so it happens once per run.
 struct Library {
+    /// Fonts added to the app by lower-case family. They come before installed ones of the same name, as in the page.
+    added: HashMap<String, Vec<Own>>,
     db: Arc<Database>,
     /// Lower-case family name to the name as stored. CSS names ignore case.
     families: HashMap<String, String>,
@@ -92,10 +141,37 @@ struct Library {
     fallbacks: Mutex<HashMap<(String, u16, bool), Option<String>>>,
 }
 
-static LIBRARY: OnceLock<Library> = OnceLock::new();
+static SYSTEM: OnceLock<Library> = OnceLock::new();
+static ADDED: RwLock<Vec<AddedFace>> = RwLock::new(Vec::new());
+/// The system's fonts and the added ones, until those change.
+static LIBRARY: Mutex<Option<Arc<Library>>> = Mutex::new(None);
 
-fn library() -> &'static Library {
-    LIBRARY.get_or_init(|| {
+pub fn set_added(faces: Vec<AddedFace>) {
+    *ADDED.write().unwrap() = faces;
+    *LIBRARY.lock().unwrap() = None;
+}
+
+/// Names of the installed families.
+pub fn families() -> Vec<String> {
+    system().db.faces().filter_map(|f| Some(f.families.first()?.0.clone())).collect::<std::collections::BTreeSet<_>>().into_iter().collect()
+}
+
+fn library() -> Arc<Library> {
+    let mut library = LIBRARY.lock().unwrap();
+    library.get_or_insert_with(|| {
+        let system = system();
+        let (mut db, mut added) = (system.db.clone(), HashMap::<String, Vec<Own>>::new());
+        for f in ADDED.read().unwrap().iter() {
+            for id in Arc::make_mut(&mut db).load_font_source(Source::File(f.path.clone())) {
+                added.entry(f.family.to_lowercase()).or_default().push(Own { id, from: f.from, to: f.to, italic: f.italic });
+            }
+        }
+        Arc::new(Library { added, db, families: system.families.clone(), faces: system.faces.clone(), fallbacks: Mutex::default() })
+    }).clone()
+}
+
+fn system() -> &'static Library {
+    SYSTEM.get_or_init(|| {
         let mut db = Database::new();
         db.load_system_fonts();
         // macOS has a font with a box for every character, which would hide the fonts that have the real one.
@@ -108,7 +184,7 @@ fn library() -> &'static Library {
             }
             faces.entry(face.post_script_name.to_lowercase()).or_insert(face.id);
         }
-        Library { db: Arc::new(db), families, faces, fallbacks: Mutex::default() }
+        Library { added: HashMap::new(), db: Arc::new(db), families, faces, fallbacks: Mutex::default() }
     })
 }
 
@@ -120,6 +196,11 @@ pub fn warm_up() {
 impl Library {
     fn family(&self, name: &str, weight: u16, italic: bool) -> Option<ID> {
         let name = name.to_lowercase();
+        if let Some(own) = self.added.get(&name) {
+            // As CSS does: bold text rather takes a heavier font, ordinary text a lighter one.
+            let far = |f: &Own| if weight < f.from { (weight <= 500, f.from - weight) } else { (weight > 500 && weight > f.to, weight.saturating_sub(f.to)) };
+            return own.iter().min_by_key(|f| (f.italic != italic, far(f))).map(|f| f.id);
+        }
         let Some(family) = self.families.get(&name) else { return self.faces.get(&name).copied() };
         let style = if italic { Style::Italic } else { Style::Normal };
         self.db.query(&Query { families: &[Family::Name(family)], weight: Weight(weight), stretch: Stretch::Normal, style })
@@ -199,7 +280,7 @@ pub struct Choice {
 
 /// The fonts of one export.
 pub struct Fonts {
-    library: &'static Library,
+    library: Arc<Library>,
     pub db: Arc<Database>,
     stacks: HashMap<(String, u16, bool), Rc<Vec<Choice>>>,
 }
@@ -207,7 +288,7 @@ pub struct Fonts {
 impl Fonts {
     pub fn new() -> Self {
         let library = library();
-        Fonts { library, db: library.db.clone(), stacks: HashMap::new() }
+        Fonts { db: library.db.clone(), library, stacks: HashMap::new() }
     }
 
     /// The installed fonts of a CSS `font-family` value in order. Empty only without any fonts at all.
@@ -231,6 +312,10 @@ impl Fonts {
         let stack = Rc::new(stack);
         self.stacks.insert(key, stack.clone());
         stack
+    }
+
+    pub fn resolver(&self) -> resvg::usvg::FontResolver<'static> {
+        resolver(self.library.clone())
     }
 
     pub fn draws(&self, id: ID, text: &str) -> bool {
@@ -302,11 +387,12 @@ impl Fonts {
 }
 
 /// The same choices for text that reaches `usvg` as it is, such as text inside embedded SVG images.
-pub fn resolver() -> resvg::usvg::FontResolver<'static> {
+fn resolver(library: Arc<Library>) -> resvg::usvg::FontResolver<'static> {
     use resvg::usvg::{FontFamily, FontStyle};
+    let other = library.clone();
     resvg::usvg::FontResolver {
-        select_font: Box::new(|font, db| {
-            let (library, italic) = (library(), font.style() != FontStyle::Normal);
+        select_font: Box::new(move |font, db| {
+            let italic = font.style() != FontStyle::Normal;
             let named = font.families().iter().find_map(|f| {
                 let name = match f {
                     FontFamily::Serif => "serif",
@@ -322,8 +408,8 @@ pub fn resolver() -> resvg::usvg::FontResolver<'static> {
             keep_open(db, id);
             Some(id)
         }),
-        select_fallback: Box::new(|c, used, db| {
-            let library = library();
+        select_fallback: Box::new(move |c, used, db| {
+            let library = &other;
             let base = library.db.face(*used.first()?)?;
             let (weight, italic) = (base.weight.0, base.style != Style::Normal);
             let id = library.family(&library.fallback(db, c.encode_utf8(&mut [0; 4]), weight, italic)?, weight, italic)?;

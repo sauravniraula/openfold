@@ -1,0 +1,128 @@
+name: Build and release
+
+# Every pull request is tested and built for all systems. A tag such as v0.2.0 also publishes the installers.
+on:
+  pull_request:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  build:
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # The SDK decides how macOS draws the window, so it is the one the app is developed with.
+          - { name: macOS (Apple silicon), id: macos-arm64, os: xcode-27, xcode: /Applications/Xcode_27.3.app, bundles: 'app,dmg' }
+          # The oldest system the web view of Tauri runs on, so the result also works on newer ones.
+          - { name: Linux (x86_64), id: linux-x86_64, os: ubuntu-22.04, bundles: 'deb,rpm,appimage' }
+          - { name: Linux (ARM64), id: linux-arm64, os: ubuntu-22.04-arm, bundles: 'deb,rpm,appimage' }
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Check that the tag is the version
+        if: startsWith(github.ref, 'refs/tags/')
+        run: test "$GITHUB_REF_NAME" = "v$(node -p "require('./src-tauri/tauri.conf.json').version")"
+
+      - name: Install system libraries
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libxdo-dev libssl-dev patchelf xdg-utils file rpm
+          # The export tests draw every script.
+          sudo apt-get install -y fonts-dejavu-core fonts-noto-core fonts-noto-cjk fonts-noto-color-emoji
+
+      - uses: actions/setup-node@v7
+        with: { node-version: 24, cache: npm }
+
+      - name: Choose the macOS SDK
+        if: runner.os == 'macOS'
+        run: |
+          echo "DEVELOPER_DIR=${{ matrix.xcode }}" >> "$GITHUB_ENV"
+          DEVELOPER_DIR=${{ matrix.xcode }} xcrun --show-sdk-version
+
+      - name: Install Rust
+        run: rustup toolchain install stable --profile minimal && rustup default stable
+
+      - uses: Swatinem/rust-cache@v2
+        with: { workspaces: src-tauri }
+
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm test
+      - name: Native tests
+        run: npx vite build && cargo test --manifest-path src-tauri/Cargo.toml --lib
+
+      - name: Build the installers
+        run: npx tauri build --bundles ${{ matrix.bundles }}
+        env:
+          # AppImage tools cannot mount themselves on the build machines.
+          APPIMAGE_EXTRACT_AND_RUN: 1
+
+      - name: Collect the installers
+        shell: bash
+        run: |
+          mkdir installers
+          find src-tauri/target/release/bundle -type f \( -name 'Openfold*.dmg' -o -name 'Openfold*.deb' -o -name 'Openfold*.rpm' -o -name 'Openfold*.AppImage' \) -exec cp {} installers/ \;
+          ls -la installers
+          test "$(ls installers | wc -l)" -eq ${{ runner.os == 'macOS' && 1 || 3 }}
+
+      - name: Install and open the app
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get install -y xvfb xdotool imagemagick dbus-x11 ./installers/*.deb
+          cat > open.sh <<'EOF'
+          openfold > app.log 2>&1 &
+          for i in $(seq 1 40); do xdotool search --onlyvisible --name Openfold > /dev/null 2>&1 && break; sleep 1; done
+          sleep 8
+          import -window root screen.png
+          kill -0 $! && xdotool search --onlyvisible --name Openfold
+          EOF
+          xvfb-run -a -s '-screen 0 1360x860x24' dbus-run-session -- bash open.sh || { cat app.log; exit 1; }
+          cat app.log
+          # The app makes its library on first start.
+          test -d "$HOME/.local/share/com.sauravniraula.openfold/Openfold"
+          # An empty window has next to no colours.
+          test "$(identify -format %k screen.png)" -gt 100
+
+      - name: Keep the picture
+        if: always() && runner.os == 'Linux'
+        uses: actions/upload-artifact@v7
+        with: { name: 'screen-${{ matrix.id }}', path: screen.png, if-no-files-found: ignore }
+
+      - uses: actions/upload-artifact@v7
+        with: { name: 'openfold-${{ matrix.id }}', path: installers, if-no-files-found: error }
+
+  release:
+    name: Publish the release
+    # GitHub does not always have a Mac to spare. The release then comes out without the .dmg, which can be added later.
+    if: always() && startsWith(github.ref, 'refs/tags/')
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with: { path: installers, pattern: 'openfold-*', merge-multiple: true }
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cd installers
+          # Only builds that passed every step leave installers. Both Linux ones have to be there.
+          test "$(ls *.deb *.rpm *.AppImage | wc -l)" -eq 6
+          sha256sum * > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+          gh release create "$GITHUB_REF_NAME" * --title "Openfold ${GITHUB_REF_NAME#v}" --notes-file ../.github/release-notes.md --verify-tag

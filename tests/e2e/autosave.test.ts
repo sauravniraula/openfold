@@ -82,8 +82,11 @@ test('says once why it cannot save, and leaves the decision to a person', async 
 test('can be turned off, which is remembered', async ({ app, page }) => {
   expect(await app.call('set_auto_save', { on: true })).toEqual({ auto_save: true })
   await app.menu('auto-save')
+  app.tools = []
   await page.reload()
-  await expect.poll(async () => (await app.call('get_status')).auto_save).toBe(false)
+  // A call before the page offers its tools would never be answered.
+  await expect.poll(() => app.tools.length).toBeGreaterThan(0)
+  expect((await app.call('get_status')).auto_save).toBe(false)
   const path = file('quiet.md', '')
   // The page may not listen for files yet.
   await expect.poll(async () => { await app.openFile(path); return page.getByRole('tab').count() }).toBe(1)

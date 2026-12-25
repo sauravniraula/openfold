@@ -4,9 +4,11 @@ mod debug;
 mod export;
 mod files;
 mod html_render;
+mod library;
 mod mcp;
 mod preview;
 mod recent;
+mod typefaces;
 mod workspace;
 
 use files::OpenedFile;
@@ -18,7 +20,9 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering::SeqCst};
 use std::sync::Mutex;
 use std::time::Duration;
 use tauri::ipc::{Invoke, InvokeBody, Request, Response};
-use tauri::menu::{AboutMetadata, CheckMenuItem, CheckMenuItemBuilder, Menu, MenuBuilder, MenuItemBuilder, SubmenuBuilder};
+#[cfg(target_os = "macos")]
+use tauri::menu::AboutMetadata;
+use tauri::menu::{CheckMenuItem, CheckMenuItemBuilder, Menu, MenuBuilder, MenuItemBuilder, SubmenuBuilder};
 use tauri::{AppHandle, DragDropEvent, Emitter, Manager, State, Theme, WebviewWindow, WindowEvent, Wry};
 use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogKind, MessageDialogResult};
 use tauri_plugin_opener::OpenerExt;
@@ -431,7 +435,7 @@ fn menu(app: &AppHandle) -> tauri::Result<Menu<Wry>> {
         .items(&[&item("New Canvas", "new-canvas", "CmdOrCtrl+N")?, &item("New Markdown Document", "new-markdown", "CmdOrCtrl+Shift+M")?, &item("New HTML Document", "new-html", "CmdOrCtrl+Shift+H")?])
         .separator().item(&item("Open…", "open", "CmdOrCtrl+O")?)
         .separator().items(&[&item("Save", "save", "CmdOrCtrl+S")?, &item("Save As…", "save-as", "CmdOrCtrl+Shift+S")?]).item(&auto_save).item(&export)
-        .separator().item(&item("MCP Server…", "mcp-settings", "")?)
+        .separator().item(&item("Change Library Folder…", "change-library", "")?).item(&item("MCP Server…", "mcp-settings", "")?)
         .separator().item(&item("Close Tab", "close-tab", "CmdOrCtrl+W")?);
     app.manage(AutoSaveItem(auto_save));
     #[cfg(not(target_os = "macos"))]
@@ -515,10 +519,11 @@ pub fn run() {
     let commands: fn(Invoke<Wry>) -> bool = tauri::generate_handler![
         ready, open_dialog, open_dropped, read_dropped, save, set_preview, drop_preview, svg_to_png, svg_to_pdf, save_export, confirm_close, set_dirty, finish_close, close_window, open_external, set_theme, set_auto_save,
         svg_to_pdf_pages, render_png, render_pdf, show_window,
+        typefaces::font_list, typefaces::font_file, typefaces::font_import, typefaces::font_remove, typefaces::font_catalog, typefaces::font_google, mcp::mcp_add_font,
         recent::recent_files, recent::note_recent, recent::open_recent,
         mcp::mcp_register, mcp::mcp_reply, mcp::mcp_status, mcp::mcp_set_enabled, mcp::mcp_set_always_on, mcp::mcp_set_port, mcp::mcp_disconnect,
         mcp::mcp_approvals, mcp::mcp_approval_reply, mcp::mcp_open_path, mcp::mcp_read_file, mcp::mcp_write_path,
-        workspace::library, workspace::list_dir, workspace::create_entry, workspace::create_document, workspace::rename_entry,
+        library::library_change, library::mcp_set_library, workspace::library, workspace::list_dir, workspace::create_entry, workspace::create_document, workspace::rename_entry,
         workspace::move_entry, workspace::trash_entry, workspace::confirm_trash, workspace::open_entry, workspace::read_entry, workspace::reveal_entry
     ];
     #[allow(unused_mut)]
@@ -594,6 +599,7 @@ pub fn run() {
             true
         })
         .setup(move |app| {
+            typefaces::start(app.handle());
             export::warm_up();
             if !background::start(app.handle(), at_login) {
                 app.handle().exit(0);
