@@ -12,6 +12,14 @@ Everything you make is kept in one folder, the library. It starts out in the app
 
 The sidebar on the left shows what is in the library: make documents and folders there, rename them, drag them from one folder to another, drag them onto a board, or move them to the trash. New documents go into the selected folder. It is an ordinary folder, so Finder and other apps can use it too; Reveal in Finder in the sidebar menu opens it. Save As… and Open… reach files anywhere else.
 
+## Screenshots
+
+| Light | Dark |
+| --- | --- |
+| ![A board with a Markdown plan, a flow of shapes and a live HTML page, connected by arrows, in the light theme](docs/screenshots/board-light.webp) | ![A board with a Markdown plan, a flow of shapes and a live HTML page, connected by arrows, in the dark theme](docs/screenshots/board-dark.webp) |
+| ![A Markdown file with its source on the left and the preview on the right, in the light theme](docs/screenshots/markdown-light.webp) | ![A Markdown file with its source on the left and the preview on the right, in the dark theme](docs/screenshots/markdown-dark.webp) |
+| ![An HTML file with its source on the left and the running page on the right, in the light theme](docs/screenshots/html-light.webp) | ![An HTML file with its source on the left and the running page on the right, in the dark theme](docs/screenshots/html-dark.webp) |
+
 ## Download
 
 Installers for Macs with Apple silicon and for Linux on x86_64 and ARM64 are on the [releases page](https://github.com/sauravniraula/openpleat/releases). The Mac version is also on [openpleat.pages.dev](https://openpleat.pages.dev).
