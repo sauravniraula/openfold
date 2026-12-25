@@ -1,18 +1,15 @@
-name: Build and release
+name: Release
 
-# Every pull request is tested and built for all systems. A tag such as v0.2.0 also publishes the installers.
+# Runs only for a tag such as v0.2.0: tests and builds the app for all systems and publishes the installers.
 on:
-  pull_request:
   push:
     tags: ['v*']
-  workflow_dispatch:
 
 permissions:
   contents: read
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   build:
@@ -32,7 +29,6 @@ jobs:
       - uses: actions/checkout@v7
 
       - name: Check that the tag is the version
-        if: startsWith(github.ref, 'refs/tags/')
         run: test "$GITHUB_REF_NAME" = "v$(node -p "require('./src-tauri/tauri.conf.json').version")"
 
       - name: Install system libraries
@@ -107,7 +103,7 @@ jobs:
   release:
     name: Publish the release
     # GitHub does not always have a Mac to spare. The release then comes out without the .dmg, which can be added later.
-    if: always() && startsWith(github.ref, 'refs/tags/')
+    if: always()
     needs: build
     runs-on: ubuntu-latest
     permissions:
