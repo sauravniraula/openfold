@@ -74,6 +74,11 @@ strong { font-weight: 650; }
 .ai li::before { content: counter(step); font-weight: 650; }
 .ai pre { grid-column: 2; margin: 14px 0 0; padding: 14px 16px; border-radius: 8px; background: #ffffff17; white-space: pre-wrap; overflow-wrap: anywhere; }
 
+/* Questions */
+.questions { display: grid; grid-template-columns: 1fr 1fr; gap: 24px 64px; margin: var(--gap) var(--edge) 0; }
+.questions h3 { padding-top: 22px; border-top: 1px solid var(--line); }
+.questions p { margin: 8px 0 22px; }
+
 /* Download */
 .download { display: grid; grid-template-columns: 128px 1fr 1fr; gap: 40px 48px; align-items: start; padding: var(--gap) var(--edge); }
 .download h2 { margin-bottom: 24px; }
@@ -93,7 +98,7 @@ footer { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8p
   .pair > div { padding-right: var(--edge); }
   .pair.flip { padding: 0 var(--edge) 0 0; }
   .pair.flip > div { order: 0; padding: 0 0 0 var(--edge); }
-  .ai, .files, .intro { grid-template-columns: 1fr; }
+  .ai, .files, .intro, .questions { grid-template-columns: 1fr; }
   .download { grid-template-columns: 96px 1fr; }
   .download img { width: 96px; }
   .install { grid-column: 1 / -1; }
