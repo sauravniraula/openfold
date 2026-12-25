@@ -137,14 +137,14 @@ native('keeps documents in one folder of its own', {}, async (app) => {
 })
 
 native('files of the first version move into the app’s own folder', (dir) => {
-  mkdirSync(join(dir, 'Documents', NAME), { recursive: true })
-  const plan = put(join(dir, 'Documents', NAME), 'plan.md', '# Plan')
+  mkdirSync(join(dir, 'Documents', 'Openfold'), { recursive: true })
+  const plan = put(join(dir, 'Documents', 'Openfold'), 'plan.md', '# Plan')
   put(dir, 'recent.json', JSON.stringify([{ path: plan, opened: Date.now() }]))
   return { data: dir }
 }, async (app) => {
   await until('the file', () => app.eval(`!!document.querySelector('.workspace-row[aria-label="plan.md"]')`))
   assert.equal(read(join(app.data, NAME, 'plan.md')), '# Plan')
-  assert.ok(!existsSync(join(app.data, 'Documents', NAME)))
+  assert.ok(!existsSync(join(app.data, 'Documents', 'Openfold')))
   assert.deepEqual((await app.run('return window.api.recentFiles()')).map((r) => r.path), [join(app.data, NAME, 'plan.md')])
 })
 
