@@ -1,4 +1,4 @@
-import { Check, ChevronRight, Moon, Palette, Plus, Ruler, Search, Sun, Trash2, Type, Unlink, Variable as VariableIcon, X } from 'lucide-react'
+import { Bolt as VariableIcon, Check, ChevronRight, Moon, Palette, Plus, Ruler, Search, Sun, Trash2, Type, Unlink, X } from 'lucide-react'
 import { Fragment, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { create, useStore } from 'zustand'

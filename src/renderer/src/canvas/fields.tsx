@@ -1,4 +1,4 @@
-import { Palette as PaletteIcon, SwatchBook, Variable as VariableIcon } from 'lucide-react'
+import { Bolt as VariableIcon, Palette as PaletteIcon, SwatchBook } from 'lucide-react'
 import { createContext, useContext, useLayoutEffect, useRef, useState, type RefObject } from 'react'
 import { flushSync } from 'react-dom'
 import type { Board } from './board'
