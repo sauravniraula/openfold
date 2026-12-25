@@ -166,11 +166,12 @@ function layoutText(text: string, width: number | null, style: Face): Layout {
         }
       }
       const inside = (a: number, b: number) => nodes.flatMap((n) => { const p = Math.max(a, n.from), q = Math.min(b, n.to); return p < q ? [{ n, from: p, to: q }] : [] })
-      // WebKit rounds the ends of a range to whole pixels, except where they are those of the text node on this line.
-      const whole = new Map(inside(from, last + 1).map((p) => [p.n, { ...p, r: rect(p.n, p.from, p.to) }]))
+      // WebKit rounds the ends of a range to whole pixels, except where they are those of the text node on this line. Parts of
+      // a line need the exact ones to meet. A line that is all one is right as it is: both of its ends are rounded alike.
+      const whole = new Map((style.spans ? inside(from, last + 1) : []).map((p) => [p.n, { ...p, r: rect(p.n, p.from, p.to) }]))
       const placed = (n: Piece, from: number, to: number) => {
-        const w = whole.get(n)!, r = rect(n, from, to)
-        return { left: (from === w.from ? w.r : r).left - box.left, right: (to === w.to ? w.r : r).right - box.left, y: r.top - box.top + ascents.get(n.weight)!, look: n.look }
+        const w = whole.get(n), r = rect(n, from, to)
+        return { left: (from === w?.from ? w.r : r).left - box.left, right: (to === w?.to ? w.r : r).right - box.left, y: r.top - box.top + ascents.get(n.weight)!, look: n.look }
       }
       // SVG has no tab stops, and rounds the widths of CJK and emoji glyphs differently, so each run is placed on its own.
       for (const m of text.slice(from, last + 1).matchAll(RUNS)) for (const p of inside(from + m.index, from + m.index + m[0].length)) {

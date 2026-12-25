@@ -31,6 +31,16 @@ test('sets weight, line height and letter spacing, and refits the text', async (
   expect(await first(app)).toMatchObject({ weight: 500, lineHeight: 1.3 })
 })
 
+test('every line of plain centred text lies in the middle, also where it wraps', async ({ app, page }) => {
+  const widths = [96, 98, 136, 150, 202, 250, 314]
+  await app.openBoard(widths.map((w, i) => words(`c${i}`, 0, { y: i * 200, w, h: 180, align: 'center', fontSize: 13 })))
+  for (const [i, w] of widths.entries()) {
+    const at = await page.locator(`[data-element=c${i}] tspan`).evaluateAll((all) => all.map((t) => Number(t.getAttribute('x'))))
+    expect(at.length).toBeGreaterThan(0)
+    expect(at, `${w} wide`).toEqual(at.map(() => w / 2))
+  }
+})
+
 test('spaced text is as wide and in the same place in the drawing as its box says', async ({ app, page }) => {
   await app.openBoard((['left', 'center', 'right'] as const).map((align, i) => words(`t${i}`, 0, { y: i * 60, w: 600, align, letterSpacing: 0.2, weight: 700 })))
   const box = (i: number) => page.locator(`[data-element=t${i}] text`).evaluate((t: SVGTextElement) => { const n = t.getNumberOfChars(), a = t.getExtentOfChar(0), b = t.getExtentOfChar(n - 1); return [a.x, b.x + b.width] })
