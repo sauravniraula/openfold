@@ -67,9 +67,30 @@ jobs:
         shell: bash
         run: |
           mkdir installers
-          find src-tauri/target/release/bundle -type f \( -name '*.dmg' -o -name '*.deb' -o -name '*.rpm' -o -name '*.AppImage' \) -exec cp {} installers/ \;
+          find src-tauri/target/release/bundle -type f \( -name 'Openfold*.dmg' -o -name 'Openfold*.deb' -o -name 'Openfold*.rpm' -o -name 'Openfold*.AppImage' \) -exec cp {} installers/ \;
           ls -la installers
           test "$(ls installers | wc -l)" -eq ${{ runner.os == 'macOS' && 1 || 3 }}
+
+      - name: Install and open the app
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get install -y xvfb xdotool imagemagick dbus-x11 ./installers/*.deb
+          cat > open.sh <<'EOF'
+          openfold > app.log 2>&1 &
+          for i in $(seq 1 40); do xdotool search --onlyvisible --name Openfold > /dev/null 2>&1 && break; sleep 1; done
+          sleep 8
+          import -window root screen.png
+          kill -0 $! && xdotool search --onlyvisible --name Openfold
+          EOF
+          xvfb-run -a -s '-screen 0 1360x860x24' dbus-run-session -- bash open.sh || { cat app.log; exit 1; }
+          cat app.log
+          # An empty window has next to no colours.
+          test "$(identify -format %k screen.png)" -gt 100
+
+      - name: Keep the picture
+        if: always() && runner.os == 'Linux'
+        uses: actions/upload-artifact@v7
+        with: { name: 'screen-${{ matrix.id }}', path: screen.png, if-no-files-found: ignore }
 
       - uses: actions/upload-artifact@v7
         with: { name: 'openfold-${{ matrix.id }}', path: installers, if-no-files-found: error }
@@ -84,7 +105,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - uses: actions/download-artifact@v8
-        with: { path: installers, merge-multiple: true }
+        with: { path: installers, pattern: 'openfold-*', merge-multiple: true }
       - name: Publish
         env:
           GH_TOKEN: ${{ github.token }}
