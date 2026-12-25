@@ -99,7 +99,7 @@ export function placeText(svg: string, live: Element, family: string, chosen?: s
     const left = (from: number, to: number) => Math.min(...Array.from({ length: to - from }, (_, k) => leaf.getExtentOfChar(from + k).x))
     const right = (from: number, to: number) => Math.max(...Array.from({ length: to - from }, (_, k) => { const r = leaf.getExtentOfChar(from + k); return r.x + r.width }))
     // The length belongs to the whole run; on every piece it would push the characters over their neighbours.
-    const sized = attrs.includes(' textLength="'), rest = tag === 'tspan' ? attrs.replace(/ (x|textLength)="[^"]*"/g, '') : ''
+    const sized = attrs.includes(' textLength="'), rest = tag === 'tspan' ? attrs.replace(/ (x|textLength|text-anchor)="[^"]*"/g, '') : ''
     const spans = parts(s, 0, false).filter((p) => s.slice(p.from, p.to).trim()).map(({ from, to }) => {
       let value = s.slice(from, to)
       const next = '([{<«'.includes(value), k = next ? to : from - 1

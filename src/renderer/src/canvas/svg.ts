@@ -103,6 +103,18 @@ function spacedParts(text: string, style: Face): Spaced | undefined {
   return { parts, width: real[text.length] + spacing * text.length }
 }
 
+type Box = Pick<DOMRect, 'left' | 'right' | 'top' | 'height'>
+/**
+ * The box around characters of one line, from the boxes of their range. The WebKit of newer systems puts an empty box
+ * at the end of the line before in front of the first character after a wrap, so empty ones only count when there is nothing else.
+ */
+export function around(boxes: Box[]): Box {
+  const full = boxes.filter((b) => b.right > b.left), all = full.length ? full : boxes.slice(-1)
+  if (!all.length) return { left: 0, right: 0, top: 0, height: 0 }
+  const top = Math.min(...all.map((b) => b.top))
+  return { left: Math.min(...all.map((b) => b.left)), right: Math.max(...all.map((b) => b.right)), top, height: Math.max(...all.map((b) => b.top + b.height)) - top }
+}
+
 /**
  * Lays text out with the browser's own engine, since only that breaks lines exactly like the editor
  * does (CJK, emoji, hyphens, tabs, bidi). Without a width it only breaks at newlines.
@@ -141,7 +153,7 @@ function layoutText(text: string, width: number | null, style: Face): Layout {
   probe.replaceChildren(...paragraphs.map((p) => p.block), ...[...rulers.values()].map((r) => r.ruler))
 
   const range = document.createRange()
-  const rectOf = (node: Node, from: number, to: number) => { range.setStart(node, from); range.setEnd(node, to); return range.getBoundingClientRect() }
+  const rectOf = (node: Node, from: number, to: number) => { range.setStart(node, from); range.setEnd(node, to); return around([...range.getClientRects()]) }
   const box = probe.getBoundingClientRect()
   const ascents = new Map([...rulers].map(([w, { ruler, foot }]) => [w, foot.getBoundingClientRect().bottom - rectOf(ruler.firstChild!, 0, 1).top]))
   const runs: Run[] = [], lines: Layout['lines'] = []
@@ -166,11 +178,12 @@ function layoutText(text: string, width: number | null, style: Face): Layout {
         }
       }
       const inside = (a: number, b: number) => nodes.flatMap((n) => { const p = Math.max(a, n.from), q = Math.min(b, n.to); return p < q ? [{ n, from: p, to: q }] : [] })
-      // WebKit rounds the ends of a range to whole pixels, except where they are those of the text node on this line.
-      const whole = new Map(inside(from, last + 1).map((p) => [p.n, { ...p, r: rect(p.n, p.from, p.to) }]))
+      // WebKit rounds the ends of a range to whole pixels, except where they are those of the text node on this line. Parts of
+      // a line need the exact ones to meet. A line that is all one is right as it is: both of its ends are rounded alike.
+      const whole = new Map((style.spans ? inside(from, last + 1) : []).map((p) => [p.n, { ...p, r: rect(p.n, p.from, p.to) }]))
       const placed = (n: Piece, from: number, to: number) => {
-        const w = whole.get(n)!, r = rect(n, from, to)
-        return { left: (from === w.from ? w.r : r).left - box.left, right: (to === w.to ? w.r : r).right - box.left, y: r.top - box.top + ascents.get(n.weight)!, look: n.look }
+        const w = whole.get(n), r = rect(n, from, to)
+        return { left: (from === w?.from ? w.r : r).left - box.left, right: (to === w?.to ? w.r : r).right - box.left, y: r.top - box.top + ascents.get(n.weight)!, look: n.look }
       }
       // SVG has no tab stops, and rounds the widths of CJK and emoji glyphs differently, so each run is placed on its own.
       for (const m of text.slice(from, last + 1).matchAll(RUNS)) for (const p of inside(from + m.index, from + m.index + m[0].length)) {
@@ -259,9 +272,10 @@ function textSvg(e: TextualEl, apart: boolean): string {
       const { parts, width } = r.spaced, start = box.x + (e.align === 'left' ? r.left : e.align === 'right' ? r.right - width : (r.left + r.right - width) / 2)
       return parts.map((p, i) => `<tspan x="${n(start + p.x)}" y="${n(box.y + r.y)}" text-anchor="start"${look}>${esc(r.text.slice(p.from, parts[i + 1]?.from))}</tspan>`).join('')
     }
-    const own = apart && (spacing !== 0 || !!e.spans), x = e.align === 'left' || own ? r.left : e.align === 'right' ? r.right : (r.left + r.right) / 2
+    // The WebKit of newer systems orders right-to-left words across all lines, which moves them to other lines, and is off by a few pixels when they are placed by their end.
+    const rtl = RTL.test(r.text), own = apart && (spacing !== 0 || !!e.spans || rtl), x = e.align === 'left' || own ? r.left : e.align === 'right' ? r.right : (r.left + r.right) / 2
     const length = IS_WIDE.test(r.text) ? ` textLength="${n(r.right - r.left - spacing)}"` : ''
-    return `<tspan x="${n(box.x + x)}" y="${n(box.y + r.y)}"${length}${own ? ' text-anchor="start"' : ''}${look}>${esc(r.text)}</tspan>`
+    return `<tspan x="${n(box.x + x)}" y="${n(box.y + r.y)}"${length}${rtl ? ' unicode-bidi="isolate"' : ''}${own ? ' text-anchor="start"' : ''}${look}>${esc(r.text)}</tspan>`
   }).join('')
   return `<text font-family="${esc(fontStack(e.font))}" font-size="${esc(e.fontSize)}" font-weight="${esc(weightOf(e))}"${spacing ? ` letter-spacing="${fine(spacing)}"` : ''} fill="${esc(e.color)}" text-anchor="${anchor}" text-rendering="geometricPrecision"${e.font ? ' style="font-synthesis:none"' : ''} xml:space="preserve">${spans}</text>` + box.lines.flatMap((l) => {
     const bar = (y: number) => `<rect x="${n(box.x + l.left)}" y="${n(box.y + l.y + y * e.fontSize)}" width="${n(l.right - l.left)}" height="${n(LINE * e.fontSize)}" fill="${esc(l.look.color ?? e.color)}"/>`

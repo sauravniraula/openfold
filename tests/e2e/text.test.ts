@@ -1,4 +1,5 @@
 import { expect, test, type Harness } from './harness'
+import { WRAPPED, wrongLines } from '../wrapping'
 
 const LONG = 'The quick brown fox jumps over the lazy dog'
 const words = (id: string, x: number, more: object = {}) => ({ id, type: 'text', x, y: 0, w: 420, h: 27, text: LONG, fontSize: 20, align: 'left', color: '#1f2430', rotation: 0, opacity: 1, ...more })
@@ -29,6 +30,16 @@ test('sets weight, line height and letter spacing, and refits the text', async (
   await props(app).getByLabel('Text weight').press('ArrowUp')
   await props(app).getByLabel('Line height').press('ArrowDown')
   expect(await first(app)).toMatchObject({ weight: 500, lineHeight: 1.3 })
+})
+
+test('every line of plain centred text lies in the middle, also where it wraps', async ({ app, page }) => {
+  const widths = [96, 98, 136, 150, 202, 250, 314]
+  await app.openBoard(widths.map((w, i) => words(`c${i}`, 0, { y: i * 200, w, h: 180, align: 'center', fontSize: 13 })))
+  for (const [i, w] of widths.entries()) {
+    const at = await page.locator(`[data-element=c${i}] tspan`).evaluateAll((all) => all.map((t) => Number(t.getAttribute('x'))))
+    expect(at.length).toBeGreaterThan(0)
+    expect(at, `${w} wide`).toEqual(at.map(() => w / 2))
+  }
 })
 
 test('spaced text is as wide and in the same place in the drawing as its box says', async ({ app, page }) => {
@@ -197,4 +208,16 @@ test('parts of a main component find their words in an instance with other words
   await app.call('update_elements', { updates: [{ ids: ['b'], text_runs: [{ text: 'One', underline: true }, { text: ' and two' }] }] })
   await app.call('update_elements', { updates: [{ ids: ['a'], text_runs: [{ text: 'One two' }] }] })
   expect((await b())!.spans).toEqual([{ from: 0, to: 3, underline: true }])
+})
+
+test('text wraps on the canvas and in files where it does in the editor', async ({ app, page }) => {
+  await app.openBoard(WRAPPED)
+  await expect(page.locator('[data-element] text')).toHaveCount(WRAPPED.length)
+  const svg = (await app.exportAs('svg')).toString()
+  await app.exportAs('png')
+  const converted = app.converted.at(-1)!.svg
+  for (const file of [svg, converted]) {
+    expect(await page.evaluate((s) => new DOMParser().parseFromString(s, 'image/svg+xml').querySelector('parsererror')?.textContent ?? null, file)).toBeNull()
+    expect(await wrongLines((js) => page.evaluate(js), file)).toEqual([])
+  }
 })
