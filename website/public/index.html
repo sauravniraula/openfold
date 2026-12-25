@@ -42,7 +42,7 @@
    "description": "Free, open-source Markdown and HTML editor for Mac and Linux with an infinite canvas. Put live documents on a board, draw around them, keep plain files.",
    "applicationCategory": "DesignApplication",
    "operatingSystem": "macOS 13 or later, Linux",
-   "softwareVersion": "0.3.0",
+   "softwareVersion": "0.4.0",
    "downloadUrl": "https://openpleat.pages.dev/#download",
    "license": "https://opensource.org/license/mit",
    "isAccessibleForFree": true,
@@ -59,6 +59,7 @@
    ],
    "featureList": [
     "Infinite canvas with shapes, connectors, pen and freehand drawing",
+    "Pages, components, auto layout, and named colors, sizes and fonts",
     "Live Markdown and HTML documents on the board",
     "Markdown editor with preview",
     "HTML editor with a running preview",
@@ -95,8 +96,8 @@
   <div class="hero-text">
     <h1>Notes, pages and a canvas without edges.</h1>
     <p>Openpleat is a free, open-source Markdown and HTML editor with an infinite canvas, for Mac and Linux. Lay your documents out on a board, draw around them, and keep it all as files in one folder.</p>
-    <a class="button" href="/download/Openpleat-0.3.0.dmg" download>Download for Mac</a>
-    <small>Version 0.3.0, 8 MB. For Macs with Apple silicon, macOS 13 or later. <a href="#linux">Get it for Linux</a></small>
+    <a class="button" href="/download/Openpleat-0.4.0.dmg" download>Download for Mac</a>
+    <small>Version 0.4.0, 8 MB. For Macs with Apple silicon, macOS 13 or later. <a href="#linux">Get it for Linux</a></small>
   </div>
   <!-- The page from the app icon. Its right edge runs down and carries on as the horizon. -->
   <svg class="sweep" viewBox="0 -100 540 484" preserveAspectRatio="xMinYMax slice" aria-hidden="true"><path d="M0 -100H198V18H316V264C316 345 400 384 540 384H0ZM224 -100L316 -8H224Z"/></svg>
@@ -113,8 +114,8 @@
     </figure>
     <dl class="spec">
       <div><dt>Draw</dt><dd>Seventeen shapes you can join, cut and mask, curved and elbow connectors, a pen tool with Bézier handles, freehand strokes, sticky notes and images. Text in any font you have, or one from Google Fonts.</dd></div>
-      <div><dt>Style</dt><dd>Shadows, blurs, gradients, blend modes, strokes inside or outside, and a radius for every corner.</dd></div>
-      <div><dt>Arrange</dt><dd>Snapping with measured gaps, layers and nested groups. Frames with auto layout, and components that update everywhere when you change the original.</dd></div>
+      <div><dt>Style</dt><dd>Shadows, blurs, gradients, blend modes, strokes inside or outside, and a radius for every corner. Name your colors, sizes and fonts, and change them everywhere at once.</dd></div>
+      <div><dt>Arrange</dt><dd>Several pages on one board, snapping with measured gaps, layers and nested groups. Frames with auto layout, and components that update everywhere when you change the original.</dd></div>
     </dl>
   </section>
 
@@ -149,9 +150,9 @@
       <p>It’s off until you switch it on, answers only on your own computer, and asks you before letting an app in. An app you allow can open and save files anywhere you can, so allow only the ones you trust.</p>
     </div>
     <ol>
-      <li><span>Switch it on in <strong>File &gt; MCP Server…</strong></span></li>
-      <li><span>Add the address to your AI app. For Claude Code:</span><pre tabindex="0"><code>claude mcp add --transport http openpleat http://127.0.0.1:23847/mcp</code></pre></li>
-      <li><span>Sign in, then choose <strong>Allow</strong> in Openpleat.</span></li>
+      <li><span>Open <strong>File &gt; MCP Server…</strong> and turn it on. The same window has the steps for Cursor and other apps.</span></li>
+      <li><span>For Claude Code, run this in a terminal:</span><pre tabindex="0"><code>claude mcp add <span>--scope user</span> <span>--transport http</span> openpleat http://127.0.0.1:23847/mcp</code></pre></li>
+      <li><span>In Claude Code, enter <code>/mcp</code>, pick openpleat and choose <strong>Authenticate</strong>. Then choose <strong>Allow</strong> in Openpleat.</span></li>
     </ol>
   </section>
 
@@ -175,13 +176,13 @@
     <img src="/icon.svg" alt="" width="128" height="128">
     <div>
       <h2>Get Openpleat</h2>
-      <a class="button" href="/download/Openpleat-0.3.0.dmg" download>Download for Mac</a>
-      <small>Version 0.3.0, 8 MB. For Macs with Apple silicon, macOS 13 or later. No account needed.</small>
+      <a class="button" href="/download/Openpleat-0.4.0.dmg" download>Download for Mac</a>
+      <small>Version 0.4.0, 8 MB. For Macs with Apple silicon, macOS 13 or later. No account needed.</small>
       <h3 id="linux">For Linux</h3>
       <ul>
-        <li>Debian, Ubuntu (.deb): <a href="https://github.com/sauravniraula/openpleat/releases/download/v0.3.0/Openpleat_0.3.0_amd64.deb">x86-64</a> or <a href="https://github.com/sauravniraula/openpleat/releases/download/v0.3.0/Openpleat_0.3.0_arm64.deb">ARM64</a></li>
-        <li>Fedora, openSUSE (.rpm): <a href="https://github.com/sauravniraula/openpleat/releases/download/v0.3.0/Openpleat-0.3.0-1.x86_64.rpm">x86-64</a> or <a href="https://github.com/sauravniraula/openpleat/releases/download/v0.3.0/Openpleat-0.3.0-1.aarch64.rpm">ARM64</a></li>
-        <li>Others (.AppImage): <a href="https://github.com/sauravniraula/openpleat/releases/download/v0.3.0/Openpleat_0.3.0_amd64.AppImage">x86-64</a> or <a href="https://github.com/sauravniraula/openpleat/releases/download/v0.3.0/Openpleat_0.3.0_aarch64.AppImage">ARM64</a></li>
+        <li>Debian, Ubuntu (.deb): <a href="https://github.com/sauravniraula/openpleat/releases/download/v0.4.0/Openpleat_0.4.0_amd64.deb">x86-64</a> or <a href="https://github.com/sauravniraula/openpleat/releases/download/v0.4.0/Openpleat_0.4.0_arm64.deb">ARM64</a></li>
+        <li>Fedora, openSUSE (.rpm): <a href="https://github.com/sauravniraula/openpleat/releases/download/v0.4.0/Openpleat-0.4.0-1.x86_64.rpm">x86-64</a> or <a href="https://github.com/sauravniraula/openpleat/releases/download/v0.4.0/Openpleat-0.4.0-1.aarch64.rpm">ARM64</a></li>
+        <li>Others (.AppImage): <a href="https://github.com/sauravniraula/openpleat/releases/download/v0.4.0/Openpleat_0.4.0_amd64.AppImage">x86-64</a> or <a href="https://github.com/sauravniraula/openpleat/releases/download/v0.4.0/Openpleat_0.4.0_aarch64.AppImage">ARM64</a></li>
       </ul>
       <small>New and less tested than the Mac version. HTML pages can’t be exported as PDF or PNG on Linux yet.</small>
     </div>

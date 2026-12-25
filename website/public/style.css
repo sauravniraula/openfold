@@ -73,6 +73,8 @@ strong { font-weight: 650; }
 .ai li { counter-increment: step; display: grid; grid-template-columns: 40px minmax(0, 1fr); padding: 22px 0; border-top: 1px solid var(--on-ink-line); }
 .ai li::before { content: counter(step); font-weight: 650; }
 .ai pre { grid-column: 2; margin: 14px 0 0; padding: 14px 16px; border-radius: 8px; background: #ffffff17; white-space: pre-wrap; overflow-wrap: anywhere; }
+/* An option is not split at its dashes. */
+.ai pre span { white-space: nowrap; }
 
 /* Questions */
 .questions { display: grid; grid-template-columns: 1fr 1fr; gap: 24px 64px; margin: var(--gap) var(--edge) 0; }
