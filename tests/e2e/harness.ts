@@ -390,7 +390,7 @@ export class Harness {
 
   /** Bundles a module of the interface and puts its exports on `window[name]`, for tests that call it directly. */
   async load(module: string, name: string) {
-    const lib = await build({ configFile: false, logLevel: 'silent', build: { write: false, lib: { entry: join(__dirname, '../../src/renderer/src', module), formats: ['iife'], name } } })
+    const lib = await build({ configFile: false, logLevel: 'silent', define: { 'process.env.NODE_ENV': '"production"' }, build: { write: false, lib: { entry: join(__dirname, '../../src/renderer/src', module), formats: ['iife'], name } } })
     const { output } = (Array.isArray(lib) ? lib[0] : lib) as { output: { code: string }[] }
     await this.page.evaluate(`${output[0].code};globalThis.${name} = ${name}`)
   }
