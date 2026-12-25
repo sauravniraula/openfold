@@ -19,7 +19,7 @@ import { Overlay } from './Overlay'
 import { dragTarget, finishPen, nudgeAt, pullHandles, readTarget, removeAt, toggleAt } from './pen'
 import { shapeKey } from './ShapeControls'
 import { GRID, snapAngle, snapMove, snapPoint, snapSpot, type Guide, type SnapOpts, type Turned } from './snap'
-import { backdropBlur, measureText, textHeight } from './svg'
+import { backdropBlur, LINE_HEIGHT, measureText, refit, textHeight } from './svg'
 import { Toolbar, ZoomBar } from './Toolbar'
 
 /** The parts of a pointer event a gesture needs, so it can be replayed when a key or the camera changes. */
@@ -707,7 +707,7 @@ export const CanvasView = memo(function CanvasView({ board, active }: { board: B
     const fitText = (x: El, was: El): El => {
       if (x.type !== 'text' || was.type !== 'text') return x
       const fontSize = corner ? Math.max(4, Math.floor(was.fontSize * (x.w / (was.w || 1)) * 100) / 100) : was.fontSize
-      return { ...x, fontSize, h: textHeight(x.text, x.w, fontSize, x.bold, x.font) }
+      return refit({ ...x, fontSize })
     }
     if (one) {
       const b = resizeRotated(g.box, one.rotation, g.handle, q, size), next = fitText({ ...one, ...b }, one)
@@ -755,11 +755,11 @@ export const CanvasView = memo(function CanvasView({ board, active }: { board: B
     let next: El
     if (g.before) {
       const cur = board.get().elements.find((x) => x.id === el.id)!
-      const w = Math.max(1, cur.w), h = cur.type === 'text' ? textHeight('', w, cur.fontSize, cur.bold, cur.font) : Math.max(1, cur.h)
+      const w = Math.max(1, cur.w), h = cur.type === 'text' ? textHeight('', w, cur) : Math.max(1, cur.h)
       if (w === cur.w && h === cur.h) return true
       next = { ...cur, w, h }
     } else {
-      const [w, h] = el.type === 'text' ? [2, el.fontSize * 1.35] : el.type === 'sticky' ? [180, 180] : el.type === 'frame' ? [640, 420] : [140, 100]
+      const [w, h] = el.type === 'text' ? [2, el.fontSize * LINE_HEIGHT] : el.type === 'sticky' ? [180, 180] : el.type === 'frame' ? [640, 420] : [140, 100]
       next = { ...el, w, h, x: el.type === 'text' ? el.x : el.x - w / 2, y: el.y - h / 2 }
     }
     write(g, (els) => place(els, next))
@@ -1034,8 +1034,8 @@ export const CanvasView = memo(function CanvasView({ board, active }: { board: B
       const text = data.getData('text/plain').replace(/\r\n?/g, '\n').trimEnd()
       if (!text) return
       if (!board.pasteText(text, at)) {
-        const w = Math.min(600, Math.ceil(Math.max(...text.split('\n').map((l) => measureText(l, 18)))) + 2)
-        board.add([{ id: uid(), type: 'text', text, fontSize: 18, color: '#1f2430', align: 'left', x: at.x, y: at.y, w, h: textHeight(text, w, 18), rotation: 0, opacity: 1 }])
+        const w = Math.min(600, Math.ceil(measureText(text, { fontSize: 18 })) + 2)
+        board.add([{ id: uid(), type: 'text', text, fontSize: 18, color: '#1f2430', align: 'left', x: at.x, y: at.y, w, h: textHeight(text, w, { fontSize: 18 }), rotation: 0, opacity: 1 }])
       }
       board.set({ tool: 'select' })
     }

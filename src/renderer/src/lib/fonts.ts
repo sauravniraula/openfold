@@ -1,6 +1,6 @@
 import { create } from 'zustand'
 import type { AddedFont, GoogleFont } from '../../../shared/api'
-import type { El } from '../canvas/model'
+import { weightOf, type El } from '../canvas/model'
 import { forgetMeasured, measuringWindow } from '../canvas/svg'
 
 /**
@@ -89,20 +89,31 @@ export function knownFont(name: string): string | undefined {
   return find(added.map((a) => a.family), name) ?? find(system, name)
 }
 
+/** The font a browser takes for a weight when the family has several, by the rules of CSS: near 400 a lighter one first, above it a heavier one. */
+export function faceFor<F extends { from: number; to: number }>(faces: F[], weight: number): F | undefined {
+  const order = (f: F) => {
+    if (f.from <= weight && weight <= f.to) return 0
+    const above = f.from > weight, off = above ? f.from - weight : weight - f.to
+    if (weight >= 400 && weight <= 500 && above && f.from <= 500) return off
+    return (above === weight > 500 ? 1000 : 2000) + off
+  }
+  return faces.toSorted((a, b) => order(a) - order(b))[0]
+}
+
 /** Style rules that carry the added fonts of these elements inside an exported file, since other computers lack them. */
 export async function embeddedFonts(els: El[], base64: (bytes: Uint8Array) => string): Promise<string> {
   const used = new Map<string, Set<number>>()
   for (const e of els) if ('text' in e && e.font && e.text.trim()) {
     const weights = used.get(e.font.toLowerCase()) ?? new Set()
-    used.set(e.font.toLowerCase(), weights.add(e.bold ? 600 : 400))
+    used.set(e.font.toLowerCase(), weights.add(weightOf(e)))
   }
   const rules: string[] = []
   for (const a of useFonts.getState().added) {
     const weights = used.get(a.family.toLowerCase()), upright = a.faces.some((f) => !f.italic) ? a.faces.filter((f) => !f.italic) : a.faces
     if (!weights) continue
-    const lightest = Math.min(...upright.map((f) => f.from))
-    // Without bold text, the bold file is left out.
-    for (const f of upright) if (weights.has(600) || f.from < 600 || f.from === lightest) {
+    // Without bold text, the bold file is left out. One weight can be spread over several files.
+    const needed = [...weights].map((w) => faceFor(upright, w)!)
+    for (const f of upright) if (needed.some((n) => n.from === f.from && n.to === f.to)) {
       const type = f.file.endsWith('.otf') ? 'otf' : 'ttf'
       rules.push(`@font-face{font-family:'${a.family}';font-weight:${f.from === f.to ? f.from : `${f.from} ${f.to}`};font-style:${f.italic ? 'italic' : 'normal'};src:url(data:font/${type};base64,${base64(await window.api.fontFile(f.file))})}`)
     }

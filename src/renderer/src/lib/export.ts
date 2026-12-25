@@ -1,6 +1,6 @@
 import type { ExportFormat } from '../../../shared/api'
 import { boxFromPoints, center, rotate, strokeReach, union } from '../canvas/geometry'
-import { DOC_HEADER, type Box, type DocEl, type El } from '../canvas/model'
+import { BOLD, DOC_HEADER, type Box, type DocEl, type El } from '../canvas/model'
 import { NO_MASKS, type Masks } from '../canvas/mask'
 import { backdropBlur, effectReach, elementSvg, esc, FONT, measureText, plainSvg, withEffects } from '../canvas/svg'
 import { embeddedFonts, fontsReady } from './fonts'
@@ -100,10 +100,11 @@ export async function markdownDocument(content: string, base: string | null, { w
   }
 }
 
+const TITLE = { fontSize: 12, weight: BOLD }
 function ellipsis(text: string, width: number): string {
-  if (measureText(text, 12, true) <= width) return text
+  if (measureText(text, TITLE) <= width) return text
   const chars = [...text]
-  while (chars.length && measureText(`${chars.join('')}…`, 12, true) > width) chars.pop()
+  while (chars.length && measureText(`${chars.join('')}…`, TITLE) > width) chars.pop()
   return `${chars.join('')}…`
 }
 
@@ -137,7 +138,7 @@ async function docSvg(e: DocEl, id: string, font: string): Promise<string> {
 
 /** Markup of each element with the box it really paints: strokes, arrowheads, titles and overflowing text reach past its own. */
 function drawn(els: El[], font: string): { markup: string; box: Box }[] {
-  const markup = els.map((e, i) => (e.type === 'doc' ? '' : plainSvg(e, false, `e${i}`).replaceAll(esc(FONT), esc(font))))
+  const markup = els.map((e, i) => (e.type === 'doc' ? '' : plainSvg(e, false, `e${i}`, font === FONT || ('text' in e && !!e.font)).replaceAll(esc(FONT), esc(font))))
   return laidOut(els.map((e, i) => (e.type === 'image' ? '' : markup[i])), (groups) => els.map((e, i) => {
     const b = groups[i].getBBox(), s = strokeReach(e), far = effectReach(e)
     const x = e.x + Math.min(0, b.x) - s, y = e.y + Math.min(0, b.y) - s

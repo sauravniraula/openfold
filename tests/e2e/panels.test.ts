@@ -96,12 +96,13 @@ test('every element type offers the controls that work on it', async () => {
   await open(EVERY)
   const groups = () => props().getByRole('group').evaluateAll((g) => g.map((e) => e.getAttribute('aria-label')))
   const fields = () => props().locator('input[inputmode=decimal]').evaluateAll((g) => g.map((e) => e.getAttribute('aria-label')))
+  const letters = ['Text size', 'Text weight', 'Line height', 'Letter spacing'], step: Record<string, number> = { 'Text weight': 100, 'Line height': 0.05, 'Letter spacing': 0.5 }
   const at = ['X', 'Y', 'Width', 'Height', 'Rotation'], arrange = 'Flip, rotate and match size'
   const expected: Record<string, [string[], string[]]> = {
     frame: [[arrange, 'Fill'], [...at, 'Radius']],
-    rect: [[arrange, 'Fill', 'Stroke', 'Text'], [...at, 'Radius', 'Stroke width', 'Text size']],
-    sticky: [[arrange, 'Fill', 'Text'], [...at, 'Text size']],
-    text: [[arrange, 'Text'], ['X', 'Y', 'Width', 'Rotation', 'Text size']],
+    rect: [[arrange, 'Fill', 'Stroke', 'Text'], [...at, 'Radius', 'Stroke width', ...letters]],
+    sticky: [[arrange, 'Fill', 'Text'], [...at, ...letters]],
+    text: [[arrange, 'Text'], ['X', 'Y', 'Width', 'Rotation', ...letters]],
     line: [[arrange, 'Stroke', 'Line route'], ['Stroke width']],
     draw: [[arrange, 'Stroke'], [...at, 'Stroke width']],
     image: [[arrange], [...at, 'Radius']],
@@ -114,7 +115,7 @@ test('every element type offers the controls that work on it', async () => {
       const input = field(name), before = Number(await input.inputValue())
       await input.click()
       await page.keyboard.press('ArrowUp')
-      await expect(input).toHaveValue(String(before + 1))
+      await expect(input).toHaveValue(String(Math.round((before + (step[name] ?? 1)) * 100) / 100))
       await page.keyboard.press('Enter')
     }
     await props().getByLabel('Opacity').focus()

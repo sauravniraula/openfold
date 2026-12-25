@@ -2,7 +2,7 @@ import { rotate, center, translate } from './geometry'
 import { inFlow, isGlued, roots, shiftOf } from './layout'
 import { alike, OVERRIDABLE, type Layers, type Override } from './links'
 import { groupPaths, layerElements, layerTree, MAX_ELEMENTS, tidyGroups, type El, type Group, type LayerNode, type Pt } from './model'
-import { fitText } from './svg'
+import { fitText, REFLOWS } from './svg'
 
 /**
  * Reusable components. A main component is a folder, and so is each of its instances, so everything on the board stays an
@@ -78,7 +78,7 @@ export const roleOf = (groups: Group[], g: Group): 'component' | 'instance' | un
 function dress(e: El, own: El | undefined, over: Override[]): El {
   if (!own || !over.length) return { ...e, overrides: undefined }
   const from = own as unknown as Record<string, unknown>, next = { ...e, ...Object.fromEntries(over.map((k) => [k, from[k]])), overrides: over } as El
-  return 'text' in e && 'text' in next && over.some((k) => k === 'text' || k === 'fontSize' || k === 'bold' || k === 'font') ? fitText(e, next as typeof e) : next
+  return 'text' in e && 'text' in next && over.some((k) => k === 'text' || (REFLOWS as readonly string[]).includes(k)) ? fitText(e, next as typeof e) : next
 }
 /** The point of an element that does not move when its size follows from its content. */
 const pin = (e: El): Pt => (e.type === 'line' ? e.a : rotate({ x: e.x, y: e.y }, center(e), e.rotation))

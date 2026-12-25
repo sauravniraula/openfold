@@ -84,6 +84,15 @@ test.describe('shapes', () => {
       shape(`r${c}`, c * 220, 440, 150, 100, { align, text: TEXTS.plain, fontSize: [11, 17.3, 23][c], bold: c === 2 }),
       shape(`q${c}`, c * 220, 600, 30, 20, { align, text: 'Tiny', fontSize: 9, shape: 'ellipse' })
     ])
+    await steady(els)
+  })
+  test('text of any weight, line height and spacing does not move either', () => steady((['left', 'center', 'right'] as const).flatMap((align, c) => [
+    text(`w${c}`, c * 220, 0, 190, TEXTS.plain, { align, fontSize: 24, h: 96, weight: 650, lineHeight: 1, letterSpacing: -0.032 }),
+    text(`l${c}`, c * 220, 150, 190, TEXTS.mixed, { align, fontSize: 14, h: 150, lineHeight: 1.7, letterSpacing: 0.12 }),
+    shape(`s${c}`, c * 220, 350, 190, 140, { align, text: TEXTS.breaks, fontSize: 15, weight: 300, lineHeight: 1.1, letterSpacing: 0.05 })
+  ]), 0.04))
+  /** Compares pictures of each element before and while its text is edited. `most` is the share of dark pixels that may move. */
+  async function steady(els: { id: string }[], most = 0.03) {
     await open(els)
     await bare()
     for (const zoom of ['Reset zoom', 'Zoom in', 'Zoom out']) {
@@ -98,10 +107,10 @@ test.describe('shapes', () => {
         expect(before.dark.length, id).toBeGreaterThan(20)
         const off = Math.max(strays(before, during), strays(during, before)) / before.dark.length
         // WebKit snaps HTML text to device pixels and resamples emoji, which are bitmaps, a little differently in SVG.
-        expect.soft(off, `${id} after ${zoom}`).toBeLessThanOrEqual(0.03)
+        expect.soft(off, `${id} after ${zoom}`).toBeLessThanOrEqual(most)
       }
     }
-  })
+  }
 
   test('boxes follow their text while typing', async () => {
     await open([

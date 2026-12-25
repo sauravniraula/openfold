@@ -1,8 +1,8 @@
 import { getStroke } from 'perfect-freehand'
 import { combine } from './boolean'
 import { flatten, pathLength, pathSegs, segsPath, type Seg } from './curves'
-import { arrowHeads, boxFromPoints, center, corners, lineSegs, outline, outlines, pathOutlines, rotate } from './geometry'
-import type { Dash, DrawEl, El, FrameEl, Gradient, ImageEl, LineEl, PathEl, PathPt, Pt, Shadow, ShapeEl, TextStyle } from './model'
+import { arrowHeads, boxFromPoints, center, corners, lineSegs, outline, outlines, pathOutlines, resizeTo, rotate } from './geometry'
+import { weightOf, type Dash, type DrawEl, type El, type FrameEl, type Gradient, type ImageEl, type LineEl, type PathEl, type PathPt, type Pt, type Shadow, type ShapeEl, type TextEl, type TextStyle } from './model'
 import { boxSegs, cornerRadii, isCurved, lidSegs, outlineSegs, roundSegs, shapePoints, textArea } from './outline'
 
 export { shapePoints }
@@ -26,9 +26,12 @@ const n = (v: number) => String(Math.round(v * 100) / 100)
 const fine = (v: number) => String(Math.round(v * 1e4) / 1e4)
 
 /** One look for the editing textarea and the layout probe, so text never moves when editing starts or ends. */
-type Face = Pick<TextStyle, 'fontSize' | 'bold' | 'align' | 'font'>
+export type Face = Pick<TextStyle, 'fontSize' | 'weight' | 'lineHeight' | 'letterSpacing' | 'font'> & { align?: TextStyle['align'] }
+/** Changes that make text take up different room. */
+export const REFLOWS = ['fontSize', 'weight', 'lineHeight', 'letterSpacing', 'font'] as const
+const spacingOf = (e: Face) => (e.letterSpacing ?? 0) * e.fontSize
 export const textCss = (e: Face) => ({
-  font: `${e.bold ? 600 : 400} ${e.fontSize}px/${LINE_HEIGHT} ${fontStack(e.font)}`, textAlign: e.align,
+  font: `${weightOf(e)} ${e.fontSize}px/${e.lineHeight ?? LINE_HEIGHT} ${fontStack(e.font)}`, textAlign: e.align ?? 'left', letterSpacing: `${spacingOf(e)}px`,
   whiteSpace: 'pre-wrap', overflowWrap: 'break-word', hyphens: 'none', WebkitHyphens: 'none', tabSize: 8,
   // Keeps glyph widths identical at every zoom level.
   textRendering: 'geometricPrecision',
@@ -37,7 +40,9 @@ export const textCss = (e: Face) => ({
 }) as const
 
 /** A piece of a line that is placed on its own. `y` is the baseline. */
-interface Run { text: string; left: number; right: number; y: number }
+interface Run { text: string; left: number; right: number; y: number; spaced?: Spaced }
+/** The parts that text with letter spacing is drawn in, from the start of the run. */
+interface Spaced { width: number; parts: { from: number; x: number }[] }
 interface Layout { runs: Run[]; width: number; height: number }
 
 const WIDE = '[\\u2600-\\u27bf\\u2e80-\\ufdff\\ufe10-\\uffff]'
@@ -62,12 +67,34 @@ function createProbe(): HTMLElement {
   return doc.querySelector('div')!
 }
 
+const RTL = /[\u0590-\u08ff\ufb1d-\ufdff\ufe70-\ufeff]/
+/**
+ * With letter spacing, WebKit leaves the kerning out of SVG text but not out of HTML text, and engines disagree on whether
+ * the space after the last letter counts for the alignment. So such text is always placed by its start, and cut before every
+ * letter that kerning moves. Nothing within a part is kerned then.
+ */
+function spacedParts(text: string, style: Face): Spaced | undefined {
+  const spacing = spacingOf(style), ctx = spacing && !IS_WIDE.test(text) && !RTL.test(text) ? probe!.ownerDocument.createElement('canvas').getContext('2d') : null
+  if (!ctx) return undefined
+  ctx.font = `${weightOf(style)} ${style.fontSize}px ${fontStack(style.font)}`
+  const widths = (kerning: 'normal' | 'none') => { ctx.fontKerning = kerning; return Array.from({ length: text.length + 1 }, (_, i) => ctx.measureText(text.slice(0, i)).width) }
+  const plain = widths('none'), real = widths('normal'), parts = [{ from: 0, x: 0 }]
+  let shift = 0
+  for (let i = 1; i < text.length; i++) {
+    const by = real[i + 1] - plain[i + 1]
+    if (Math.abs(by - shift) < style.fontSize / 1000 || /[\udc00-\udfff]/.test(text[i])) continue
+    shift = by
+    parts.push({ from: i, x: plain[i] + by + spacing * i })
+  }
+  return { parts, width: real[text.length] + spacing * text.length }
+}
+
 /**
  * Lays text out with the browser's own engine, since only that breaks lines exactly like the textarea
  * does (CJK, emoji, hyphens, tabs, bidi). Without a width it only breaks at newlines.
  */
 function layoutText(text: string, width: number | null, style: Face): Layout {
-  const key = `${width}|${style.fontSize}|${!!style.bold}|${style.align}|${style.font ?? ''}|${text}`
+  const key = `${width}|${REFLOWS.map((k) => style[k] ?? '').join('|')}|${style.align ?? ''}|${text}`
   const known = layouts.get(key)
   if (known) return known
   probe ??= createProbe()
@@ -117,7 +144,7 @@ function layoutText(text: string, width: number | null, style: Face): Layout {
         const run = m[0].replace(/^ +| +$/g, '')
         if (!run) continue
         const at = from + m.index + m[0].indexOf(run), r = rect(node, at, at + run.length)
-        runs.push({ text: run, left: r.left - box.left, right: r.right - box.left, y: r.top - box.top + ascent })
+        runs.push({ text: run, left: r.left - box.left, right: r.right - box.left, y: r.top - box.top + ascent, spaced: spacedParts(run, style) })
       }
       from = last + 1
     }
@@ -137,11 +164,17 @@ export function measuringWindow(): Window & typeof globalThis {
 export const forgetMeasured = (): void => layouts.clear()
 
 /** Width of the longest line. */
-export const measureText = (text: string, size: number, bold?: boolean, font?: string): number =>
-  layoutText(text, null, { fontSize: size, bold, font, align: 'left' }).width
+export const measureText = (text: string, face: Face): number => layoutText(text, null, { ...face, align: 'left' }).width
 
-export const textHeight = (text: string, width: number, size: number, bold?: boolean, font?: string): number =>
-  Math.ceil(layoutText(text, width, { fontSize: size, bold, font, align: 'left' }).height)
+export const textHeight = (text: string, width: number, face: Face): number => Math.ceil(layoutText(text, width, { ...face, align: 'left' }).height)
+/** The height of a text box always follows from its text. */
+export const refit = (e: El): El => (e.type === 'text' ? { ...e, h: textHeight(e.text, e.w, e) } : e)
+/** Restyles a text box so that lines that fitted keep fitting, as when dragging its corner. The top left corner stays. */
+export function restyle(e: TextEl, change: Partial<TextEl>): TextEl {
+  const next = { ...e, ...change }, scaled = (e.w * next.fontSize) / e.fontSize
+  const w = measureText(e.text, e) <= e.w + 0.5 ? Math.max(scaled, Math.ceil(measureText(next.text, next)) + 2) : scaled
+  return { ...next, ...resizeTo(e, e.rotation, 'se', { w, h: textHeight(next.text, w, next) }) }
+}
 
 type TextualEl = Extract<El, { text: string }>
 
@@ -160,10 +193,10 @@ export function textBox(e: TextualEl): Layout & { x: number; y: number; w: numbe
 export function fitText<T extends TextualEl>(from: T, to: T, minH = to.h): T {
   let w = to.w, h: number
   if (to.type === 'text') {
-    const hug = (e: TextualEl) => Math.min(TEXT_MAX, Math.ceil(measureText(e.text, e.fontSize, e.bold, e.font)) + 2)
+    const hug = (e: TextualEl) => Math.min(TEXT_MAX, Math.ceil(measureText(e.text, e)) + 2)
     // Scaling a box by its corner scales the spare 2px as well, hence the tolerance.
     if (Math.abs(from.w - hug(from)) <= 2 + from.fontSize * 0.12) w = hug(to)
-    h = textHeight(to.text, w, to.fontSize, to.bold, to.font)
+    h = textHeight(to.text, w, to)
   } else {
     // Some shapes keep only a part of their height free for text.
     const share = to.type === 'shape' && to.h ? textArea(to.shape, to.w, to.h).h / to.h : 1
@@ -178,16 +211,21 @@ export function fitText<T extends TextualEl>(from: T, to: T, minH = to.h): T {
   return { ...to, x: pin.x + d.x - w / 2, y: pin.y + d.y - h / 2, w, h }
 }
 
-function textSvg(e: TextualEl): string {
+/** `apart` draws text with letter spacing in parts. That only fits the font it was measured with. */
+function textSvg(e: TextualEl, apart: boolean): string {
   if (!e.text.trim()) return ''
-  const box = textBox(e)
+  const box = textBox(e), spacing = spacingOf(e)
   const anchor = { left: 'start', center: 'middle', right: 'end' }[e.align]
   const spans = box.runs.map((r) => {
-    const x = e.align === 'left' ? r.left : e.align === 'right' ? r.right : (r.left + r.right) / 2
-    const length = IS_WIDE.test(r.text) ? ` textLength="${n(r.right - r.left)}"` : ''
-    return `<tspan x="${n(box.x + x)}" y="${n(box.y + r.y)}"${length}>${esc(r.text)}</tspan>`
+    if (apart && r.spaced) {
+      const { parts, width } = r.spaced, start = box.x + (e.align === 'left' ? r.left : e.align === 'right' ? r.right - width : (r.left + r.right - width) / 2)
+      return parts.map((p, i) => `<tspan x="${n(start + p.x)}" y="${n(box.y + r.y)}" text-anchor="start">${esc(r.text.slice(p.from, parts[i + 1]?.from))}</tspan>`).join('')
+    }
+    const own = apart && spacing !== 0, x = e.align === 'left' || own ? r.left : e.align === 'right' ? r.right : (r.left + r.right) / 2
+    const length = IS_WIDE.test(r.text) ? ` textLength="${n(r.right - r.left - spacing)}"` : ''
+    return `<tspan x="${n(box.x + x)}" y="${n(box.y + r.y)}"${length}${own ? ' text-anchor="start"' : ''}>${esc(r.text)}</tspan>`
   }).join('')
-  return `<text font-family="${esc(fontStack(e.font))}" font-size="${esc(e.fontSize)}" font-weight="${e.bold ? 600 : 400}" fill="${esc(e.color)}" text-anchor="${anchor}" text-rendering="geometricPrecision"${e.font ? ' style="font-synthesis:none"' : ''} xml:space="preserve">${spans}</text>`
+  return `<text font-family="${esc(fontStack(e.font))}" font-size="${esc(e.fontSize)}" font-weight="${esc(weightOf(e))}"${spacing ? ` letter-spacing="${fine(spacing)}"` : ''} fill="${esc(e.color)}" text-anchor="${anchor}" text-rendering="geometricPrecision"${e.font ? ' style="font-synthesis:none"' : ''} xml:space="preserve">${spans}</text>`
 }
 
 /** Dashes are stretched slightly to fit the length: lines start and end on one, closed outlines show no seam. */
@@ -371,9 +409,9 @@ function imageSvg(e: ImageEl, key: string): string {
 export function elementSvg(e: El, hideText = false, key = 'el'): string {
   return withEffects(e, plainSvg(e, hideText, key), key)
 }
-/** The same without effects, for measuring. */
-export function plainSvg(e: El, hideText: boolean, key: string): string {
-  const text = 'text' in e && !hideText ? textSvg(e) : ''
+/** The same without effects, for measuring. Set `apart` to false when the text gets another font afterwards. */
+export function plainSvg(e: El, hideText: boolean, key: string, apart = true): string {
+  const text = 'text' in e && !hideText ? textSvg(e, apart) : ''
   switch (e.type) {
     case 'shape': return flipped(e, shapeSvg(e, key)) + text
     case 'sticky': return `<rect width="${n(e.w)}" height="${n(e.h)}" rx="4" fill="${esc(e.fill)}"/>` + text
