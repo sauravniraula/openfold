@@ -261,6 +261,52 @@ describe('showing them', () => {
     await wait()
     expect(made).toBe(before)
   })
+  describe('of several pages', () => {
+    const two = async () => {
+      const t = await start(), first = t.board.get().page
+      const second = t.board.addPage('Second')!
+      t.board.add([...full('c', 0), ...full('d', 1000)])
+      const show = (id: string) => { t.board.showPage(id); t.board.setCamera({ x: 0, y: 0, z: 0.05 }) }
+      show(second)
+      await t.wait()
+      return { ...t, first, second, show }
+    }
+    it('are there at once when someone comes back', async () => {
+      const { first, second, show, shown, wait } = await two(), before = made
+      expect([shown(), open]).toEqual([['c', 'd'], 8])
+      show(first)
+      expect(shown()).toEqual(['a', 'b'])
+      await wait()
+      show(second)
+      expect(shown()).toEqual(['c', 'd'])
+      await wait()
+      expect(made).toBe(before)
+    })
+    it('are made again where the page was changed meanwhile', async () => {
+      const { board, first, show, shown, wait } = await two(), before = made
+      board.onPage(first, () => board.patch(['a-5'], (e) => ({ ...e, fill: '#ff0000' }) as El))
+      show(first)
+      expect(shown()).toEqual(['b'])
+      await wait()
+      expect([shown(), made - before, open]).toEqual([['a', 'b'], 2, 8])
+    })
+    it('are let go with their page and with the board', async () => {
+      const { board, pictures, first, wait } = await two()
+      board.removePage(first)
+      board.addPage()
+      await wait()
+      expect(open).toBe(4)
+      pictures.clear()
+      expect(open).toBe(0)
+    })
+    it('make room for those of the open page', async () => {
+      size = 14 << 20
+      const { board, shown } = await two()
+      expect(board.get().pages).toHaveLength(2)
+      expect(shown()).toEqual(['c', 'd'])
+      expect(open).toBe(4)
+    })
+  })
   it('stays with the elements when no picture can be made', async () => {
     fail = true
     const { shown, wait } = await start(), before = made
