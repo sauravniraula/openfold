@@ -1,6 +1,7 @@
 name: Release
 
-# Runs only for a tag such as v0.2.0: tests and builds the app for all systems and publishes the installers.
+# Runs only for a tag such as v0.2.0: tests and builds the app for Linux and publishes the installers.
+# The .dmg is built on a Mac and added to the release afterwards. See Packaging in the README.
 on:
   push:
     tags: ['v*']
@@ -20,11 +21,9 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          # The SDK decides how macOS draws the window, so it is the one the app is developed with.
-          - { name: macOS (Apple silicon), id: macos-arm64, os: xcode-27, xcode: /Applications/Xcode_27.3.app, bundles: 'app,dmg' }
           # The oldest system the web view of Tauri runs on, so the result also works on newer ones.
-          - { name: Linux (x86_64), id: linux-x86_64, os: ubuntu-22.04, bundles: 'deb,rpm,appimage' }
-          - { name: Linux (ARM64), id: linux-arm64, os: ubuntu-22.04-arm, bundles: 'deb,rpm,appimage' }
+          - { name: Linux (x86_64), id: linux-x86_64, os: ubuntu-22.04 }
+          - { name: Linux (ARM64), id: linux-arm64, os: ubuntu-22.04-arm }
     steps:
       - uses: actions/checkout@v7
 
@@ -32,7 +31,6 @@ jobs:
         run: test "$GITHUB_REF_NAME" = "v$(node -p "require('./src-tauri/tauri.conf.json').version")"
 
       - name: Install system libraries
-        if: runner.os == 'Linux'
         run: |
           sudo apt-get update
           sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libxdo-dev libssl-dev patchelf xdg-utils file rpm
@@ -41,12 +39,6 @@ jobs:
 
       - uses: actions/setup-node@v7
         with: { node-version: 24, cache: npm }
-
-      - name: Choose the macOS SDK
-        if: runner.os == 'macOS'
-        run: |
-          echo "DEVELOPER_DIR=${{ matrix.xcode }}" >> "$GITHUB_ENV"
-          DEVELOPER_DIR=${{ matrix.xcode }} xcrun --show-sdk-version
 
       - name: Install Rust
         run: rustup toolchain install stable --profile minimal && rustup default stable
@@ -61,21 +53,19 @@ jobs:
         run: npx vite build && cargo test --manifest-path src-tauri/Cargo.toml --lib
 
       - name: Build the installers
-        run: npx tauri build --bundles ${{ matrix.bundles }}
+        run: npx tauri build --bundles deb,rpm,appimage
         env:
           # AppImage tools cannot mount themselves on the build machines.
           APPIMAGE_EXTRACT_AND_RUN: 1
 
       - name: Collect the installers
-        shell: bash
         run: |
           mkdir installers
-          find src-tauri/target/release/bundle -type f \( -name 'Openpleat*.dmg' -o -name 'Openpleat*.deb' -o -name 'Openpleat*.rpm' -o -name 'Openpleat*.AppImage' \) -exec cp {} installers/ \;
+          find src-tauri/target/release/bundle -type f \( -name 'Openpleat*.deb' -o -name 'Openpleat*.rpm' -o -name 'Openpleat*.AppImage' \) -exec cp {} installers/ \;
           ls -la installers
-          test "$(ls installers | wc -l)" -eq ${{ runner.os == 'macOS' && 1 || 3 }}
+          test "$(ls installers | wc -l)" -eq 3
 
       - name: Install and open the app
-        if: runner.os == 'Linux'
         run: |
           sudo apt-get install -y xvfb xdotool imagemagick dbus-x11 ./installers/*.deb
           cat > open.sh <<'EOF'
@@ -93,7 +83,7 @@ jobs:
           test "$(identify -format %k screen.png)" -gt 100
 
       - name: Keep the picture
-        if: always() && runner.os == 'Linux'
+        if: always()
         uses: actions/upload-artifact@v7
         with: { name: 'screen-${{ matrix.id }}', path: screen.png, if-no-files-found: ignore }
 
@@ -102,8 +92,6 @@ jobs:
 
   release:
     name: Publish the release
-    # GitHub does not always have a Mac to spare. The release then comes out without the .dmg, which can be added later.
-    if: always()
     needs: build
     runs-on: ubuntu-latest
     permissions:
@@ -117,7 +105,6 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           cd installers
-          # Only builds that passed every step leave installers. Both Linux ones have to be there.
           test "$(ls *.deb *.rpm *.AppImage | wc -l)" -eq 6
           sha256sum * > SHA256SUMS.txt
           cat SHA256SUMS.txt

@@ -1,6 +1,6 @@
 [package]
 name = "openpleat"
-version = "0.3.0"
+version = "0.4.0"
 description = "Desktop editor for Markdown, HTML and edgeless canvas documents"
 authors = ["Saurav Niraula"]
 license = "MIT"
