@@ -84,6 +84,8 @@ Once an app is connected, **Connect an app** in the same dialog shows the steps 
 
 To show an AI app what you mean, select it on the board and say "this". Or right-click it, choose **Copy for AI** (⇧⌘C) and paste into the chat: that names the board, the elements and their ids, so it also works later or for several things at once.
 
+The server also teaches AI apps to build boards the way a designer does: a page per subject, a frame per screen, named layers, variables, components and auto layout. They get the short version when they connect and look up the rest with `get_design_guide`. In apps that support MCP prompts, `design_board` starts a design that way.
+
 **Always running** starts Openpleat at login without a window and keeps it in the menu bar when you close the window, so the server is always available.
 
 The server is off until you switch it on, only answers on this computer, and only lets in apps you have allowed, using OAuth. An app you allow can open and save documents anywhere your account can. You can disconnect it in the same dialog. Apps that can only return to their own link type, such as `cursor://`, cannot sign in.

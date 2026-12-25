@@ -34,7 +34,11 @@ impl Fixture {
         let tokens = sign_in(&auth, now());
         asked.lock().unwrap().clear();
         let token = |name: &str| tokens[name].as_str().unwrap().to_owned();
-        let (hub, _) = hub(|call| (call.name == "echo").then(|| Ok(json!(call.args))));
+        let (hub, _) = hub(|call| match call.name.as_str() {
+            "echo" => Some(Ok(json!(call.args))),
+            "get_design_guide" => Some(Ok(json!(format!("# Guide of {}", call.args["topic"].as_str().unwrap())))),
+            _ => None,
+        });
         let server = Some(Server::start(bind(port).unwrap(), hub.clone(), auth.clone()));
         let http = Client::builder().no_proxy().redirect(reqwest::redirect::Policy::none()).build().unwrap();
         Fixture { dir, auth, hub, asked, server, http, access: token("access_token"), refresh: token("refresh_token") }
@@ -69,6 +73,39 @@ async fn serves_the_tools_of_the_page() {
     assert_eq!(slow["result"]["isError"], true);
 }
 
+/// The prompt and the skill have no text of their own: both pass on what the page's guide says now.
+#[tokio::test]
+async fn teaches_how_to_design_a_board() {
+    let f = Fixture::new().await;
+    let hello = f.call("initialize", json!({ "protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": { "name": "test", "version": "1" } })).await["result"].clone();
+    let instructions = hello["instructions"].as_str().unwrap();
+    assert!(instructions.contains(APP) && instructions.contains("get_design_guide") && !instructions.contains('{'));
+    assert!(instructions.chars().count() < 1800, "{}", instructions.chars().count());
+    assert!(["tools", "prompts", "resources"].iter().all(|k| hello["capabilities"][k].is_object()));
+
+    let prompts = f.call("prompts/list", json!({})).await["result"]["prompts"].clone();
+    assert_eq!((prompts.as_array().unwrap().len(), &prompts[0]["name"], &prompts[0]["arguments"][0]["required"]), (1, &json!("design_board"), &json!(false)));
+    let ask = |arguments: Value| f.call("prompts/get", json!({ "name": "design_board", "arguments": arguments }));
+    let text = |reply: Value| reply["result"]["messages"][0]["content"]["text"].as_str().unwrap().to_owned();
+    // Before the page has the guide, the client hears so.
+    assert!(ask(json!({})).await["error"]["message"].as_str().unwrap().contains("get_design_guide"));
+    f.hub.register(super::hub::tests::specs(json!([{ "name": "get_design_guide", "description": "", "inputSchema": { "type": "object" }, "readOnly": true }])));
+    let wish = text(ask(json!({ "request": " A sign-up flow " })).await);
+    assert!(wish.starts_with("# Guide of all") && wish.ends_with("\n\nA sign-up flow"), "{wish}");
+    assert!(text(ask(json!({})).await).contains("what I ask you"));
+    assert_eq!(f.call("prompts/get", json!({ "name": "nope" })).await["error"]["code"], -32602);
+
+    let uri = "skill://design-board/SKILL.md";
+    let skills = f.call("skills/list", json!({})).await["result"]["skills"].clone();
+    assert_eq!((&skills[0]["uri"], &skills[0]["frontmatter"]["name"]), (&json!(uri), &json!("design-board")));
+    assert_eq!(f.call("skills/get", json!({ "uri": uri })).await["result"]["skill"], skills[0]);
+    assert_eq!(f.call("resources/list", json!({})).await["result"]["resources"][0]["uri"], uri);
+    let file = f.call("resources/read", json!({ "uri": uri })).await["result"]["contents"][0].clone();
+    let body = file["text"].as_str().unwrap();
+    assert!(file["mimeType"] == "text/markdown" && body.starts_with("---\nname: design-board\ndescription: ") && body.ends_with("---\n\n# Guide of all"), "{body}");
+    assert!(f.call("resources/read", json!({ "uri": "skill://other/SKILL.md" })).await["error"].is_object());
+}
+
 #[tokio::test]
 async fn a_client_that_leaves_cancels_its_call() {
     let f = Fixture::new().await;
@@ -90,7 +127,7 @@ async fn every_request_needs_an_access_token() {
             code == 401 && headers["www-authenticate"].to_str().unwrap().contains(&expected)
         }
     };
-    for method in ["initialize", "server/discover", "tools/list", "tools/call", "ping"] {
+    for method in ["initialize", "server/discover", "tools/list", "tools/call", "prompts/list", "prompts/get", "resources/list", "resources/read", "skills/list", "ping"] {
         assert!(refused(f.rpc(method, json!({}))).await, "{method}");
     }
     for verb in ["GET", "POST", "PUT", "DELETE", "OPTIONS", "HEAD"] {

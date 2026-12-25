@@ -31,6 +31,16 @@ pub struct Call {
     pub args: JsonObject,
 }
 
+/// What a connected app reads before anything else. Some cut it after 2000 characters.
+const INSTRUCTIONS: &str = include_str!("instructions.md");
+/// The page's tool with the design guide. The prompt and the skill pass on what it returns, so its text exists once.
+const GUIDE: &str = "get_design_guide";
+const PROMPT: &str = "design_board";
+/// The guide as a skill inside the server (SEP-2640), for apps that load skills from one.
+const SKILL: &str = "skill://design-board/SKILL.md";
+const SKILL_NAME: &str = "design-board";
+const ABOUT: &str = "Use when designing screens, flows or diagrams on a board. Pages, frames, folders, variables, auto layout and components.";
+
 type Emit = Box<dyn Fn(Call) -> Result<(), String> + Send + Sync>;
 
 pub struct Hub {
@@ -124,6 +134,26 @@ impl Hub {
     }
 }
 
+impl Hub {
+    /// The whole design guide, as Markdown.
+    async fn guide(&self) -> Result<String, ErrorData> {
+        let all = JsonObject::from_iter([("topic".to_owned(), "all".into())]);
+        let answer = self.call(GUIDE.into(), all).await?;
+        let text = answer.content.first().and_then(|c| c.as_text()).map(|t| t.text.clone()).unwrap_or_default();
+        if answer.is_error == Some(true) { Err(ErrorData::internal_error(text, None)) } else { Ok(text) }
+    }
+}
+
+fn prompt() -> Prompt {
+    let request = PromptArgument::new("request").with_title("What to make").with_description("For example: three screens for signing up on a phone.").with_required(false);
+    Prompt::new(PROMPT, Some(ABOUT), Some(vec![request])).with_title("Design a board")
+}
+
+/// Its text comes from the page, so there are no digests to promise.
+fn skill() -> Skill {
+    Skill::new(SKILL, SkillFrontmatter::new(SKILL_NAME, ABOUT), SkillResources::Dynamic)
+}
+
 /// A failure the agent should read and act on, unlike a protocol error, which clients often hide.
 fn failed(text: impl Into<String>) -> CallToolResult {
     CallToolResult::error(vec![ContentBlock::text(text)])
@@ -139,9 +169,9 @@ fn content(value: Value) -> ContentBlock {
 }
 
 fn info() -> ServerConfig {
-    ServerConfig::new(ServerCapabilities::builder().enable_tools().build())
+    ServerConfig::new(ServerCapabilities::builder().enable_tools().enable_prompts().enable_resources().enable_skills().build())
         .with_server_info(Implementation::new(APP.to_lowercase(), env!("CARGO_PKG_VERSION")).with_title(APP))
-        .with_instructions(format!("Controls the {APP} app that is open on this computer: its Markdown, HTML and canvas documents. The user sees every change as it happens."))
+        .with_instructions(INSTRUCTIONS.trim().replace("{app}", APP))
 }
 
 impl ServerHandler for Hub {
@@ -158,6 +188,44 @@ impl ServerHandler for Hub {
             answer = self.call(request.name.into_owned(), request.arguments.unwrap_or_default()) => answer.map(Into::into),
             _ = context.ct.cancelled() => Err(ErrorData::internal_error("Cancelled", None)),
         }
+    }
+
+    async fn list_prompts(&self, _: Option<PaginatedRequestParams>, _: RequestContext<RoleServer>) -> Result<ListPromptsResult, ErrorData> {
+        Ok(ListPromptsResult::with_all_items(vec![prompt()]))
+    }
+
+    async fn get_prompt(&self, request: GetPromptRequestParams, _: RequestContext<RoleServer>) -> Result<GetPromptResponse, ErrorData> {
+        if request.name != PROMPT {
+            return Err(ErrorData::invalid_params(format!("Unknown prompt: {}", request.name), None));
+        }
+        let wish = request.arguments.as_ref().and_then(|a| a.get("request")).and_then(Value::as_str).map(str::trim).filter(|w| !w.is_empty());
+        let task = wish.map_or_else(|| format!("Follow this guide for what I ask you to make in {APP}."), |w| format!("Follow this guide and make this in {APP}:\n\n{w}"));
+        let message = PromptMessage::new_text(Role::User, format!("{}\n\n---\n\n{task}", self.guide().await?));
+        Ok(GetPromptResult::new(vec![message]).with_description(ABOUT).into())
+    }
+
+    async fn list_skills(&self, _: Option<PaginatedRequestParams>, _: RequestContext<RoleServer>) -> Result<ListSkillsResult, ErrorData> {
+        Ok(ListSkillsResult::with_all_items(vec![skill()]))
+    }
+
+    async fn get_skill(&self, request: GetSkillRequestParams, _: RequestContext<RoleServer>) -> Result<GetSkillResult, ErrorData> {
+        if request.uri != SKILL {
+            return Err(ErrorData::invalid_params(format!("Unknown skill: {}", request.uri), None));
+        }
+        Ok(GetSkillResult::new(skill()))
+    }
+
+    async fn list_resources(&self, _: Option<PaginatedRequestParams>, _: RequestContext<RoleServer>) -> Result<ListResourcesResult, ErrorData> {
+        let guide = Resource::new(SKILL, SKILL_NAME).with_title("Design guide for boards").with_description(ABOUT).with_mime_type("text/markdown");
+        Ok(ListResourcesResult::with_all_items(vec![guide]))
+    }
+
+    async fn read_resource(&self, request: ReadResourceRequestParams, _: RequestContext<RoleServer>) -> Result<ReadResourceResponse, ErrorData> {
+        if request.uri != SKILL {
+            return Err(ErrorData::resource_not_found(format!("Unknown resource: {}", request.uri), None));
+        }
+        let text = format!("---\nname: {SKILL_NAME}\ndescription: {ABOUT}\n---\n\n{}", self.guide().await?);
+        Ok(ReadResourceResult::new(vec![ResourceContents::text(text, SKILL).with_mime_type("text/markdown")]).into())
     }
 }
 
