@@ -1,0 +1,377 @@
+import { getStroke } from 'perfect-freehand'
+import { combine } from './boolean'
+import { flatten, pathLength, pathSegs, segsPath, type Seg } from './curves'
+import { arrowHeads, boxFromPoints, center, corners, lineSegs, outline, outlines, pathOutlines, rotate } from './geometry'
+import type { Dash, DrawEl, El, FrameEl, Gradient, ImageEl, LineEl, PathEl, PathPt, Pt, Shadow, ShapeEl, TextStyle } from './model'
+import { boxSegs, cornerRadii, isCurved, lidSegs, outlineSegs, roundSegs, shapePoints, textArea } from './outline'
+
+export { shapePoints }
+
+export const FONT = `Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif`
+export const LINE_HEIGHT = 1.35
+export const TEXT_PAD = 12
+/** Text boxes stop growing sideways here and wrap instead. */
+const TEXT_MAX = 600
+
+// Control characters are illegal in XML even when escaped, and one is enough to make an SVG file unreadable.
+// eslint-disable-next-line no-control-regex
+const ILLEGAL = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\ufffe\uffff]/g
+export const esc = (v: unknown) =>
+  String(v).replace(ILLEGAL, '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!)
+const n = (v: number) => String(Math.round(v * 100) / 100)
+/** For strokes and dashes, where rounding shows when zoomed in or adds up along a line. */
+const fine = (v: number) => String(Math.round(v * 1e4) / 1e4)
+
+/** One look for the editing textarea and the layout probe, so text never moves when editing starts or ends. */
+export const textCss = (e: Pick<TextStyle, 'fontSize' | 'bold' | 'align'>) => ({
+  font: `${e.bold ? 600 : 400} ${e.fontSize}px/${LINE_HEIGHT} ${FONT}`, textAlign: e.align,
+  whiteSpace: 'pre-wrap', overflowWrap: 'break-word', hyphens: 'none', WebkitHyphens: 'none', tabSize: 8,
+  // Keeps glyph widths identical at every zoom level.
+  textRendering: 'geometricPrecision'
+}) as const
+
+/** A piece of a line that is placed on its own. `y` is the baseline. */
+interface Run { text: string; left: number; right: number; y: number }
+interface Layout { runs: Run[]; width: number; height: number }
+
+const WIDE = '[\\u2600-\\u27bf\\u2e80-\\ufdff\\ufe10-\\uffff]'
+const IS_WIDE = new RegExp(WIDE)
+/** Tabs separate runs. Joiners and variation selectors stay with their character, so emoji sequences are never split. */
+const RUNS = new RegExp(`(?:${WIDE}[\\u200d\\u20e3\\ufe0f]*)+|(?:(?!${WIDE})[^\\t])+`, 'g')
+
+let probe: HTMLElement | null = null
+const layouts = new Map<string, Layout>()
+
+/** The probe lives in a frame of its own: in the app's document every measurement would lay out the whole board again. */
+function createProbe(): HTMLElement {
+  const frame = document.createElement('iframe')
+  frame.setAttribute('aria-hidden', 'true')
+  frame.tabIndex = -1
+  frame.style.cssText = 'position:fixed;left:0;top:0;width:0;height:0;border:0;visibility:hidden;pointer-events:none'
+  document.body.append(frame)
+  const doc = frame.contentDocument!
+  doc.open()
+  doc.write('<!doctype html><body style="margin:0"><div></div>')
+  doc.close()
+  return doc.querySelector('div')!
+}
+
+/**
+ * Lays text out with the browser's own engine, since only that breaks lines exactly like the textarea
+ * does (CJK, emoji, hyphens, tabs, bidi). Without a width it only breaks at newlines.
+ */
+function layoutText(text: string, width: number | null, style: Pick<TextStyle, 'fontSize' | 'bold' | 'align'>): Layout {
+  const key = `${width}|${style.fontSize}|${!!style.bold}|${style.align}|${text}`
+  const known = layouts.get(key)
+  if (known) return known
+  probe ??= createProbe()
+  const document = probe.ownerDocument
+  Object.assign(probe.style, textCss(style),
+    { tabSize: '8', width: width === null ? 'max-content' : `${width}px` }, width === null ? { whiteSpace: 'pre' } : {})
+  const block = (s: string) => {
+    const d = document.createElement('div')
+    d.append(s || document.createElement('br'))
+    return d
+  }
+  const paragraphs = text.split(/\r\n?|\n/)
+  const blocks = paragraphs.map(block), ruler = block('x'), foot = document.createElement('span')
+  foot.style.display = 'inline-block'
+  // Marks where the text ends without widening the box.
+  ruler.style.position = 'absolute'
+  ruler.append(foot)
+  probe.replaceChildren(...blocks, ruler)
+
+  const range = document.createRange()
+  const rect = (node: Node, from: number, to: number) => { range.setStart(node, from); range.setEnd(node, to); return range.getBoundingClientRect() }
+  const box = probe.getBoundingClientRect()
+  const ascent = foot.getBoundingClientRect().bottom - rect(ruler.firstChild!, 0, 1).top
+  const runs: Run[] = []
+  /** Second halves of emoji have no box in some engines; they share the line of what precedes them. */
+  const lineTop = (node: Node, i: number) => {
+    let r = rect(node, i, i + 1)
+    while (!r.height && i > 0) r = rect(node, --i, i + 1)
+    return r.top
+  }
+  paragraphs.forEach((p, i) => {
+    if (!p.trim()) return
+    const node = blocks[i].firstChild!
+    for (let from = 0; from < p.length;) {
+      const top = lineTop(node, from)
+      let last = p.length - 1
+      if (lineTop(node, last) > top + 1) {
+        let lo = from
+        while (lo < last) {
+          const mid = (lo + last + 1) >> 1
+          if (lineTop(node, mid) > top + 1) last = mid - 1
+          else lo = mid
+        }
+      }
+      // SVG has no tab stops, and rounds the widths of CJK and emoji glyphs differently, so each run is placed on its own.
+      for (const m of p.slice(from, last + 1).matchAll(RUNS)) {
+        const run = m[0].replace(/^ +| +$/g, '')
+        if (!run) continue
+        const at = from + m.index + m[0].indexOf(run), r = rect(node, at, at + run.length)
+        runs.push({ text: run, left: r.left - box.left, right: r.right - box.left, y: r.top - box.top + ascent })
+      }
+      from = last + 1
+    }
+  })
+  const layout = { runs, width: box.width, height: ruler.getBoundingClientRect().top - box.top }
+  probe.replaceChildren()
+  if (layouts.size >= 2000) layouts.clear()
+  layouts.set(key, layout)
+  return layout
+}
+
+/** Width of the longest line. */
+export const measureText = (text: string, size: number, bold?: boolean): number =>
+  layoutText(text, null, { fontSize: size, bold, align: 'left' }).width
+
+export const textHeight = (text: string, width: number, size: number, bold?: boolean): number =>
+  Math.ceil(layoutText(text, width, { fontSize: size, bold, align: 'left' }).height)
+
+type TextualEl = Extract<El, { text: string }>
+
+/** Where an element's text sits in its local space. The textarea is placed on the same box. */
+export function textBox(e: TextualEl): Layout & { x: number; y: number; w: number } {
+  const area = e.type === 'shape' ? textArea(e.shape, e.w, e.h) : { x: 0, y: 0, w: e.w, h: e.h }
+  const pad = e.type === 'text' ? 0 : Math.min(TEXT_PAD, area.w / 4)
+  const w = Math.max(1, area.w - pad * 2), layout = layoutText(e.text, w, e)
+  return { ...layout, w, x: area.x + pad, y: e.type === 'text' ? 0 : e.type === 'sticky' ? pad : area.y + (area.h - layout.height) / 2 }
+}
+
+/**
+ * Refits the box after the text or its style changed. Text boxes that hug their text keep doing so, resized
+ * ones keep their width, and shapes and stickies grow (never below `minH`) so text stays inside.
+ */
+export function fitText<T extends TextualEl>(from: T, to: T, minH = to.h): T {
+  let w = to.w, h: number
+  if (to.type === 'text') {
+    const hug = (e: TextualEl) => Math.min(TEXT_MAX, Math.ceil(measureText(e.text, e.fontSize, e.bold)) + 2)
+    // Scaling a box by its corner scales the spare 2px as well, hence the tolerance.
+    if (Math.abs(from.w - hug(from)) <= 2 + from.fontSize * 0.12) w = hug(to)
+    h = textHeight(to.text, w, to.fontSize, to.bold)
+  } else {
+    // Some shapes keep only a part of their height free for text.
+    const share = to.type === 'shape' && to.h ? textArea(to.shape, to.w, to.h).h / to.h : 1
+    h = Math.max(minH, Math.ceil((Math.ceil(textBox(to).height) + TEXT_PAD * 2) / share))
+  }
+  if (w === to.w && h === to.h) return to
+  // Grow away from the aligned edge. A rotated box turns around its centre, which moves as it grows.
+  const k = to.align === 'left' ? 0 : to.align === 'right' ? 1 : 0.5
+  const c = { x: to.x + to.w / 2, y: to.y + to.h / 2 }
+  const pin = rotate({ x: to.x + to.w * k, y: to.y }, c, to.rotation)
+  const d = rotate({ x: w * (0.5 - k), y: h / 2 }, { x: 0, y: 0 }, to.rotation)
+  return { ...to, x: pin.x + d.x - w / 2, y: pin.y + d.y - h / 2, w, h }
+}
+
+function textSvg(e: TextualEl): string {
+  if (!e.text.trim()) return ''
+  const box = textBox(e)
+  const anchor = { left: 'start', center: 'middle', right: 'end' }[e.align]
+  const spans = box.runs.map((r) => {
+    const x = e.align === 'left' ? r.left : e.align === 'right' ? r.right : (r.left + r.right) / 2
+    const length = IS_WIDE.test(r.text) ? ` textLength="${n(r.right - r.left)}"` : ''
+    return `<tspan x="${n(box.x + x)}" y="${n(box.y + r.y)}"${length}>${esc(r.text)}</tspan>`
+  }).join('')
+  return `<text font-family="${esc(FONT)}" font-size="${esc(e.fontSize)}" font-weight="${e.bold ? 600 : 400}" fill="${esc(e.color)}" text-anchor="${anchor}" text-rendering="geometricPrecision" xml:space="preserve">${spans}</text>`
+}
+
+/** Dashes are stretched slightly to fit the length: lines start and end on one, closed outlines show no seam. */
+function dashAttr(dash: Dash, w: number, length: number, closed = false): string {
+  if (dash === 'solid' || !w || !length) return ''
+  const on = dash === 'dashed' ? w * 4 : 0.01, period = on + w * (dash === 'dashed' ? 3 : 2.2)
+  const count = Math.max(1, Math.round((closed ? length : length - on) / period))
+  const k = length / (count * period + (closed ? 0 : on))
+  return ` stroke-dasharray="${fine(on * k)} ${fine((period - on) * k)}"${dash === 'dotted' ? ' stroke-linecap="round"' : ''}`
+}
+
+function outlineLength(e: ShapeEl, radius: number): number {
+  if (e.shape === 'rect' && !e.radii) return 2 * (e.w + e.h) - (8 - 2 * Math.PI) * radius
+  if (e.shape === 'ellipse') {
+    // Ramanujan's approximation.
+    const a = e.w / 2, b = e.h / 2
+    return Math.PI * (3 * (a + b) - Math.sqrt((3 * a + b) * (a + 3 * b)))
+  }
+  return pathLength(outline(e))
+}
+
+/** Runs through the box the way CSS does it, so an angle looks the same in a wide box as in a square one. */
+function gradientSvg(g: Gradient | undefined, w: number, h: number, id: string): string {
+  if (!g) return ''
+  const stops = g.stops.map((s) => `<stop offset="${fine(s.at)}" stop-color="${esc(s.color)}"/>`).join('')
+  if (g.type === 'radial') return `<radialGradient id="${id}">${stops}</radialGradient>`
+  const t = (g.angle * Math.PI) / 180, x = Math.sin(t), y = -Math.cos(t), half = (Math.abs(w * x) + Math.abs(h * y)) / 2
+  return `<linearGradient id="${id}" gradientUnits="userSpaceOnUse" x1="${fine(w / 2 - x * half)}" y1="${fine(h / 2 - y * half)}" x2="${fine(w / 2 + x * half)}" y2="${fine(h / 2 + y * half)}">${stops}</linearGradient>`
+}
+
+/** Paints a closed outline. `body` draws it with the attributes it gets, `d` is the same outline as path data. */
+function painted(e: ShapeEl | PathEl, key: string, length: number, body: (attrs: string) => string, d: () => string): string {
+  const defs = gradientSvg(e.gradient, e.w, e.h, `${key}-fill`), fill = e.gradient ? `url(#${key}-fill)` : esc(e.fill), dash = dashAttr(e.dash, e.strokeWidth, length, true)
+  const stroke = (width: number) => `stroke="${esc(width ? e.stroke : 'none')}" stroke-width="${esc(width)}" stroke-linejoin="round"${dash}`
+  if (!e.strokeAlign || !e.strokeWidth) return `${defs}${body(`fill="${fill}" ${stroke(e.strokeWidth)}`)}`
+  // Twice as wide, with the half on the other side cut off.
+  const id = `${key}-edge`, wide = stroke(e.strokeWidth * 2), m = e.strokeWidth * 2 + 1
+  if (e.strokeAlign === 'inside') return `${defs}<clipPath id="${id}">${body('')}</clipPath><g clip-path="url(#${id})">${body(`fill="${fill}" ${wide}`)}</g>`
+  return `${defs}<clipPath id="${id}"><path clip-rule="evenodd" d="M${n(-m)} ${n(-m)}H${n(e.w + m)}V${n(e.h + m)}H${n(-m)}Z${d()}"/></clipPath>` +
+    `${body(`fill="${fill}" stroke="none"`)}<g clip-path="url(#${id})">${body(`fill="none" ${wide}`)}</g>`
+}
+
+function shapeSvg(e: ShapeEl, key: string): string {
+  const [radius] = cornerRadii(e), d = () => segsPath(outlineSegs(e.shape, e.w, e.h, e.radius, e.radii), true, fine)
+  const paint = (body: (attrs: string) => string) => painted(e, key, e.dash === 'solid' ? 1 : outlineLength(e, radius), body, d)
+  if (e.shape === 'rect' && !e.radii) return paint((a) => `<rect width="${n(e.w)}" height="${n(e.h)}" rx="${n(radius)}" ${a}/>`)
+  if (e.shape === 'ellipse') return paint((a) => `<ellipse cx="${n(e.w / 2)}" cy="${n(e.h / 2)}" rx="${n(e.w / 2)}" ry="${n(e.h / 2)}" ${a}/>`)
+  if (e.shape === 'rect' || isCurved(e.shape) || e.radius > 0) {
+    const rim = e.shape === 'cylinder' ? `<path d="${segsPath(lidSegs(e.w, e.h), false, fine)}" fill="none" stroke="${esc(e.strokeWidth ? e.stroke : 'none')}" stroke-width="${esc(e.strokeWidth)}" stroke-linejoin="round"${dashAttr(e.dash, e.strokeWidth, outlineLength(e, radius), true)}/>` : ''
+    return paint((a) => `<path d="${d()}" ${a}/>`) + rim
+  }
+  return paint((a) => `<polygon points="${shapePoints(e.shape, e.w, e.h).map((p) => `${n(p.x)},${n(p.y)}`).join(' ')}" ${a}/>`)
+}
+
+const strokeCache = new WeakMap<DrawEl['points'], { key: string; path: string }>()
+function drawPath(e: DrawEl): string {
+  const key = `${e.w}|${e.h}|${e.strokeWidth}`
+  const hit = strokeCache.get(e.points)
+  if (hit?.key === key) return hit.path
+  const r = e.strokeWidth / 2
+  let path = ''
+  if (e.points.length < 2 || Math.max(e.w, e.h) <= r / 2) {
+    // A tap leaves a round dot centred where it landed.
+    path = `M${fine(e.w / 2 - r)} ${fine(e.h / 2)}a${fine(r)} ${fine(r)} 0 1 0 ${fine(r * 2)} 0a${fine(r)} ${fine(r)} 0 1 0 ${fine(-r * 2)} 0Z`
+  } else {
+    // Only pens report pressure. Guessing it from speed would change the line weight whenever the drawing is resized.
+    const pen = e.points.some((p) => p[2] !== 0.5)
+    const pts = getStroke(e.points.map(([x, y, p]) => [x * e.w, y * e.h, p]), { size: e.strokeWidth, thinning: pen ? 0.7 : 0, smoothing: 0.5, streamline: 0.4, simulatePressure: false, last: true })
+    if (pts.length) {
+      path = `M${fine(pts[0][0])} ${fine(pts[0][1])}Q`
+      pts.forEach(([x0, y0], i) => {
+        const [x1, y1] = pts[(i + 1) % pts.length]
+        path += `${fine(x0)} ${fine(y0)} ${fine((x0 + x1) / 2)} ${fine((y0 + y1) / 2)} `
+      })
+      path += 'Z'
+    }
+  }
+  strokeCache.set(e.points, { key, path })
+  return path
+}
+
+function lineSvg(e: LineEl): string {
+  const at = (p: Pt): Pt => ({ x: p.x - e.x, y: p.y - e.y }), stroke = `stroke="${esc(e.stroke)}" stroke-width="${esc(e.strokeWidth)}"`
+  const segs = lineSegs(e).map((s): Seg => ({ a: at(s.a), b: at(s.b), ...(s.c1 && s.c2 ? { c1: at(s.c1), c2: at(s.c2) } : {}) })), [one] = segs
+  const style = `${stroke} ${e.dash === 'solid' ? 'stroke-linecap="round"' : dashAttr(e.dash, e.strokeWidth, pathLength(flatten(segs)))}`
+  const line = segs.length === 1 && !one.c1 ? `<line x1="${n(one.a.x)}" y1="${n(one.a.y)}" x2="${n(one.b.x)}" y2="${n(one.b.y)}" ${style}/>` : `<path d="${segsPath(segs, false, fine)}" fill="none" stroke-linejoin="round" ${style}/>`
+  return line + arrowHeads(e).map((head) => `<polyline points="${head.map(at).map((p) => `${n(p.x)},${n(p.y)}`).join(' ')}" fill="none" ${stroke} stroke-linecap="round" stroke-linejoin="round"/>`).join('')
+}
+
+/** What a path looks like from its points in any space. An open one is never filled, whatever colour it keeps for when it is closed. */
+export const pathSvg = (pts: PathPt[], e: PathLook): string => ringsSvg([roundSegs(pathSegs(pts, e.closed), e.closed, e.radius)], e)
+type PathLook = Pick<PathEl, 'closed' | 'fill' | 'stroke' | 'strokeWidth' | 'dash' | 'radius'>
+function ringsSvg(rings: Seg[][], e: PathLook): string {
+  // Dashes start over on every outline, so each needs its own to end where it began.
+  if (e.dash !== 'solid' && e.strokeWidth && rings.length > 1) return (e.closed && e.fill !== 'none' ? ringsSvg(rings, { ...e, strokeWidth: 0 }) : '') + rings.map((r) => ringsSvg([r], { ...e, fill: 'none' })).join('')
+  const dash = dashAttr(e.dash, e.strokeWidth, e.dash === 'solid' ? 0 : pathLength(flatten(rings[0])), e.closed)
+  return `<path d="${ringsPath(rings, e.closed)}" fill="${esc(e.closed ? e.fill : 'none')}" stroke="${esc(e.strokeWidth ? e.stroke : 'none')}" stroke-width="${esc(e.strokeWidth)}" stroke-linejoin="round"${dash.includes('linecap') ? '' : ` stroke-linecap="${e.dash === 'solid' ? 'round' : 'butt'}"`}${dash}/>`
+}
+const ringsPath = (rings: Seg[][], closed: boolean) => rings.map((r) => segsPath(r, closed, fine)).join('')
+
+/** Wraps markup so that it is mirrored inside the element's box. */
+function flipped(e: ShapeEl | ImageEl, svg: string): string {
+  if (!e.flipX && !e.flipY) return svg
+  return `<g transform="translate(${e.flipX ? n(e.w) : 0} ${e.flipY ? n(e.h) : 0}) scale(${e.flipX ? -1 : 1} ${e.flipY ? -1 : 1})">${svg}</g>`
+}
+
+function closedPathSvg(e: PathEl, key: string): string {
+  const rings = pathOutlines(e), d = ringsPath(rings, true)
+  return painted(e, key, e.dash === 'solid' ? 1 : pathLength(flatten(rings[0])), (a) => `<path d="${d}" ${a}/>`, () => (e.strokeAlign === 'outside' && rings.length > 1 ? ringsPath(merged(rings), true) : d))
+}
+/** Outlines that lie over each other as one, because the stroke outside them is cut out by counting crossings. */
+const merged = (rings: Seg[][]) => { try { return combine('union', [rings]) } catch { return rings } }
+
+/** The outline of anything as path data in its own box: what is behind it shows blurred only there. */
+export function outlinePath(e: El): string {
+  const all = e.type === 'shape' || e.type === 'path' ? outlines(e) : [flatten(boxSegs(e.w, e.h, e.type === 'frame' || e.type === 'image' ? cornerRadii(e) : [0, 0, 0, 0]))]
+  return all.map((pts) => `M${pts.map((p) => `${n(p.x)} ${n(p.y)}`).join('L')}Z`).join('')
+}
+export const backdropBlur = (e: El): number => Math.max(0, ...(e.effects ?? []).map((f) => (f.type === 'background-blur' ? f.blur : 0)))
+
+/** How far effects paint past the element. */
+export const effectReach = (e: El): number => {
+  let far = 0, soft = 0
+  for (const f of e.effects ?? []) {
+    if (f.type === 'layer-blur') soft = Math.max(soft, f.blur * 1.5)
+    else if (f.type === 'drop-shadow' || f.type === 'inner-shadow') far = Math.max(far, f.blur * 1.5 + Math.max(0, f.spread) + Math.max(Math.abs(f.x), Math.abs(f.y)))
+  }
+  return far + soft
+}
+
+/** Whether something under the fill would show through it. */
+const seeThrough = (e: El): boolean => 'fill' in e && !('gradient' in e && e.gradient) && /^#([0-9a-f]{4}|[0-9a-f]{8})$|^(rgb|hsl)a?\(.*[,/]/i.test(e.fill) && !/^(rgb|hsl)\([^,]*,[^,]*,[^,]*\)$/i.test(e.fill)
+
+/** Shadows and blurs around an element's markup. */
+export function withEffects(e: El, svg: string, key: string): string {
+  const effects = (e.effects ?? []).filter((f) => f.type !== 'background-blur')
+  if (!effects.length || !svg) return svg
+  const steps: string[] = [], under: string[] = [], over: string[] = []
+  const flood = (f: Shadow, more: string) => `<feFlood flood-color="${esc(f.color)}" flood-opacity="${n(f.opacity)}"${more}/>`
+  const spread = (by: number, from: string, to: string) => `<feMorphology in="${from}" operator="${by > 0 ? 'dilate' : 'erode'}" radius="${n(Math.abs(by))}" result="${to}"/>`
+  const cut = seeThrough(e) && effects.some((f) => f.type === 'drop-shadow')
+  // Its shadow must not darken a translucent element. Only for those, because the cut shows as a fine line on solid ones.
+  if (cut) steps.push('<feComponentTransfer in="SourceAlpha" result="solid"><feFuncA type="linear" slope="255"/></feComponentTransfer>')
+  effects.forEach((f, i) => {
+    if (f.type === 'drop-shadow') {
+      if (f.spread) steps.push(spread(f.spread, 'SourceAlpha', `a${i}`))
+      steps.push(`<feGaussianBlur in="${f.spread ? `a${i}` : 'SourceAlpha'}" stdDeviation="${n(f.blur / 2)}"/><feOffset dx="${n(f.x)}" dy="${n(f.y)}" result="b${i}"/>${flood(f, '')}<feComposite in2="b${i}" operator="in" result="${cut ? 'c' : 's'}${i}"/>`)
+      if (cut) steps.push(`<feComposite in="c${i}" in2="solid" operator="out" result="s${i}"/>`)
+      under.push(`s${i}`)
+    } else if (f.type === 'inner-shadow') {
+      // The shadow of everything around the element, kept only inside it.
+      steps.push(`${flood(f, ` result="f${i}"`)}<feComposite in="f${i}" in2="SourceAlpha" operator="out" result="o${i}"/>`)
+      if (f.spread) steps.push(spread(f.spread, `o${i}`, `g${i}`))
+      steps.push(`<feGaussianBlur in="${f.spread ? 'g' : 'o'}${i}" stdDeviation="${n(f.blur / 2)}"/><feOffset dx="${n(f.x)}" dy="${n(f.y)}" result="b${i}"/><feComposite in="b${i}" in2="SourceAlpha" operator="in" result="s${i}"/>`)
+      over.push(`s${i}`)
+    }
+  })
+  const blur = Math.max(0, ...effects.map((f) => (f.type === 'layer-blur' ? f.blur : 0)))
+  if (steps.length) steps.push(`<feMerge result="all">${[...under, 'SourceGraphic', ...over].map((s) => `<feMergeNode in="${s}"/>`).join('')}</feMerge>`)
+  if (blur) steps.push(`<feGaussianBlur in="${steps.length ? 'all' : 'SourceGraphic'}" stdDeviation="${n(blur / 2)}"/>`)
+  if (!steps.length) return svg
+  // Text, arrowheads and titles can stick out of the box.
+  const tall = 'text' in e && e.text ? Math.max(0, textBox(e).height - e.h) : 0, room = effectReach(e) + 40 + tall + ('strokeWidth' in e ? e.strokeWidth * 6 : 0)
+  // Shadows fall the same way however the element is turned, so the filter works in the directions of the board.
+  const own = { x: 0, y: 0, w: e.w, h: e.h }, c = center(own), box = boxFromPoints(corners({ ...own, rotation: e.rotation })), turn = (by: number, s: string) => (e.rotation ? `<g transform="rotate(${fine(by)} ${n(c.x)} ${n(c.y)})">${s}</g>` : s)
+  return `<filter id="${key}-fx" filterUnits="userSpaceOnUse" x="${n(box.x - room)}" y="${n(box.y - room)}" width="${n(box.w + room * 2)}" height="${n(box.h + room * 2)}" color-interpolation-filters="sRGB">${steps.join('')}</filter>` +
+    turn(-e.rotation, `<g filter="url(#${key}-fx)">${turn(e.rotation, svg)}</g>`)
+}
+
+function frameSvg(e: FrameEl, key: string): string {
+  const fill = e.gradient ? `url(#${key}-fill)` : esc(e.fill), look = `fill="${fill}" stroke="#c9ced8"`
+  return gradientSvg(e.gradient, e.w, e.h, `${key}-fill`) + (e.radii ? `<path d="${segsPath(boxSegs(e.w, e.h, cornerRadii(e)), true, fine)}" ${look}/>` : `<rect width="${n(e.w)}" height="${n(e.h)}" rx="${n(e.radius ? cornerRadii(e)[0] : 2)}" ${look}/>`)
+}
+function imageSvg(e: ImageEl, key: string): string {
+  if (!/^data:image\//i.test(e.src)) return ''
+  const image = flipped(e, `<image href="${esc(e.src)}" width="${n(e.w)}" height="${n(e.h)}" preserveAspectRatio="none"/>`)
+  return e.radius || e.radii ? `<clipPath id="${key}-box"><path d="${segsPath(boxSegs(e.w, e.h, cornerRadii(e)), true, fine)}"/></clipPath><g clip-path="url(#${key}-box)">${image}</g>` : image
+}
+
+/** SVG markup in the element's local space. The screen and every exporter use this. `key` starts the ids in it, which must differ between everything in one document. */
+export function elementSvg(e: El, hideText = false, key = 'el'): string {
+  return withEffects(e, plainSvg(e, hideText, key), key)
+}
+/** The same without effects, for measuring. */
+export function plainSvg(e: El, hideText: boolean, key: string): string {
+  const text = 'text' in e && !hideText ? textSvg(e) : ''
+  switch (e.type) {
+    case 'shape': return flipped(e, shapeSvg(e, key)) + text
+    case 'sticky': return `<rect width="${n(e.w)}" height="${n(e.h)}" rx="4" fill="${esc(e.fill)}"/>` + text
+    case 'text': return text
+    case 'frame':
+      return frameSvg(e, key) +
+        `<text x="0" y="-8" font-family="${esc(FONT)}" font-size="12" fill="#6b7280">${esc(e.name || 'Frame')}</text>`
+    case 'draw': return `<path d="${drawPath(e)}" fill="${esc(e.stroke)}"/>`
+    case 'line': return lineSvg(e)
+    case 'path': return e.closed && (e.gradient || e.strokeAlign) ? closedPathSvg(e, key) : ringsSvg(pathOutlines(e), e)
+    case 'image': return imageSvg(e, key)
+    case 'doc': return ''
+  }
+}

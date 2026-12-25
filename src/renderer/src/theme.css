@@ -1,0 +1,96 @@
+/* Design tokens. Every colour, size and duration in the interface comes from here; see design/DESIGN.md. */
+
+/* Named apart from any font a document may ask for, so bundling it cannot change how boards and exports are measured. */
+@font-face {
+  font-family: 'Schibsted Grotesk'; font-weight: 400 900; font-display: block;
+  src: url('./fonts/schibsted-grotesk-latin-wght-normal.woff2') format('woff2');
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: 'Schibsted Grotesk'; font-weight: 400 900; font-display: swap;
+  src: url('./fonts/schibsted-grotesk-latin-ext-wght-normal.woff2') format('woff2');
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+
+:root {
+  --font-ui: 'Schibsted Grotesk', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  /* The document stack: the same one boards, cards and exports use. */
+  --font-doc: Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+  --font-code: 'SF Mono', SFMono-Regular, Menlo, Consolas, monospace;
+  --text-xs: 11px; --text-s: 12px; --text-m: 13px; --text-l: 15px; --text-xl: 26px;
+
+  --space-1: 4px; --space-2: 8px; --space-3: 12px; --space-4: 16px; --space-5: 24px; --space-6: 32px;
+  /* Control and row height. Layer rows are measured in code, so change ROW in Layers.tsx with it. */
+  --control: 28px;
+  /* The strip of desk around a sheet. */
+  --inset: 6px;
+
+  --radius-s: 5px; --radius-m: 8px; --radius-l: 12px;
+
+  --icon-stroke: 1.75;
+
+  --fast: 120ms; --slow: 200ms; --ease: cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+/* Light. Boards, HTML previews and what is drawn over a board are paper: they keep this palette when the interface is dark. */
+:root, .pane.preview.html, .world, .overlay {
+  --bar: #ececec;                      /* desk: the window, tab bar and side panels */
+  --panel: #ffffff;                    /* sheet: documents */
+  --raised: #ffffff;                   /* picked up: active tab, floating bars, menus, dialogs */
+  --ink: #1d1d1d; --muted: #5f5f5f;
+  --line: #1818181c; --line-strong: #18181842;
+  --soft: #1818180d; --hover: #18181817;   /* fills that work on every surface */
+  --field: #1818180c;
+  --accent: #111111; --accent-soft: #00000026; --accent-faint: #0000000a; --accent-strong: #333333; --on-accent: #ffffff;
+  --danger: #b3261e; --danger-soft: #b3261e14;
+  --warn: #855000; --warn-soft: #ffb0202e;
+  --guide: #111111;   /* snapping lines, which are dashed, and their labels */
+  --kind-canvas: #111111; --kind-markdown: #111111; --kind-html: #111111;   /* told apart by their shape */
+  --inverse: #262626; --on-inverse: #f5f5f5;
+  --scrim: #16161673;
+  --shadow: #1818182e; --swatch-line: #1818182e;
+  --board-edge: 0 0 0 1px #1818181f;
+  --lift-1: 0 1px 2px #1818181f, 0 0 0 1px #18181812;
+  --lift-2: 0 1px 2px #18181814, 0 8px 24px -8px #18181840, 0 0 0 1px #1818181a;
+  --lift-3: 0 32px 80px -24px #18181880, 0 0 0 1px #1818181a;
+  --code-comment: #676767; --code-keyword: #b42350; --code-string: #8a4b08; --code-number: #1d55b5; --code-title: #6a3ab2;
+  /* Drawings on the start screen. */
+  --art-board: #f7f7f7; --art-dot: #18181826; --art-paper: #ffffff; --art-edge: #cccccc; --art-text: #d0d0d0; --art-ink: #1d1d1d; --art-note: #d9d9d9; --art-note-ink: #6e6e6e; --art-shape: #e4e4e4;
+  color-scheme: light;
+  color: var(--ink);
+}
+
+/* Dark. Surfaces get lighter as they come closer, because a shadow hardly shows. lib/theme.ts sets the attribute from the person's choice, or from the system. */
+:root[data-theme='dark'] {
+  --bar: #161616; --panel: #1f1f1f; --raised: #2b2b2b;
+  --ink: #ececec; --muted: #a7a7a7;
+  --line: #ffffff17; --line-strong: #ffffff3d;
+  --soft: #ffffff0f; --hover: #ffffff1c;
+  --field: #ffffff12;
+  --accent: #f5f5f5; --accent-soft: #ffffff30; --accent-faint: #ffffff12; --accent-strong: #ffffff; --on-accent: #111111;
+  --danger: #ff9d94; --danger-soft: #ff9d941f;
+  --warn: #f3bd62; --warn-soft: #f3bd6221;
+  --kind-canvas: #f5f5f5; --kind-markdown: #f5f5f5; --kind-html: #f5f5f5;
+  --inverse: #3c3c3c; --on-inverse: #f5f5f5;
+  --scrim: #000000a6;
+  --shadow: #00000080; --swatch-line: #ffffff33;
+  /* A light board needs a dark edge, not a light one, or it looks as if it glows. */
+  --board-edge: 0 0 0 1px #000000;
+  --lift-1: 0 1px 2px #00000066, 0 0 0 1px #ffffff17;
+  --lift-2: 0 0 0 1px #0b0b0bcc, 0 10px 28px -8px #000000b3, inset 0 0 0 1px #ffffff1a;
+  --lift-3: 0 0 0 1px #0b0b0b, 0 32px 80px -20px #000000, inset 0 0 0 1px #ffffff1a;
+  --code-comment: #9d9d9d; --code-keyword: #ff9db5; --code-string: #f0b878; --code-number: #a3b8f8; --code-title: #cdb0ff;
+  --art-board: #1c1c1c; --art-dot: #ffffff1f; --art-paper: #2e2e2e; --art-edge: #494949; --art-text: #575757; --art-ink: #dddddd; --art-note: #6a6a6a; --art-note-ink: #c4c4c4; --art-shape: #3a3a3a;
+  color-scheme: dark;
+}
+
+/* Reading Markdown in the dark. lib/markdown.css falls back to its light values wherever these are missing, as on boards and in exports. */
+:root[data-theme='dark'] .pane.preview.markdown {
+  --md-ink: #dadada; --md-heading: #f3f3f3; --md-muted: #acacac;
+  --md-line: #363636; --md-line-strong: #595959;
+  --md-code: #2e2e2e; --md-block: #191919; --md-block-line: #323232;
+  --md-link: #ffffff; --md-check: #f5f5f5; --md-on-check: #111111; --md-box: #8e8e8e;
+  --md-mark: #5c4a12;
+  --md-hl-comment: #9d9d9d; --md-hl-keyword: #ff9db5; --md-hl-string: #f0b878; --md-hl-number: #a3b8f8; --md-hl-title: #cdb0ff; --md-hl-meta: #f3bd62;
+  --md-hl-added: #1b2c4a; --md-hl-removed: #43202a;
+}

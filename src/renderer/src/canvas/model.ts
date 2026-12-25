@@ -1,0 +1,390 @@
+import { readLayout, readOverrides, type AutoLayout, type Override } from './links'
+import { fitPath, lineWith, pathPoints, resolveBindings } from './geometry'
+
+export type ShapeKind =
+  | 'rect' | 'ellipse' | 'diamond' | 'triangle' | 'star' | 'right-triangle' | 'pentagon' | 'hexagon' | 'octagon' | 'parallelogram' | 'trapezoid'
+  | 'cylinder' | 'cloud' | 'speech-bubble' | 'heart' | 'cross' | 'block-arrow'
+export type Dash = 'solid' | 'dashed' | 'dotted'
+export interface Pt { x: number; y: number }
+export interface Box { x: number; y: number; w: number; h: number }
+
+/** A point of a freeform path, with the control points of the curves before and after it. Without them it is a corner. */
+export interface PathPt extends Pt { in?: Pt; out?: Pt }
+
+/** An endpoint glued to a normalized position (0..1) inside another element. */
+export interface Bind { id: string; nx: number; ny: number }
+
+/** Lengths are in board units. A blur is as wide as in other design tools: twice the standard deviation. */
+export interface Shadow { type: 'drop-shadow' | 'inner-shadow'; x: number; y: number; blur: number; spread: number; color: string; opacity: number }
+export interface Blur { type: 'layer-blur' | 'background-blur'; blur: number }
+export type Effect = Shadow | Blur
+export const EFFECTS = ['drop-shadow', 'inner-shadow', 'layer-blur', 'background-blur'] as const
+export const BLENDS = ['normal', 'darken', 'multiply', 'color-burn', 'lighten', 'screen', 'color-dodge', 'overlay', 'soft-light', 'hard-light', 'difference', 'exclusion', 'hue', 'saturation', 'color', 'luminosity'] as const
+export type Blend = (typeof BLENDS)[number]
+/** `angle` is that of CSS: 0 points up, 90 to the right. `at` goes from 0 to 1. */
+export interface Gradient { type: 'linear' | 'radial'; angle: number; stops: { at: number; color: string }[] }
+/** Top left, top right, bottom right, bottom left. */
+export type Corners = [number, number, number, number]
+/** Rounded corners of a box. `radii` is there when they differ. */
+interface Rounded { radius?: number; radii?: Corners }
+
+interface Base extends Box {
+  id: string
+  name?: string
+  /** Degrees, clockwise, around the centre of the box. */
+  rotation: number
+  opacity: number
+  /** From the bottom up. */
+  effects?: Effect[]
+  /** How it mixes with what is beneath. Normal when absent. */
+  blend?: Blend
+  locked?: boolean
+  hidden?: boolean
+  groupId?: string
+  /** Shows what is above it in its folder only inside its outline, and is not drawn itself. See mask.ts. */
+  mask?: boolean
+  /** The auto layout frame that arranges this element. */
+  frameId?: string
+  /** In an instance of a component: the element this one copies, and which fields are its own. */
+  source?: string
+  overrides?: Override[]
+}
+interface Paint {
+  fill: string; stroke: string; strokeWidth: number; dash: Dash
+  /** Replaces the fill. */
+  gradient?: Gradient
+  /** Which side of a closed outline the stroke is on. Centred on it when absent. */
+  strokeAlign?: 'inside' | 'outside'
+}
+/** The drawing is mirrored inside its box. Text in it never is. */
+interface Flip { flipX?: boolean; flipY?: boolean }
+export interface TextStyle { text: string; fontSize: number; color: string; align: 'left' | 'center' | 'right'; bold?: boolean }
+
+export interface ShapeEl extends Base, Paint, TextStyle, Flip { type: 'shape'; shape: ShapeKind; radius: number; radii?: Corners }
+export interface StickyEl extends Base, TextStyle { type: 'sticky'; fill: string }
+export interface TextEl extends Base, TextStyle { type: 'text' }
+export interface FrameEl extends Base, Rounded { type: 'frame'; fill: string; gradient?: Gradient; layout?: AutoLayout }
+/** Points are relative to x/y and normalized to the box, so resizing just scales them. */
+export interface DrawEl extends Base { type: 'draw'; points: [number, number, number][]; stroke: string; strokeWidth: number }
+export interface LineEl extends Base {
+  type: 'line'; a: Pt; b: Pt; aBind?: Bind; bBind?: Bind
+  stroke: string; strokeWidth: number; dash: Dash; startArrow: boolean; endArrow: boolean
+  /** Straight when absent. */
+  route?: 'curve' | 'elbow'
+  /**
+   * Where the middle of a curve is, measured from the middle between the ends in units of their distance:
+   * `x` towards the end, `y` to the right of that direction. This way it survives anything that happens to the ends.
+   */
+  bend?: Pt
+  /** Corners of an elbow. Always worked out from the ends and what they are glued to, never read from files. */
+  via?: Pt[]
+}
+/** Points are normalized to the box like those of a drawing. The box is the exact extent of the curves; control points may lie outside. */
+export interface PathEl extends Base, Paint {
+  type: 'path'; points: PathPt[]; closed: boolean; /** Rounds the corners between straight pieces. */ radius?: number
+  /** More outlines, such as holes and separate parts, in the same space as `points`. A hole runs the other way round than what is around it. */
+  subpaths?: PathPt[][]
+}
+export interface ImageEl extends Base, Flip, Rounded { type: 'image'; src: string }
+export interface DocEl extends Base { type: 'doc'; kind: 'markdown' | 'html'; title: string; content: string }
+
+export type El = ShapeEl | StickyEl | TextEl | FrameEl | DrawEl | LineEl | PathEl | ImageEl | DocEl
+export type Tool = 'select' | 'hand' | ShapeKind | 'round-rect' | 'line' | 'arrow' | 'curve' | 'elbow' | 'pen' | 'draw' | 'eraser' | 'text' | 'sticky' | 'frame'
+
+export const DOC_HEADER = 32
+const SHAPE_NAMES: Record<ShapeKind, string> = {
+  rect: 'Rectangle', ellipse: 'Ellipse', diamond: 'Diamond', triangle: 'Triangle', star: 'Star', 'right-triangle': 'Right triangle', pentagon: 'Pentagon', hexagon: 'Hexagon', octagon: 'Octagon',
+  parallelogram: 'Parallelogram', trapezoid: 'Trapezoid', cylinder: 'Cylinder', cloud: 'Cloud', 'speech-bubble': 'Speech bubble', heart: 'Heart', cross: 'Cross', 'block-arrow': 'Block arrow'
+}
+export const SHAPES = Object.keys(SHAPE_NAMES) as ShapeKind[]
+/** `crypto.randomUUID` is missing outside secure contexts, which custom app schemes may not count as. */
+export const uid = () => Array.from(crypto.getRandomValues(new Uint8Array(6)), (b) => b.toString(16).padStart(2, '0')).join('')
+
+/** A layer folder. Elements join one through `groupId`, folders nest through `parentId`. */
+export interface Group {
+  id: string; name: string; parentId?: string
+  /** A main component. */
+  component?: true
+  /** The main component this folder is an instance of. */
+  instance?: string
+  /** For folders inside an instance: the one they copy. */
+  source?: string
+}
+
+export interface BoardFile { type: 'canvas-board'; version: 1; elements: El[]; background: string; groups?: Group[] }
+
+export const serializeBoard = (elements: El[], background: string, groups: Group[] = []) =>
+  JSON.stringify({ type: 'canvas-board', version: 1, background, ...(groups.length ? { groups } : {}), elements } satisfies BoardFile, null, 1)
+
+/** Folder ids from the outermost to the given one. Repeated lookups return the same array. */
+export function groupPaths(groups: Group[]): (id?: string) => string[] {
+  const parents = new Map(groups.map((g) => [g.id, g.parentId])), known = new Map<string, string[]>(), none: string[] = []
+  const path = (id?: string): string[] => {
+    if (!id) return none
+    let p = known.get(id)
+    if (!p) known.set(id, (p = [...path(parents.get(id)), id]))
+    return p
+  }
+  return path
+}
+
+/** A row in the layer tree: an element, or a folder when `el` is missing. */
+export interface LayerNode { id: string; el?: El }
+/** Rows of each folder from bottom to top; `undefined` holds the top level. */
+export type LayerTree = Map<string | undefined, LayerNode[]>
+
+export function layerTree(els: El[], groups: Group[]): LayerTree {
+  const path = groupPaths(groups), tree: LayerTree = new Map([[undefined, []]])
+  for (const el of els) {
+    const p = path(el.groupId)
+    p.forEach((id, i) => { if (!tree.has(id)) { tree.set(id, []); tree.get(p[i - 1])!.push({ id }) } })
+    tree.get(el.groupId)!.push({ id: el.id, el })
+  }
+  return tree
+}
+export const layerElements = (tree: LayerTree, folder?: string): El[] => (tree.get(folder) ?? []).flatMap((n) => (n.el ? [n.el] : layerElements(tree, n.id)))
+
+/**
+ * Keeps folders and stacking in step: members of a folder sit next to each other in `elements`, empty folders go,
+ * and ids without a folder get one (from `known` when it was made for copies). Returns the same arrays when all is well.
+ */
+export function tidyGroups(elements: El[], groups: Group[], known?: Map<string, Group>): { elements: El[]; groups: Group[] } {
+  if (!groups.length && !elements.some((e) => e.groupId)) return { elements, groups }
+  const byId = new Map(groups.map((g) => [g.id, g])), used = new Set<string>(), made: Group[] = []
+  for (const e of elements)
+    for (let id = e.groupId; id && !used.has(id);) {
+      used.add(id)
+      let g = byId.get(id)
+      if (!g) made.push((g = known?.get(id) ?? { id, name: 'Group' }))
+      id = g.parentId
+    }
+  if (made.length || used.size < groups.length) groups = [...groups.filter((g) => used.has(g.id)), ...made]
+
+  const path = groupPaths(groups), left = new Set<string>()
+  let prev = path(), split = false
+  for (const e of elements) {
+    const p = path(e.groupId)
+    if (p === prev) continue
+    let k = 0
+    while (k < prev.length && prev[k] === p[k]) k++
+    for (const id of prev.slice(k)) left.add(id)
+    if (p.slice(k).some((id) => left.has(id))) { split = true; break }
+    prev = p
+  }
+  if (!split) return { elements, groups }
+
+  // A split folder gathers at its highest member. One holding a frame gathers at the frame, which must stay beneath its contents.
+  const at = new Map<string, number>(), framed = new Set<string>()
+  elements.forEach((e, i) => {
+    at.set(e.id, i)
+    for (const id of path(e.groupId)) {
+      if (!framed.has(id)) at.set(id, i)
+      if (e.type === 'frame') framed.add(id)
+    }
+  })
+  const tree = layerTree(elements, groups)
+  for (const rows of tree.values()) rows.sort((a, b) => at.get(a.id)! - at.get(b.id)!)
+  return { elements: layerElements(tree), groups }
+}
+
+const BACKGROUND = '#f6f7f9'
+/** More than this freezes the renderer, so such files are refused instead of opened. */
+export const MAX_ELEMENTS = 50_000
+const MAX_STROKE_POINTS = 50_000
+export const MAX_PATH_POINTS = 5_000
+/** For the further outlines of a path, and the points of all of them together. */
+export const MAX_SUBPATHS = 2_000, MAX_SUBPATH_POINTS = 20_000
+/** Coordinates of lines and paths stay within this, so that no calculation with them overflows. */
+const FAR = 1e12
+
+type Raw = Record<string, unknown>
+const isNum = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v)
+const isObj = (v: unknown): v is Raw => typeof v === 'object' && v !== null && !Array.isArray(v)
+const isPt = (v: unknown): v is Pt => isObj(v) && isNum(v.x) && isNum(v.y)
+const oneOf = <T extends string>(v: unknown, all: readonly T[], or: T): T => (all.includes(v as T) ? (v as T) : or)
+const str = (v: unknown) => (typeof v === 'string' ? v : '')
+const atLeast = (v: unknown, min: number, or: number) => (isNum(v) ? Math.max(min, v) : or)
+const near = (p: Pt, limit = FAR): Pt => ({ x: Math.max(-limit, Math.min(limit, p.x)), y: Math.max(-limit, Math.min(limit, p.y)) })
+// Colours reach SVG and CSS, so references to other resources are not accepted.
+const color = (v: unknown, or: string) => (typeof v === 'string' && /^[#\w(),.%\s/-]{1,100}$/.test(v) && !/url/i.test(v) ? v : or)
+const strokeOf = (e: Raw) => ({ stroke: color(e.stroke, '#1f2430'), strokeWidth: atLeast(e.strokeWidth, 0, 2) })
+const flipOf = (e: Raw) => ({ flipX: e.flipX === true || undefined, flipY: e.flipY === true || undefined })
+const dashOf = (e: Raw) => oneOf<Dash>(e.dash, ['solid', 'dashed', 'dotted'], 'solid')
+const between = (v: unknown, min: number, max: number, or: number) => (isNum(v) ? Math.max(min, Math.min(max, v)) : or)
+/** Enough for any design; more would only stall drawing. */
+const MAX_EFFECTS = 8, MAX_BLUR = 500, MAX_STOPS = 16
+function effectsOf(v: unknown): Effect[] | undefined {
+  const all = (Array.isArray(v) ? v : []).flatMap((e: unknown): Effect[] => {
+    if (!isObj(e) || !EFFECTS.includes(e.type as Effect['type'])) return []
+    const blur = between(e.blur, 0, MAX_BLUR, 0)
+    if (e.type === 'layer-blur' || e.type === 'background-blur') return [{ type: e.type, blur }]
+    return [{ type: e.type as Shadow['type'], x: between(e.x, -1e4, 1e4, 0), y: between(e.y, -1e4, 1e4, 0), blur, spread: between(e.spread, -MAX_BLUR, MAX_BLUR, 0), color: color(e.color, '#000000'), opacity: between(e.opacity, 0, 1, 0.25) }]
+  })
+  return all.length ? all.slice(0, MAX_EFFECTS) : undefined
+}
+function gradientOf(v: unknown): Gradient | undefined {
+  if (!isObj(v) || !Array.isArray(v.stops)) return undefined
+  const stops = v.stops.filter(isObj).slice(0, MAX_STOPS).map((s) => ({ at: between(s.at, 0, 1, 0), color: color(s.color, '#000000') })).sort((a, b) => a.at - b.at)
+  return stops.length < 2 ? undefined : { type: oneOf<Gradient['type']>(v.type, ['linear', 'radial'], 'linear'), angle: between(v.angle, -360, 360, 180), stops }
+}
+const paintOf = (e: Raw) => ({ gradient: gradientOf(e.gradient), strokeAlign: e.strokeAlign === 'inside' || e.strokeAlign === 'outside' ? (e.strokeAlign as 'inside' | 'outside') : undefined })
+const radiusOf = (e: Raw) => (isNum(e.radius) && e.radius > 0 ? e.radius : undefined)
+const radiiOf = (e: Raw) => (Array.isArray(e.radii) && e.radii.length === 4 && e.radii.every(isNum) ? (e.radii.map((r: number) => Math.max(0, r)) as Corners) : undefined)
+const textOf = (e: Raw, align: TextStyle['align']) => ({
+  text: str(e.text), fontSize: isNum(e.fontSize) && e.fontSize > 0 ? e.fontSize : 16, color: color(e.color, '#1f2430'),
+  align: oneOf<TextStyle['align']>(e.align, ['left', 'center', 'right'], align), bold: e.bold === true || undefined
+})
+const bindOf = (v: unknown): Bind | undefined =>
+  isObj(v) && typeof v.id === 'string' && isNum(v.nx) && isNum(v.ny) ? { id: v.id, nx: v.nx, ny: v.ny } : undefined
+
+const TYPE_FIELDS = new Set([
+  'shape', 'radius', 'fill', 'stroke', 'strokeWidth', 'dash', 'text', 'fontSize', 'color', 'align', 'bold', 'points',
+  'a', 'b', 'aBind', 'bBind', 'startArrow', 'endArrow', 'route', 'bend', 'via', 'closed', 'src', 'kind', 'title', 'content', 'flipX', 'flipY',
+  'radii', 'gradient', 'strokeAlign', 'subpaths', 'mask', 'layout'
+])
+
+/**
+ * Checks one element from a file. Returns null when its position or content is unusable.
+ * Damaged styling falls back to defaults, so a bad colour never costs someone their board.
+ */
+function readElement(e: unknown): El | null {
+  if (!isObj(e) || typeof e.id !== 'string' || ![e.x, e.y, e.w, e.h, e.rotation].every(isNum) || (e.w as number) < 0 || (e.h as number) < 0) return null
+  // Unknown fields are kept, so saving does not strip data this version does not understand.
+  // Fields of other types are not: the app tells types apart by them, and here they are unchecked.
+  const rest = Object.fromEntries(Object.entries(e).filter(([k]) => !TYPE_FIELDS.has(k)))
+  const base = {
+    ...rest, name: str(e.name) || undefined, groupId: str(e.groupId) || undefined,
+    frameId: str(e.frameId) || undefined, source: str(e.source) || undefined, overrides: readOverrides(e.overrides),
+    effects: effectsOf(e.effects), blend: e.blend === 'normal' ? undefined : BLENDS.find((b) => b === e.blend),
+    opacity: Math.min(1, atLeast(e.opacity, 0, 1)), locked: e.locked === true || undefined, hidden: e.hidden === true || undefined,
+    // It belongs to a folder. Without one it would do nothing, and come to life when put into some folder later.
+    mask: (e.mask === true && !!str(e.groupId)) || undefined
+  } as unknown as Base
+  // Turning by an absurd number overflows; the rest of the division is the same angle.
+  if (Math.abs(base.rotation) > 1e6) base.rotation %= 360
+  switch (e.type) {
+    case 'shape':
+      return { ...base, type: 'shape', shape: oneOf(e.shape, SHAPES, 'rect'), fill: color(e.fill, '#ffffff'), ...strokeOf(e), dash: dashOf(e), radius: atLeast(e.radius, 0, 0), radii: radiiOf(e), ...paintOf(e), ...textOf(e, 'center'), ...flipOf(e) }
+    case 'sticky': return { ...base, type: 'sticky', fill: color(e.fill, '#ffe58a'), ...textOf(e, 'left') }
+    case 'text': return { ...base, type: 'text', ...textOf(e, 'left') }
+    case 'frame': return { ...base, type: 'frame', fill: color(e.fill, '#ffffff'), gradient: gradientOf(e.gradient), radius: radiusOf(e), radii: radiiOf(e), layout: readLayout(e.layout) }
+    case 'draw': {
+      const all: unknown = e.points
+      if (!Array.isArray(all) || !all.length || !all.every((p) => Array.isArray(p) && isNum(p[0]) && isNum(p[1]))) return null
+      const step = Math.ceil(all.length / MAX_STROKE_POINTS)
+      const points = all.filter((_, i) => i % step === 0).map((p): [number, number, number] => [p[0], p[1], isNum(p[2]) ? p[2] : 0.5])
+      return { ...base, type: 'draw', points, ...strokeOf(e) }
+    }
+    case 'line': {
+      if (!isPt(e.a) || !isPt(e.b)) return null
+      const line: LineEl = { ...base, type: 'line', a: e.a, b: e.b, aBind: bindOf(e.aBind), bBind: bindOf(e.bBind), ...strokeOf(e), dash: dashOf(e), startArrow: e.startArrow === true, endArrow: e.endArrow === true }
+      if (e.route === 'curve') Object.assign(line, { route: 'curve', bend: isPt(e.bend) ? near(e.bend, 1e4) : undefined })
+      if (e.route === 'elbow') line.route = 'elbow'
+      return lineWith(line, near(line.a), near(line.b))
+    }
+    case 'path': {
+      const all: unknown = e.points
+      if (!Array.isArray(all) || all.length < 2 || !all.every(isPt)) return null
+      const step = Math.ceil(all.length / MAX_PATH_POINTS), handle = (v: unknown) => (isPt(v) ? near(v, 1e6) : undefined)
+      const read = (p: PathPt): PathPt => {
+        const a = handle(p.in), b = handle(p.out)
+        return { ...near(p, 1e6), ...(a ? { in: a } : {}), ...(b ? { out: b } : {}) }
+      }
+      const points = all.filter((_, i) => i % step === 0).map(read)
+      let room = MAX_SUBPATH_POINTS
+      // A damaged outline is left out, the rest of the path is still worth having.
+      const more = (Array.isArray(e.subpaths) ? e.subpaths.slice(0, MAX_SUBPATHS) : []).filter((r: unknown): r is PathPt[] => Array.isArray(r) && r.length > 1 && r.length <= MAX_PATH_POINTS && r.every(isPt) && (room -= r.length) >= 0)
+      const path: PathEl = { ...base, ...near(base), w: Math.max(0.01, Math.min(FAR, base.w)), h: Math.max(0.01, Math.min(FAR, base.h)), type: 'path', points, subpaths: more.length ? more.map((r) => r.map(read)) : undefined, closed: e.closed === true, fill: color(e.fill, 'none'), ...strokeOf(e), dash: dashOf(e), radius: radiusOf(e), ...paintOf(e) }
+      // Hit testing and snapping rely on the box, so one that does not fit its curves is measured again.
+      const fit = fitPath(path, pathPoints(path)), off = (p: number, q: number, size: number) => Math.abs(p - q) > Math.max(0.02, size * 1e-3)
+      return off(fit.x, path.x, path.w) || off(fit.y, path.y, path.h) || off(fit.w, path.w, path.w) || off(fit.h, path.h, path.h) ? fit : path
+    }
+    case 'image': return typeof e.src === 'string' ? { ...base, type: 'image', src: e.src, radius: radiusOf(e), radii: radiiOf(e), ...flipOf(e) } : null
+    case 'doc':
+      return typeof e.content === 'string' && (e.kind === 'markdown' || e.kind === 'html') ? { ...base, type: 'doc', kind: e.kind, title: str(e.title), content: e.content } : null
+    default: return null
+  }
+}
+
+/** Deeper folders are merged into their parent, so a hostile file cannot exhaust the stack. */
+const MAX_DEPTH = 100
+
+/** Reads folders and settles every element into one: missing folders are added, parent cycles cut, ids kept apart from element ids. */
+function readGroups(list: unknown, els: El[]): { elements: El[]; groups: Group[] } {
+  const byId = new Map<string, Group>()
+  for (const g of Array.isArray(list) ? list : [])
+    if (isObj(g) && str(g.id) && !byId.has(g.id as string)) byId.set(g.id as string, { ...g, id: g.id as string, name: str(g.name).trim() || 'Group', parentId: str(g.parentId) || undefined, component: g.component === true || undefined, instance: str(g.instance) || undefined, source: str(g.source) || undefined })
+  for (const { groupId: id } of els) if (id && !byId.has(id)) byId.set(id, { id, name: 'Group' })
+  for (const g of byId.values()) if (g.parentId && !byId.has(g.parentId)) g.parentId = undefined
+
+  const depth = new Map<string, number>(), home = new Map<string, string>()
+  for (const start of byId.values()) {
+    const chain: Group[] = [], seen = new Set<string>()
+    let g: Group | undefined = start
+    while (g && !depth.has(g.id) && !seen.has(g.id)) { chain.push(g); seen.add(g.id); g = g.parentId ? byId.get(g.parentId) : undefined }
+    if (g && !depth.has(g.id)) chain.at(-1)!.parentId = undefined
+    for (const c of chain.reverse()) {
+      const d = c.parentId ? depth.get(c.parentId)! + 1 : 0
+      depth.set(c.id, d)
+      home.set(c.id, d < MAX_DEPTH ? c.id : home.get(c.parentId!)!)
+    }
+  }
+
+  // The layer panel addresses elements and folders by id alone, so they must not share one.
+  const taken = new Set(els.map((e) => e.id)), renamed = new Map([...byId.keys()].map((id) => [id, taken.has(id) ? uid() : id]))
+  const settle = (id: string) => renamed.get(home.get(id)!), link = (id?: string) => id && (renamed.get(id) ?? id)
+  return tidyGroups(
+    els.map((e) => (e.groupId && settle(e.groupId) !== e.groupId ? { ...e, groupId: settle(e.groupId) } : e)),
+    [...byId.values()].map((g) => ({ ...g, id: renamed.get(g.id)!, parentId: g.parentId && settle(g.parentId), instance: link(g.instance), source: link(g.source) }))
+  )
+}
+
+/** Validates the elements and folders of a file or the clipboard. */
+export const readContent = (elements: unknown, groups: unknown) => readGroups(groups, readElements(elements))
+
+/** Unique safe ids, and connectors that point at real targets. */
+function readElements(list: unknown): El[] {
+  if (!Array.isArray(list)) throw new Error('This is not a Canvas board file.')
+  if (list.length > MAX_ELEMENTS) throw new Error(`This board has ${list.length} elements. This app can open up to ${MAX_ELEMENTS}.`)
+  // Connectors refer to ids as written in the file; the first element with an id owns it.
+  const byFileId = new Map<string, El>(), used = new Set<string>()
+  const els = list.map((raw, i) => {
+    const e = readElement(raw)
+    if (!e) throw new Error(`This board file contains a damaged element (number ${i + 1}).`)
+    // Ids become part of preview addresses, which only allow these characters.
+    const next = /^[a-z0-9-]{1,64}$/.test(e.id) && !used.has(e.id) ? e : { ...e, id: uid() }
+    used.add(next.id)
+    if (!byFileId.has(e.id)) byFileId.set(e.id, next)
+    return next
+  })
+  const target = (b?: Bind): Bind | undefined => {
+    const t = b && byFileId.get(b.id)
+    return t && t.type !== 'line' && t.type !== 'draw' ? { ...b, id: t.id } : undefined
+  }
+  // What a part copies need not be in here: the clipboard can hold an instance without its main component.
+  const linked = els.map((e) => (e.frameId || e.source ? { ...e, frameId: e.frameId && byFileId.get(e.frameId)?.id, source: e.source && (byFileId.get(e.source)?.id ?? e.source) } : e))
+  return resolveBindings(linked.map((e) => (e.type === 'line' ? { ...e, aBind: target(e.aBind), bBind: target(e.bBind) } : e)))
+}
+
+export function parseBoard(text: string): { elements: El[]; groups: Group[]; background: string } {
+  // Trimming also removes a byte order mark, which JSON.parse rejects.
+  const json = text.trim()
+  if (!json) return { elements: [], groups: [], background: BACKGROUND }
+  let data: unknown
+  try { data = JSON.parse(json) } catch { throw new Error('This board file is damaged or incomplete.') }
+  if (!isObj(data) || data.type !== 'canvas-board' || !Array.isArray(data.elements)) throw new Error('This is not a Canvas board file.')
+  if (data.version !== 1) throw new Error(`This board uses format version ${data.version}, which this app cannot read.`)
+  return { ...readContent(data.elements, data.groups), background: color(data.background, BACKGROUND) }
+}
+
+export function elementLabel(e: El): string {
+  if (e.name) return e.name
+  if (e.type === 'doc') return e.title
+  if ('text' in e && e.text.trim()) return e.text.trim().split('\n')[0].slice(0, 32)
+  if (e.type === 'shape') return SHAPE_NAMES[e.shape]
+  if (e.type === 'line') {
+    const arrow = e.endArrow || e.startArrow
+    return e.route === 'curve' ? (arrow ? 'Curved arrow' : 'Curve') : e.route === 'elbow' ? (arrow ? 'Elbow arrow' : 'Elbow line') : arrow ? 'Arrow' : 'Line'
+  }
+  return { sticky: 'Sticky note', text: 'Text', frame: 'Frame', draw: 'Drawing', path: 'Path', image: 'Image' }[e.type]
+}

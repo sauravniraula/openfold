@@ -1,0 +1,113 @@
+import { Plus, Scan, X } from 'lucide-react'
+import { Color, Num, same } from './fields'
+import { BLENDS, type Blend, type Corners as Radii, type Effect, type El, type FrameEl, type Gradient, type ImageEl, type PathEl, type ShapeEl } from './model'
+import { cornerRadii, hasCorners } from './outline'
+
+/** Corners, gradients, effects and blending in the properties panel. `items` are the selected elements an edit would reach. */
+interface Props { items: El[]; change: (name: string, fn: (e: El) => El, live?: boolean) => void; onPick?: () => void }
+
+export const hasRadius = (e: El): e is ShapeEl | PathEl | FrameEl | ImageEl => e.type === 'frame' || e.type === 'image' || e.type === 'path' || (e.type === 'shape' && hasCorners(e.shape))
+/** Boxes can round each corner on its own. */
+const isBox = (e: El): e is ShapeEl | FrameEl | ImageEl => e.type === 'frame' || e.type === 'image' || (e.type === 'shape' && e.shape === 'rect')
+const CORNERS = [['TL', 'Top left radius'], ['TR', 'Top right radius'], ['BL', 'Bottom left radius'], ['BR', 'Bottom right radius']] as const
+/** Where those are in the list, which goes around the box. */
+const PLACE = [0, 1, 3, 2]
+const alike = <T,>(values: T[]) => values.every((v) => JSON.stringify(v) === JSON.stringify(values[0]))
+const done = (e: React.ChangeEvent<HTMLSelectElement>) => e.target.blur()
+
+export function Corners({ items, change }: Props) {
+  const boxes = items.filter(isBox)
+  if (!boxes.length || boxes.length < items.length) return null
+  const each = boxes.some((e) => e.radii)
+  const set = (i: number, r: number) => change(`radius-${i}`, (e) => (isBox(e) ? ({ ...e, radii: cornerRadii(e).map((v, k) => (k === i ? r : v)) as Radii } as El) : e))
+  return <>
+    <button className="button wide" onClick={() => change('radii', (e) => (isBox(e) ? ({ ...e, ...(each ? { radius: cornerRadii(e)[0], radii: undefined } : { radii: cornerRadii(e) }) } as El) : e))}><Scan size={14} />{each ? 'Same radius for all corners' : 'Round each corner'}</button>
+    {each && <div className="grid2">{CORNERS.map(([label, name], k) => <Num key={label} label={label} name={name} min={0} value={same(boxes.map((e) => Math.round(cornerRadii(e)[PLACE[k]] * 100) / 100))} onChange={(r) => set(PLACE[k], r)} />)}</div>}
+  </>
+}
+
+type Fillable = Extract<El, { fill: string }>
+const canBlend = (e: El): e is ShapeEl | PathEl | FrameEl => e.type === 'shape' || e.type === 'path' || e.type === 'frame'
+const hexOf = (c: string) => (/^#[0-9a-f]{6}$/i.test(c) ? c : '#dbe7ff')
+const between = (a: string, b: string) => `#${[1, 3, 5].map((i) => Math.round((parseInt(hexOf(a).slice(i, i + 2), 16) + parseInt(hexOf(b).slice(i, i + 2), 16)) / 2).toString(16).padStart(2, '0')).join('')}`
+
+export function FillType({ items, change, onPick }: Props & { items: Fillable[] }) {
+  if (!items.length || !items.every(canBlend)) return null
+  const gradients = items.map((e) => e.gradient), kind = same(gradients.map((g) => g?.type ?? 'solid')), g = alike(gradients) ? gradients[0] : undefined
+  const put = (key: string, next: (g: Gradient) => Gradient, live?: boolean) => change(`gradient-${key}`, (e) => (canBlend(e) && e.gradient ? { ...e, gradient: next(e.gradient) } : e), live)
+  const stops = (key: string, fn: (s: Gradient['stops']) => Gradient['stops'], live?: boolean) => put(key, (v) => ({ ...v, stops: fn(v.stops) }), live)
+  return <>
+    <label className="pick"><span>Fill type</span><select aria-label="Fill type" value={kind ?? ''} onChange={(ev) => {
+      const type = ev.target.value as 'solid' | Gradient['type']
+      change('fill-type', (e) => {
+        if (!canBlend(e)) return e
+        if (type === 'solid') return { ...e, gradient: undefined, fill: e.gradient?.stops[0].color ?? e.fill }
+        return { ...e, gradient: e.gradient ? { ...e.gradient, type } : { type, angle: 180, stops: [{ at: 0, color: hexOf(e.fill) }, { at: 1, color: hexOf(e.fill) === '#2f5bea' ? '#ead9ff' : '#2f5bea' }] } }
+      })
+      done(ev)
+    }}><option value="" hidden disabled>Mixed</option><option value="solid">Solid</option><option value="linear">Linear gradient</option><option value="radial">Radial gradient</option></select></label>
+    {g && <>
+      {g.stops.map((s, i) => <div className="stop" key={i}>
+        <Color label={`Color ${i + 1}`} value={s.color} onPick={onPick ?? (() => {})} onChange={(color, live) => stops(`color-${i}`, (all) => all.map((x, k) => (k === i ? { ...x, color } : x)), live)} />
+        <Num label="%" name={`Color ${i + 1} position`} value={Math.round(s.at * 100)} min={0} onChange={(v) => stops(`at-${i}`, (all) => all.map((x, k) => (k === i ? { ...x, at: Math.max(all[i - 1]?.at ?? 0, Math.min(all[i + 1]?.at ?? 1, v / 100)) } : x)))} />
+        {g.stops.length > 2 && <button aria-label={`Remove color ${i + 1}`} title="Remove" onClick={() => stops('remove', (all) => all.filter((_, k) => k !== i))}><X size={13} /></button>}
+      </div>)}
+      <div className="grid2">
+        {g.type === 'linear' && <Num label="Angle" name="Gradient angle" value={g.angle} onChange={(v) => put('angle', (x) => ({ ...x, angle: v % 360 }))} />}
+        <button className="button" onClick={() => stops('add', (all) => { const [a, b] = all.slice(-2); return [...all.slice(0, -1), { at: (a.at + b.at) / 2, color: between(a.color, b.color) }, b] })}><Plus size={13} />Color</button>
+      </div>
+    </>}
+    {!g && kind !== 'solid' && kind !== null && <p className="muted">Different gradients.</p>}
+  </>
+}
+
+export function StrokeSide({ items, change }: Props) {
+  const areas = items.filter((e): e is ShapeEl | PathEl => e.type === 'shape' || e.type === 'path')
+  if (!areas.length) return null
+  return <label className="pick"><span>Position</span><select aria-label="Stroke position" value={same(areas.map((e) => e.strokeAlign ?? 'center')) ?? ''} onChange={(ev) => {
+    const at = ev.target.value
+    change('stroke-side', (e) => (e.type === 'shape' || (e.type === 'path' && e.closed) ? { ...e, strokeAlign: at === 'inside' || at === 'outside' ? at : undefined } : e))
+    done(ev)
+  }}><option value="" hidden disabled>Mixed</option><option value="inside">Inside</option><option value="center">Center</option><option value="outside">Outside</option></select></label>
+}
+
+const NAMES: Record<Effect['type'], string> = { 'drop-shadow': 'Drop shadow', 'inner-shadow': 'Inner shadow', 'layer-blur': 'Layer blur', 'background-blur': 'Background blur' }
+const NEW: Record<Effect['type'], Effect> = {
+  'drop-shadow': { type: 'drop-shadow', x: 0, y: 4, blur: 12, spread: 0, color: '#000000', opacity: 0.25 }, 'inner-shadow': { type: 'inner-shadow', x: 0, y: 2, blur: 6, spread: 0, color: '#000000', opacity: 0.25 },
+  'layer-blur': { type: 'layer-blur', blur: 8 }, 'background-blur': { type: 'background-blur', blur: 16 }
+}
+export function Effects({ items: all, change, onPick }: Props) {
+  // Documents are pages of their own, which these are not drawn on.
+  const items = all.filter((e) => e.type !== 'doc'), lists = items.map((e) => e.effects ?? [])
+  if (!items.length) return null
+  const mixed = !alike(lists), effects = mixed ? [] : lists[0]
+  const write = (key: string, fn: (list: Effect[]) => Effect[], live?: boolean) => change(`effect-${key}`, (e) => { if (e.type === 'doc') return e; const next = fn(e.effects ?? []); return { ...e, effects: next.length ? next : undefined } }, live)
+  const set = (i: number, key: string, p: Partial<Effect>, live?: boolean) => write(`${i}-${key}`, (list) => list.map((f, k) => (k === i ? ({ ...f, ...p } as Effect) : f)), live)
+  return <section className="effects">
+    <label className="pick"><span>Effects</span><select aria-label="Add effect" value="" onChange={(e) => { const type = e.target.value as Effect['type']; write('add', (list) => [...list, NEW[type]]); done(e) }}>
+      <option value="" hidden disabled>Add…</option>{(Object.keys(NAMES) as Effect['type'][]).map((t) => <option key={t} value={t}>{NAMES[t]}</option>)}
+    </select></label>
+    {mixed && <p className="muted">Different effects. <button className="link" onClick={() => write('clear', () => [])}>Remove all</button></p>}
+    {effects.map((f, i) => {
+      const name = NAMES[f.type]
+      return <div className="effect" role="group" aria-label={name} key={i}>
+        <header><h3>{name}</h3><button aria-label={`Remove ${name.toLowerCase()}`} title="Remove" onClick={() => write('remove', (list) => list.filter((_, k) => k !== i))}><X size={13} /></button></header>
+        <div className="grid2">
+          {'x' in f && <><Num label="X" name={`${name} X`} value={f.x} onChange={(x) => set(i, 'x', { x })} /><Num label="Y" name={`${name} Y`} value={f.y} onChange={(y) => set(i, 'y', { y })} /></>}
+          <Num label="Blur" name={`${name} blur`} value={f.blur} min={0} onChange={(blur) => set(i, 'blur', { blur: Math.min(500, blur) })} />
+          {'x' in f && <><Num label="Spread" name={`${name} spread`} value={f.spread} onChange={(spread) => set(i, 'spread', { spread: Math.max(-500, Math.min(500, spread)) })} />
+            <Num label="Opacity" name={`${name} opacity`} value={Math.round(f.opacity * 100)} min={0} onChange={(v) => set(i, 'opacity', { opacity: Math.min(1, v / 100) })} /></>}
+        </div>
+        {'x' in f && <Color label="Color" value={f.color} onPick={onPick ?? (() => {})} onChange={(color, live) => set(i, 'color', { color }, live)} />}
+      </div>
+    })}
+  </section>
+}
+
+export function BlendControl({ items, change }: Props) {
+  return <label className="pick"><span>Blend</span><select aria-label="Blend mode" value={same(items.map((e) => e.blend ?? 'normal')) ?? ''} onChange={(ev) => {
+    const blend = ev.target.value as Blend
+    change('blend', (e) => ({ ...e, blend: blend === 'normal' ? undefined : blend }))
+    done(ev)
+  }}><option value="" hidden disabled>Mixed</option>{BLENDS.map((b) => <option key={b} value={b}>{b[0].toUpperCase() + b.slice(1).replace('-', ' ')}</option>)}</select></label>
+}

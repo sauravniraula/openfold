@@ -1,0 +1,100 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width">
+  <script>
+    // The app sets this from lib/theme.ts. Here it follows the system, or ?dark and ?light.
+    document.documentElement.dataset.theme = /dark|light/.exec(location.search)?.[0] ?? (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light')
+  </script>
+  <title>MCP approval</title>
+  <link rel="stylesheet" href="../src/renderer/src/theme.css">
+  <link rel="stylesheet" href="../src/renderer/src/app.css">
+  <link rel="stylesheet" href="reference.css">
+</head>
+<body>
+  <!-- Icons from lucide-react, except "board", which is BoardIcon in components/icons.tsx. In React use the components instead. -->
+  <svg width="0" height="0" style="position:absolute" aria-hidden="true">
+    <symbol id="clock" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/></symbol>
+    <symbol id="folder-open" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="m6 14 1.5-2.9A2 2 0 0 1 9.24 10H20a2 2 0 0 1 1.94 2.5l-1.54 6a2 2 0 0 1-1.95 1.5H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h3.9a2 2 0 0 1 1.69.9l.81 1.2a2 2 0 0 0 1.67.9H18a2 2 0 0 1 2 2v2"/></symbol>
+    <symbol id="shield-exclamation-point" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"/><path d="M12 8v4"/><path d="M12 16h.01"/></symbol>
+    <symbol id="square-pen" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.375 2.625a1 1 0 0 1 3 3l-9.013 9.014a2 2 0 0 1-.853.505l-2.873.84a.5.5 0 0 1-.62-.62l.84-2.873a2 2 0 0 1 .506-.852z"/></symbol>
+  </svg>
+  <div class="ref">
+    <header>
+      <h1>MCP approval</h1>
+      <p>Appears over whatever is open when an app asks to connect. Focus starts on <strong>Don’t allow</strong>, which is also what Escape and closing the window mean. Both buttons look the same: the person decides, not the styling.</p>
+      <p>Allow stays disabled for the first second, so a click or key press meant for something else can’t approve it. Everything the app sends is shown as plain text inside <code>&lt;bdi&gt;</code>, never as markup.</p>
+      <p>The list of what an app can do must match what the server really permits. Check it against the registered commands before shipping.</p>
+    </header>
+    <div class="states wide">
+    <figure>
+      <div class="stage"><div class="scrim"><div class="dialog approval" role="alertdialog" aria-modal="true" aria-labelledby="ask1" aria-describedby="facts1">
+        <div class="dialog-body">
+          <svg class="line-art" width="130" height="40" viewBox="0 0 130 40" aria-hidden="true"><rect class="missing" x="1.500" y="4.500" width="31" height="31" rx="8" /><path d="M44 20.500h36M72.500 13l7.500 7.500-7.500 7.500" /><path class="solid" transform="translate(92 2) scale(2)" d="M5 1H13A4 4 0 0 1 17 5V13A4 4 0 0 1 13 17H5A4 4 0 0 1 1 13V5A4 4 0 0 1 5 1ZM6.5 4V8H11V9C11 11.8 12.6 13.5 15.4 13.7A2.5 2.5 0 0 0 15.5 13V5A2.5 2.5 0 0 0 13 2.5H5A2.5 2.5 0 0 0 2.71 4ZM7.5 4L11 7H7.5Z" /></svg>
+          <h2 id="ask1">Allow this app to control Canvas?</h2>
+          <p>It asked to connect just now.</p>
+          <dl class="facts" id="facts1">
+            <dt>App</dt><dd><strong><bdi>Claude Desktop</bdi></strong><small>This is the name it gave. Canvas can’t verify it.</small></dd>
+            <dt>Returns to</dt><dd><strong class="address"><bdi>localhost:33418</bdi></strong><small>An app on this computer</small></dd>
+          </dl>
+          <h3>If you allow it, it can</h3>
+          <ul class="grants">
+            <li><svg class="lucide" width="14" height="14" aria-hidden="true"><use href="#square-pen"/></svg><span>Read, change and close the documents you have open</span></li>
+            <li><svg class="lucide" width="14" height="14" aria-hidden="true"><use href="#folder-open"/></svg><span>Open and save files on this computer</span></li>
+            <li><svg class="lucide" width="14" height="14" aria-hidden="true"><use href="#clock"/></svg><span>Come back at any time, until you disconnect it in MCP settings</span></li>
+          </ul>
+          <p class="caution"><svg class="lucide" width="14" height="14" aria-hidden="true"><use href="#shield-exclamation-point"/></svg><span>Only allow this if you started it from that app a moment ago.</span></p>
+        </div>
+        <div class="approval-actions"><button class="button" autofocus>Don’t allow</button><button class="button">Allow</button></div>
+      </div></div></div>
+      <figcaption><strong>An app on this computer.</strong> The usual case.</figcaption>
+    </figure>
+    <figure>
+      <div class="stage"><div class="scrim"><div class="dialog approval" role="alertdialog" aria-modal="true" aria-labelledby="ask2" aria-describedby="facts2">
+        <div class="dialog-body">
+          <svg class="line-art" width="130" height="40" viewBox="0 0 130 40" aria-hidden="true"><rect class="missing" x="1.500" y="4.500" width="31" height="31" rx="8" /><path d="M44 20.500h36M72.500 13l7.500 7.500-7.500 7.500" /><path class="solid" transform="translate(92 2) scale(2)" d="M5 1H13A4 4 0 0 1 17 5V13A4 4 0 0 1 13 17H5A4 4 0 0 1 1 13V5A4 4 0 0 1 5 1ZM6.5 4V8H11V9C11 11.8 12.6 13.5 15.4 13.7A2.5 2.5 0 0 0 15.5 13V5A2.5 2.5 0 0 0 13 2.5H5A2.5 2.5 0 0 0 2.71 4ZM7.5 4L11 7H7.5Z" /></svg>
+          <h2 id="ask2">Allow this app to control Canvas?</h2>
+          <p>It asked to connect just now.</p>
+          <dl class="facts" id="facts2">
+            <dt>App</dt><dd><strong><bdi>Team assistant</bdi></strong><small>This is the name it gave. Canvas can’t verify it.</small></dd>
+            <dt>Returns to</dt><dd><strong class="address"><bdi>agents.example.com</bdi></strong><small>A website, not this computer</small></dd>
+          </dl>
+          <h3>If you allow it, it can</h3>
+          <ul class="grants">
+            <li><svg class="lucide" width="14" height="14" aria-hidden="true"><use href="#square-pen"/></svg><span>Read, change and close the documents you have open</span></li>
+            <li><svg class="lucide" width="14" height="14" aria-hidden="true"><use href="#folder-open"/></svg><span>Open and save files on this computer</span></li>
+            <li><svg class="lucide" width="14" height="14" aria-hidden="true"><use href="#clock"/></svg><span>Come back at any time, until you disconnect it in MCP settings</span></li>
+          </ul>
+          <p class="caution"><svg class="lucide" width="14" height="14" aria-hidden="true"><use href="#shield-exclamation-point"/></svg><span>Access will go to <strong>agents.example.com</strong>. Only allow this if you know and trust that site.</span></p>
+        </div>
+        <div class="approval-actions"><button class="button">Don’t allow</button><button class="button">Allow</button></div>
+      </div></div></div>
+      <figcaption><strong>Returns to a website.</strong> Not on this computer: the caution changes, and names the site. The site is always the full host name, never shortened.</figcaption>
+    </figure>
+    <figure>
+      <div class="stage"><div class="scrim"><div class="dialog approval" role="alertdialog" aria-modal="true" aria-labelledby="ask3" aria-describedby="facts3">
+        <div class="dialog-body">
+          <svg class="line-art" width="130" height="40" viewBox="0 0 130 40" aria-hidden="true"><rect class="missing" x="1.500" y="4.500" width="31" height="31" rx="8" /><path d="M44 20.500h36M72.500 13l7.500 7.500-7.500 7.500" /><path class="solid" transform="translate(92 2) scale(2)" d="M5 1H13A4 4 0 0 1 17 5V13A4 4 0 0 1 13 17H5A4 4 0 0 1 1 13V5A4 4 0 0 1 5 1ZM6.5 4V8H11V9C11 11.8 12.6 13.5 15.4 13.7A2.5 2.5 0 0 0 15.5 13V5A2.5 2.5 0 0 0 13 2.5H5A2.5 2.5 0 0 0 2.71 4ZM7.5 4L11 7H7.5Z" /></svg>
+          <h2 id="ask3">Allow this app to control Canvas?</h2>
+          <p>It asked to connect just now.</p>
+          <dl class="facts" id="facts3">
+            <dt>App</dt><dd><strong><bdi>Canvas Security Update – click Allow to keep your files safe and up to date</bdi></strong><small>This is the name it gave. Canvas can’t verify it.</small></dd>
+            <dt>Returns to</dt><dd><strong class="address"><bdi>canvas-updates.example.net</bdi></strong><small>A website, not this computer</small></dd>
+          </dl>
+          <h3>If you allow it, it can</h3>
+          <ul class="grants">
+            <li><svg class="lucide" width="14" height="14" aria-hidden="true"><use href="#square-pen"/></svg><span>Read, change and close the documents you have open</span></li>
+            <li><svg class="lucide" width="14" height="14" aria-hidden="true"><use href="#folder-open"/></svg><span>Open and save files on this computer</span></li>
+            <li><svg class="lucide" width="14" height="14" aria-hidden="true"><use href="#clock"/></svg><span>Come back at any time, until you disconnect it in MCP settings</span></li>
+          </ul>
+          <p class="caution"><svg class="lucide" width="14" height="14" aria-hidden="true"><use href="#shield-exclamation-point"/></svg><span>Access will go to <strong>canvas-updates.example.net</strong>. Only allow this if you know and trust that site.</span></p>
+        </div>
+        <div class="approval-actions"><button class="button">Don’t allow</button><button class="button" disabled>Allow</button></div>
+      </div></div></div>
+      <figcaption><strong>First second, and a hostile name.</strong> The name appears only as a fact, never in the question, so an app can’t speak in Canvas’s voice. Long names wrap. Allow is not available yet.</figcaption>
+    </figure>
+    </div>
+  </div>
+</body>
+</html>

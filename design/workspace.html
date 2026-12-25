@@ -1,0 +1,234 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width">
+  <script>
+    // The app sets this from lib/theme.ts. Here it follows the system, or ?dark and ?light.
+    document.documentElement.dataset.theme = /dark|light/.exec(location.search)?.[0] ?? (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light')
+  </script>
+  <title>Workspace sidebar</title>
+  <link rel="stylesheet" href="../src/renderer/src/theme.css">
+  <link rel="stylesheet" href="../src/renderer/src/app.css">
+  <link rel="stylesheet" href="reference.css">
+</head>
+<body>
+  <!-- Icons from lucide-react, except "board", which is BoardIcon in components/icons.tsx. In React use the components instead. -->
+  <svg width="0" height="0" style="position:absolute" aria-hidden="true">
+    <symbol id="board" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="9" height="9" rx="1.5"/><path d="M7.5 12c0 3.75 2 5.5 6 5.5"/><circle cx="17.5" cy="17.5" r="3.75" fill="currentColor"/></symbol>
+    <symbol id="chevron-down" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></symbol>
+    <symbol id="chevron-right" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="m9 18 6-6-6-6"/></symbol>
+    <symbol id="code-xml" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="m18 16 4-4-4-4"/><path d="m6 8-4 4 4 4"/><path d="m14.5 4-5 16"/></symbol>
+    <symbol id="download" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="M12 15V3"/><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m7 10 5 5 5-5"/></symbol>
+    <symbol id="file" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z"/><path d="M14 2v5a1 1 0 0 0 1 1h5"/></symbol>
+    <symbol id="file-plus" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z"/><path d="M14 2v5a1 1 0 0 0 1 1h5"/><path d="M9 15h6"/><path d="M12 18v-6"/></symbol>
+    <symbol id="file-text" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z"/><path d="M14 2v5a1 1 0 0 0 1 1h5"/><path d="M10 9H8"/><path d="M16 13H8"/><path d="M16 17H8"/></symbol>
+    <symbol id="folder" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/></symbol>
+    <symbol id="folder-open" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="m6 14 1.5-2.9A2 2 0 0 1 9.24 10H20a2 2 0 0 1 1.94 2.5l-1.54 6a2 2 0 0 1-1.95 1.5H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h3.9a2 2 0 0 1 1.69.9l.81 1.2a2 2 0 0 0 1.67.9H18a2 2 0 0 1 2 2v2"/></symbol>
+    <symbol id="folder-plus" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="M12 10v6"/><path d="M9 13h6"/><path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/></symbol>
+    <symbol id="panel-left" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><rect width="18" height="18" x="3" y="3" rx="2"/><path d="M9 3v18"/></symbol>
+    <symbol id="plus" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14"/><path d="M12 5v14"/></symbol>
+    <symbol id="sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2"/><path d="M12 20v2"/><path d="m4.93 4.93 1.41 1.41"/><path d="m17.66 17.66 1.41 1.41"/><path d="M2 12h2"/><path d="M20 12h2"/><path d="m6.34 17.66-1.41 1.41"/><path d="m19.07 4.93-1.41 1.41"/></symbol>
+    <symbol id="x" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></symbol>
+  </svg>
+  <div class="ref">
+    <header>
+      <h1>Workspace sidebar</h1>
+      <p>Goes inside <code>.sidebar-body</code>. Rows share their size, icons and selection with the layers tree; the row of the document in the active tab is lifted like the tab itself.</p>
+      <p>Add <code>?dark</code> or <code>?light</code> to the address of any of these pages to see the other theme.</p>
+    </header>
+    <figure>
+      <div class="frame window"><div class="app" data-platform="other">
+        <nav class="tabs" aria-label="Documents">
+          <div role="tablist" aria-label="Open documents">
+            <div role="tab" aria-selected="true" tabindex="0"><svg class="lucide kind kind-canvas" width="14" height="14" aria-hidden="true"><use href="#board"/></svg><span>Product launch.board</span><b role="img" aria-label="Unsaved changes"></b><button tabindex="-1" aria-label="Close Product launch.board"><svg class="lucide" width="13" height="13" aria-hidden="true"><use href="#x"/></svg></button></div>
+            <div role="tab" aria-selected="false" tabindex="-1"><svg class="lucide kind kind-markdown" width="14" height="14" aria-hidden="true"><use href="#file-text"/></svg><span>launch-plan.md</span><button tabindex="-1" aria-label="Close launch-plan.md"><svg class="lucide" width="13" height="13" aria-hidden="true"><use href="#x"/></svg></button></div>
+          </div>
+          <div class="menu"><button aria-label="New document" aria-haspopup="menu"><svg class="lucide" width="16" height="16" aria-hidden="true"><use href="#plus"/></svg></button></div>
+          <div class="drag"></div>
+          <button class="mcp-button" data-state="on" aria-label="MCP server: on"><span class="status-mark" data-state="on" aria-hidden="true"></span>MCP</button>
+          <div class="menu"><button aria-label="Theme" aria-haspopup="menu"><svg class="lucide" width="16" height="16" aria-hidden="true"><use href="#sun"/></svg></button></div>
+          <div class="menu"><button class="button" aria-label="Export" aria-haspopup="menu"><svg class="lucide" width="15" height="15" aria-hidden="true"><use href="#download"/></svg>Export<svg class="lucide caret" width="13" height="13" aria-hidden="true"><use href="#chevron-down"/></svg></button></div>
+        </nav>
+        <div class="workbench">
+          <div class="sidebar" style="width: 236px">
+            <div class="sidebar-body">
+              <div class="workspace">
+                <header class="workspace-head">
+                  <h2 title="~/Documents/Import launch">Import launch</h2>
+                  <button aria-label="New file" title="New file" aria-haspopup="menu"><svg class="lucide" width="15" height="15" aria-hidden="true"><use href="#file-plus"/></svg></button>
+                  <button aria-label="New folder" title="New folder"><svg class="lucide" width="15" height="15" aria-hidden="true"><use href="#folder-plus"/></svg></button>
+                  <button aria-label="Hide sidebar" title="Hide sidebar"><svg class="lucide" width="15" height="15" aria-hidden="true"><use href="#panel-left"/></svg></button>
+                </header>
+                <ul class="tree" role="tree" aria-label="Files">
+                  <li role="treeitem" aria-level="1" aria-expanded="true" aria-selected="false" tabindex="-1" style="--depth: 0"><button class="fold" tabindex="-1" aria-label="Collapse"><svg class="lucide" width="13" height="13" aria-hidden="true"><use href="#chevron-down"/></svg></button><svg class="lucide icon" width="14" height="14" aria-hidden="true"><use href="#folder-open"/></svg><span class="name">Boards</span></li>
+                  <li role="treeitem" aria-level="2" aria-selected="false" tabindex="-1" title="Onboarding.board" style="--depth: 1"><i class="fold-space"></i><svg class="lucide icon kind-canvas" width="14" height="14" aria-hidden="true"><use href="#board"/></svg><span class="name">Onboarding.board</span></li>
+                  <li role="treeitem" aria-level="2" aria-selected="true" tabindex="0" title="Product launch.board" style="--depth: 1"><i class="fold-space"></i><svg class="lucide icon kind-canvas" width="14" height="14" aria-hidden="true"><use href="#board"/></svg><span class="name">Product launch.board</span><b role="img" aria-label="Unsaved changes"></b></li>
+                  <li role="treeitem" aria-level="2" aria-expanded="false" aria-selected="false" tabindex="-1" style="--depth: 1"><button class="fold" tabindex="-1" aria-label="Expand"><svg class="lucide" width="13" height="13" aria-hidden="true"><use href="#chevron-right"/></svg></button><svg class="lucide icon" width="14" height="14" aria-hidden="true"><use href="#folder"/></svg><span class="name">Archive</span></li>
+                  <li role="treeitem" aria-level="1" aria-expanded="true" aria-selected="false" tabindex="-1" style="--depth: 0"><button class="fold" tabindex="-1" aria-label="Collapse"><svg class="lucide" width="13" height="13" aria-hidden="true"><use href="#chevron-down"/></svg></button><svg class="lucide icon" width="14" height="14" aria-hidden="true"><use href="#folder-open"/></svg><span class="name">Notes</span></li>
+                  <li role="treeitem" aria-level="2" aria-expanded="true" aria-selected="false" tabindex="-1" style="--depth: 1"><button class="fold" tabindex="-1" aria-label="Collapse"><svg class="lucide" width="13" height="13" aria-hidden="true"><use href="#chevron-down"/></svg></button><svg class="lucide icon" width="14" height="14" aria-hidden="true"><use href="#folder-open"/></svg><span class="name">Interviews</span></li>
+                  <li role="treeitem" aria-level="3" aria-selected="false" tabindex="-1" title="01-mira.md" style="--depth: 2"><i class="fold-space"></i><svg class="lucide icon kind-markdown" width="14" height="14" aria-hidden="true"><use href="#file-text"/></svg><span class="name">01-mira.md</span></li>
+                  <li role="treeitem" aria-level="3" aria-selected="false" tabindex="-1" title="02-jon-and-the-very-long-file-name.md" style="--depth: 2"><i class="fold-space"></i><svg class="lucide icon kind-markdown" width="14" height="14" aria-hidden="true"><use href="#file-text"/></svg><span class="name">02-jon-and-the-very-long-file-name.md</span></li>
+                  <li role="treeitem" aria-level="3" aria-selected="false" aria-disabled="true" tabindex="-1" title="recording.m4a: Canvas can’t open this kind of file" style="--depth: 2"><i class="fold-space"></i><svg class="lucide icon" width="14" height="14" aria-hidden="true"><use href="#file"/></svg><span class="name">recording.m4a</span></li>
+                  <li role="treeitem" aria-level="2" aria-selected="false" tabindex="-1" title="launch-plan.md" style="--depth: 1"><i class="fold-space"></i><svg class="lucide icon kind-markdown" width="14" height="14" aria-hidden="true"><use href="#file-text"/></svg><span class="name">launch-plan.md</span></li>
+                  <li role="treeitem" aria-level="1" aria-expanded="false" aria-selected="false" tabindex="-1" style="--depth: 0"><button class="fold" tabindex="-1" aria-label="Expand"><svg class="lucide" width="13" height="13" aria-hidden="true"><use href="#chevron-right"/></svg></button><svg class="lucide icon" width="14" height="14" aria-hidden="true"><use href="#folder"/></svg><span class="name">Site</span></li>
+                  <li role="treeitem" aria-level="1" aria-selected="false" aria-disabled="true" tabindex="-1" title="budget.xlsx: Canvas can’t open this kind of file" style="--depth: 0"><i class="fold-space"></i><svg class="lucide icon" width="14" height="14" aria-hidden="true"><use href="#file"/></svg><span class="name">budget.xlsx</span></li>
+                  <li role="treeitem" aria-level="1" aria-selected="false" tabindex="-1" title="import.html" style="--depth: 0"><i class="fold-space"></i><svg class="lucide icon kind-html" width="14" height="14" aria-hidden="true"><use href="#code-xml"/></svg><span class="name">import.html</span></li>
+                  <li role="treeitem" aria-level="1" aria-selected="false" tabindex="-1" title="README.md" style="--depth: 0"><i class="fold-space"></i><svg class="lucide icon kind-markdown" width="14" height="14" aria-hidden="true"><use href="#file-text"/></svg><span class="name">README.md</span></li>
+                </ul>
+              </div>
+            </div>
+            <div class="sidebar-edge"></div>
+          </div>
+          <main data-size="large"><section><div class="canvas" style="height: 100%; margin: 0 6px; background-color: #f6f7f9; background-size: 20px 20px"></div></section></main>
+        </div>
+      </div></div>
+      <figcaption><strong>In the window.</strong> Folders first, then files. A dot marks unsaved changes. Files Canvas can’t open stay visible but dim, say why in their tooltip, and are skipped by a click.</figcaption>
+    </figure>
+    <div class="states">
+    <figure>
+      <div class="frame column">
+        <div class="workspace">
+          <header class="workspace-head">
+            <h2 title="~/Documents/Import launch">Import launch</h2>
+            <button aria-label="New file" title="New file" aria-haspopup="menu"><svg class="lucide" width="15" height="15" aria-hidden="true"><use href="#file-plus"/></svg></button>
+            <button aria-label="New folder" title="New folder"><svg class="lucide" width="15" height="15" aria-hidden="true"><use href="#folder-plus"/></svg></button>
+            <button aria-label="Hide sidebar" title="Hide sidebar"><svg class="lucide" width="15" height="15" aria-hidden="true"><use href="#panel-left"/></svg></button>
+          </header>
+          <ul class="tree" role="tree" aria-label="Files">
+            <li role="treeitem" aria-level="1" aria-expanded="false" aria-selected="false" tabindex="-1" style="--depth: 0"><button class="fold" tabindex="-1" aria-label="Expand"><svg class="lucide" width="13" height="13" aria-hidden="true"><use href="#chevron-right"/></svg></button><svg class="lucide icon" width="14" height="14" aria-hidden="true"><use href="#folder"/></svg><span class="name">Boards</span></li>
+            <li role="treeitem" aria-level="1" aria-expanded="true" aria-selected="false" tabindex="-1" style="--depth: 0"><button class="fold" tabindex="-1" aria-label="Collapse"><svg class="lucide" width="13" height="13" aria-hidden="true"><use href="#chevron-down"/></svg></button><svg class="lucide icon" width="14" height="14" aria-hidden="true"><use href="#folder-open"/></svg><span class="name">Notes</span></li>
+            <li role="treeitem" aria-level="2" aria-selected="false" tabindex="-1" title="Untitled note.md" style="--depth: 1"><i class="fold-space"></i><svg class="lucide icon kind-markdown" width="14" height="14" aria-hidden="true"><use href="#file-text"/></svg><input value="Untitled note.md" aria-label="File name"></li>
+            <li role="treeitem" aria-level="2" aria-selected="false" tabindex="-1" title="launch-plan.md" style="--depth: 1"><i class="fold-space"></i><svg class="lucide icon kind-markdown" width="14" height="14" aria-hidden="true"><use href="#file-text"/></svg><span class="name">launch-plan.md</span></li>
+            <li role="treeitem" aria-level="1" aria-selected="false" tabindex="-1" title="README.md" style="--depth: 0"><i class="fold-space"></i><svg class="lucide icon kind-markdown" width="14" height="14" aria-hidden="true"><use href="#file-text"/></svg><span class="name">README.md</span></li>
+          </ul>
+        </div>
+      </div>
+      <figcaption><strong>New file.</strong> The row appears in place with its name selected. Enter creates it, Escape removes the row.</figcaption>
+    </figure>
+    <figure>
+      <div class="frame column">
+        <div class="workspace">
+          <header class="workspace-head">
+            <h2 title="~/Documents/Import launch">Import launch</h2>
+            <button aria-label="New file" title="New file" aria-haspopup="menu"><svg class="lucide" width="15" height="15" aria-hidden="true"><use href="#file-plus"/></svg></button>
+            <button aria-label="New folder" title="New folder"><svg class="lucide" width="15" height="15" aria-hidden="true"><use href="#folder-plus"/></svg></button>
+            <button aria-label="Hide sidebar" title="Hide sidebar"><svg class="lucide" width="15" height="15" aria-hidden="true"><use href="#panel-left"/></svg></button>
+          </header>
+          <ul class="tree" role="tree" aria-label="Files">
+            <li role="treeitem" aria-level="1" aria-expanded="true" aria-selected="false" tabindex="-1" style="--depth: 0"><button class="fold" tabindex="-1" aria-label="Collapse"><svg class="lucide" width="13" height="13" aria-hidden="true"><use href="#chevron-down"/></svg></button><svg class="lucide icon" width="14" height="14" aria-hidden="true"><use href="#folder-open"/></svg><span class="name">Notes</span></li>
+            <li role="treeitem" aria-level="2" aria-selected="false" tabindex="-1" title="launch-plan.md" style="--depth: 1"><i class="fold-space"></i><svg class="lucide icon kind-markdown" width="14" height="14" aria-hidden="true"><use href="#file-text"/></svg><input value="launch-plan.md" aria-label="File name" aria-invalid="true" aria-describedby="name-error"></li>
+            <li class="field-error" id="name-error" role="alert" style="--depth: 1">This folder already has a file with that name.</li>
+            <li role="treeitem" aria-level="2" aria-selected="false" tabindex="-1" title="Launch plan 2.md" style="--depth: 1"><i class="fold-space"></i><svg class="lucide icon kind-markdown" width="14" height="14" aria-hidden="true"><use href="#file-text"/></svg><span class="name">Launch plan 2.md</span></li>
+            <li role="treeitem" aria-level="1" aria-selected="false" tabindex="-1" title="README.md" style="--depth: 0"><i class="fold-space"></i><svg class="lucide icon kind-markdown" width="14" height="14" aria-hidden="true"><use href="#file-text"/></svg><span class="name">README.md</span></li>
+          </ul>
+        </div>
+      </div>
+      <figcaption><strong>Rename, name taken.</strong> The error sits under the field and the field keeps the focus. Nothing is renamed until it is fixed.</figcaption>
+    </figure>
+    <figure>
+      <div class="frame column">
+        <div class="workspace">
+          <header class="workspace-head">
+            <h2 title="~/Documents/Import launch">Import launch</h2>
+            <button aria-label="New file" title="New file" aria-haspopup="menu"><svg class="lucide" width="15" height="15" aria-hidden="true"><use href="#file-plus"/></svg></button>
+            <button aria-label="New folder" title="New folder"><svg class="lucide" width="15" height="15" aria-hidden="true"><use href="#folder-plus"/></svg></button>
+            <button aria-label="Hide sidebar" title="Hide sidebar"><svg class="lucide" width="15" height="15" aria-hidden="true"><use href="#panel-left"/></svg></button>
+          </header>
+          <ul class="tree" role="tree" aria-label="Files">
+            <li role="treeitem" aria-level="1" aria-expanded="false" aria-selected="false" tabindex="-1" style="--depth: 0"><button class="fold" tabindex="-1" aria-label="Expand"><svg class="lucide" width="13" height="13" aria-hidden="true"><use href="#chevron-right"/></svg></button><svg class="lucide icon" width="14" height="14" aria-hidden="true"><use href="#folder"/></svg><span class="name">Boards</span></li>
+            <li role="treeitem" aria-level="1" aria-expanded="false" aria-selected="false" tabindex="-1" class="drop" style="--depth: 0"><button class="fold" tabindex="-1" aria-label="Expand"><svg class="lucide" width="13" height="13" aria-hidden="true"><use href="#chevron-right"/></svg></button><svg class="lucide icon" width="14" height="14" aria-hidden="true"><use href="#folder"/></svg><span class="name">Notes</span></li>
+            <li role="treeitem" aria-level="1" aria-expanded="false" aria-selected="false" tabindex="-1" style="--depth: 0"><button class="fold" tabindex="-1" aria-label="Expand"><svg class="lucide" width="13" height="13" aria-hidden="true"><use href="#chevron-right"/></svg></button><svg class="lucide icon" width="14" height="14" aria-hidden="true"><use href="#folder"/></svg><span class="name">Site</span></li>
+            <li role="treeitem" aria-level="1" aria-selected="false" tabindex="-1" title="import.html" style="--depth: 0"><i class="fold-space"></i><svg class="lucide icon kind-html" width="14" height="14" aria-hidden="true"><use href="#code-xml"/></svg><span class="name">import.html</span></li>
+            <li role="treeitem" aria-level="1" aria-selected="false" tabindex="-1" title="README.md" class="dragged" style="--depth: 0"><i class="fold-space"></i><svg class="lucide icon kind-markdown" width="14" height="14" aria-hidden="true"><use href="#file-text"/></svg><span class="name">README.md</span></li>
+          </ul>
+        </div>
+      </div>
+      <figcaption><strong>Moving a file.</strong> The dragged row fades, the folder it would land in is outlined. Over the empty part, the whole list is outlined (<code>.workspace.drop</code>).</figcaption>
+    </figure>
+    <figure>
+      <div class="frame column">
+        <div class="workspace">
+          <header class="workspace-head">
+            <h2 title="~/Documents/Import launch">Import launch</h2>
+            <button aria-label="New file" title="New file" aria-haspopup="menu"><svg class="lucide" width="15" height="15" aria-hidden="true"><use href="#file-plus"/></svg></button>
+            <button aria-label="New folder" title="New folder"><svg class="lucide" width="15" height="15" aria-hidden="true"><use href="#folder-plus"/></svg></button>
+            <button aria-label="Hide sidebar" title="Hide sidebar"><svg class="lucide" width="15" height="15" aria-hidden="true"><use href="#panel-left"/></svg></button>
+          </header>
+          <ul class="tree" role="tree" aria-label="Files">
+            <li role="treeitem" aria-level="1" aria-expanded="true" aria-selected="false" tabindex="-1" style="--depth: 0"><button class="fold" tabindex="-1" aria-label="Collapse"><svg class="lucide" width="13" height="13" aria-hidden="true"><use href="#chevron-down"/></svg></button><svg class="lucide icon" width="14" height="14" aria-hidden="true"><use href="#folder-open"/></svg><span class="name">Boards</span></li>
+            <li class="note" style="--depth: 1">Empty</li>
+            <li role="treeitem" aria-level="1" aria-expanded="false" aria-selected="false" tabindex="-1" style="--depth: 0"><button class="fold" tabindex="-1" aria-label="Expand"><svg class="lucide" width="13" height="13" aria-hidden="true"><use href="#chevron-right"/></svg></button><svg class="lucide icon" width="14" height="14" aria-hidden="true"><use href="#folder"/></svg><span class="name">Notes</span></li>
+            <li role="treeitem" aria-level="1" aria-selected="false" tabindex="-1" title="README.md" style="--depth: 0"><i class="fold-space"></i><svg class="lucide icon kind-markdown" width="14" height="14" aria-hidden="true"><use href="#file-text"/></svg><span class="name">README.md</span></li>
+          </ul>
+        </div>
+      </div>
+      <figcaption><strong>Empty folder in the tree.</strong> Says so in one quiet line, so an open folder never looks broken.</figcaption>
+    </figure>
+    <figure>
+      <div class="frame column">
+        <div class="workspace">
+          <header class="workspace-head">
+            <h2 title="~/Documents/Import launch">Import launch</h2>
+            <button aria-label="New file" title="New file" aria-haspopup="menu"><svg class="lucide" width="15" height="15" aria-hidden="true"><use href="#file-plus"/></svg></button>
+            <button aria-label="New folder" title="New folder"><svg class="lucide" width="15" height="15" aria-hidden="true"><use href="#folder-plus"/></svg></button>
+            <button aria-label="Hide sidebar" title="Hide sidebar"><svg class="lucide" width="15" height="15" aria-hidden="true"><use href="#panel-left"/></svg></button>
+          </header>
+          <div class="workspace-state">
+            <svg class="line-art" width="120" height="40" viewBox="0 0 120 40" aria-hidden="true"><path d="M6.500 36.500V8.500a3 3 0 0 1 3-3h9l4.500 5h16a3 3 0 0 1 3 3V19C42 31 49 36.500 62 36.500H119" /><path class="missing" d="M74.500 36.500v-18h9l5 5v13" /></svg>
+            <strong>This folder is empty</strong>
+            <p>New documents you make here are saved in it.</p>
+            <div class="actions"><button class="button">New file</button></div>
+          </div>
+        </div>
+      </div>
+      <figcaption><strong>Empty workspace.</strong> Offers the first step.</figcaption>
+    </figure>
+    <figure>
+      <div class="frame column">
+        <div class="workspace">
+          <header class="workspace-head">
+            <h2 title="~/Documents/Import launch">Import launch</h2>
+            <button aria-label="New file" title="New file" aria-haspopup="menu"><svg class="lucide" width="15" height="15" aria-hidden="true"><use href="#file-plus"/></svg></button>
+            <button aria-label="New folder" title="New folder"><svg class="lucide" width="15" height="15" aria-hidden="true"><use href="#folder-plus"/></svg></button>
+            <button aria-label="Hide sidebar" title="Hide sidebar"><svg class="lucide" width="15" height="15" aria-hidden="true"><use href="#panel-left"/></svg></button>
+          </header>
+          <ul class="tree" role="tree" aria-label="Files" aria-busy="true">
+            <li class="skeleton" style="--w: 46%"></li>
+            <li class="skeleton" style="--w: 68%"></li>
+            <li class="skeleton" style="--w: 58%"></li>
+            <li class="skeleton" style="--w: 34%"></li>
+          </ul>
+        </div>
+      </div>
+      <figcaption><strong>Loading.</strong> Only shown after 200 ms, so quick folders never flash.</figcaption>
+    </figure>
+    <figure>
+      <div class="frame column">
+        <div class="workspace">
+          <header class="workspace-head">
+            <h2 title="~/Documents/Import launch">Import launch</h2>
+            <button aria-label="New file" title="New file" aria-haspopup="menu"><svg class="lucide" width="15" height="15" aria-hidden="true"><use href="#file-plus"/></svg></button>
+            <button aria-label="New folder" title="New folder"><svg class="lucide" width="15" height="15" aria-hidden="true"><use href="#folder-plus"/></svg></button>
+            <button aria-label="Hide sidebar" title="Hide sidebar"><svg class="lucide" width="15" height="15" aria-hidden="true"><use href="#panel-left"/></svg></button>
+          </header>
+          <div class="workspace-state" role="alert">
+            <strong>Can’t read this folder</strong>
+            <p>~/Documents/Import launch was moved or is on a disk that isn’t connected.</p>
+            <div class="actions"><button class="button">Try again</button><button class="button">Open another…</button></div>
+          </div>
+        </div>
+      </div>
+      <figcaption><strong>Folder unavailable.</strong> Moved, deleted, or on a disk that is gone. Open documents are not affected.</figcaption>
+    </figure>
+    <figure>
+      <div class="frame bar"><nav class="tabs" aria-label="Documents">
+        <button class="sidebar-toggle" aria-label="Show sidebar" title="Show sidebar" aria-expanded="false"><svg class="lucide" width="16" height="16" aria-hidden="true"><use href="#panel-left"/></svg></button>
+        <div role="tablist" aria-label="Open documents"><div role="tab" aria-selected="true" tabindex="0"><svg class="lucide kind kind-markdown" width="14" height="14" aria-hidden="true"><use href="#file-text"/></svg><span>launch-plan.md</span><button tabindex="-1" aria-label="Close launch-plan.md"><svg class="lucide" width="13" height="13" aria-hidden="true"><use href="#x"/></svg></button></div></div>
+      </nav></div>
+      <figcaption><strong>Collapsed.</strong> The sidebar takes no room. Its button moves to the start of the tab bar and only shows while a folder is open.</figcaption>
+    </figure>
+    </div>
+  </div>
+</body>
+</html>

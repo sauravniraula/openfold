@@ -1,0 +1,388 @@
+import { MAX_ZOOM, MIN_ZOOM, moveWith, withFrameContents, type Board } from '../../canvas/board'
+import { bounds, center, intersects, lineWith, rotate, scaleInto, union } from '../../canvas/geometry'
+import { masksOf } from '../../canvas/mask'
+import { groupPaths, MAX_ELEMENTS, type Box, type El, type Tool } from '../../canvas/model'
+import { boardSvg } from '../export'
+import { acting, boardOf, DOCUMENT, editable, elementOf, expand, idList, IDS, known, tracked } from './context'
+import { build, change, checkColor, color, describe, FIELDS, load, placed, refit, roundBox, same, SHAPE_OF, SNAP, snapTo, TYPES, typeOf, type Fields, type Loaded, type NewElement, type Snap } from './elements'
+import { checkFolder, checkPart, checkTransform, describeFolder, LINK_ACTIONS, LINK_HELP, runLink } from './links'
+import { choice, command, flag, integer, list, number, object, text, type Command } from './schema'
+
+interface OnBoard { document?: string }
+export const REGION = object({ x: number('Left.'), y: number('Top.'), width: number('Width.', 1), height: number('Height.', 1) }, ['x', 'y', 'width', 'height'])
+export interface Region { x: number; y: number; width: number; height: number }
+const toBox = (v: Region): Box => ({ x: v.x, y: v.y, w: v.width, h: v.height })
+
+/** Used until the board has been on screen, for example while the app runs hidden. */
+const DEFAULT_VIEWPORT = { w: 1280, h: 800 }
+
+/** Gives a board that was never on screen a size to work with, so the camera means something. */
+async function withViewport(board: Board) {
+  if (board.get().viewport.w && board.get().viewport.h) return
+  board.set({ viewport: DEFAULT_VIEWPORT })
+  // The canvas centres a board once, when it first has a size. Let that happen before moving the camera.
+  await new Promise((done) => setTimeout(done))
+}
+
+const TOOLS: Record<string, Tool> = {
+  select: 'select', hand: 'hand', frame: 'frame', ...SHAPE_OF, 'round-rect': 'round-rect',
+  line: 'line', arrow: 'arrow', curve: 'curve', elbow: 'elbow', pen: 'pen', drawing: 'draw', eraser: 'eraser', text: 'text', sticky: 'sticky'
+}
+const toolName = (tool: Tool) => Object.keys(TOOLS).find((k) => TOOLS[k] === tool)
+
+function boardState(id?: string) {
+  const { id: document, name, board } = boardOf(id), s = board.get(), path = groupPaths(s.groups)
+  const types: Record<string, number> = {}, sizes = new Map<string, number>()
+  for (const e of s.elements) {
+    types[typeOf(e)] = (types[typeOf(e)] ?? 0) + 1
+    for (const g of path(e.groupId)) sizes.set(g, (sizes.get(g) ?? 0) + 1)
+  }
+  const box = union(s.elements.filter((e) => !e.hidden).map(bounds)), seen = s.viewport.w ? board.viewBox() : null
+  return {
+    document, name, elements: s.elements.length, types, content_bounds: box && roundBox(box),
+    folders: s.groups.slice(0, 500).map((g) => ({ id: g.id, name: g.name, ...(g.parentId ? { parent: g.parentId } : {}), ...describeFolder(g), elements: sizes.get(g.id) ?? 0 })),
+    ...(s.groups.length > 500 ? { folders_not_listed: s.groups.length - 500 } : {}),
+    selection: idList(s.selection), background: s.background,
+    view: { ...(seen ? roundBox(seen) : {}), zoom: s.camera.z, never_shown: !seen || undefined }, open_card: s.expanded,
+    tool: toolName(s.tool), snap_to_objects: s.snapObjects, snap_to_grid: s.snapGrid, pen_curved: s.penCurved,
+    style: { fill: s.style.fill, stroke: s.style.stroke, stroke_width: s.style.strokeWidth, dash: s.style.dash, opacity: s.style.opacity },
+    can_undo: s.canUndo, can_redo: s.canRedo
+  }
+}
+
+const ARRANGE: Record<string, (b: Board) => void> = {
+  align_left: (b) => b.align('left'), align_center_x: (b) => b.align('centerX'), align_right: (b) => b.align('right'),
+  align_top: (b) => b.align('top'), align_center_y: (b) => b.align('centerY'), align_bottom: (b) => b.align('bottom'),
+  distribute_x: (b) => b.distribute('x'), distribute_y: (b) => b.distribute('y'),
+  flip_horizontal: (b) => b.flip('x'), flip_vertical: (b) => b.flip('y'), rotate_90: (b) => b.turn(),
+  same_width: (b) => b.match('w'), same_height: (b) => b.match('h'), close_shape: (b) => { b.closeShape() },
+  shape_to_path: (b) => { b.toPath() }, curve_path: (b) => b.curvePaths(true), straighten_path: (b) => b.curvePaths(false),
+  bring_to_front: (b) => b.order('front'), bring_forward: (b) => b.order('forward'), send_backward: (b) => b.order('backward'), send_to_back: (b) => b.order('back')
+}
+
+/** Space left beside existing content when an element has no position. */
+const GAP = 40
+
+export const boardCommands: Command[] = [
+  command<OnBoard>('get_board', 'Overview of a board: element counts by type, content bounds, folders (layer groups, which can nest), selection, camera, background, active tool, snapping and default style. Start here, then use read_elements.',
+    object({ document: DOCUMENT }), (a) => boardState(a.document), true),
+
+  command<OnBoard & { ids?: string[]; types?: string[]; search?: string; folder?: string; region?: Region; visible_only?: boolean; detail?: string; offset?: number; limit?: number }>(
+    'read_elements', 'Lists elements from the bottom of the stack to the top, a page at a time. Filters combine. Coordinates are board units: x grows right, y grows down, and there are no edges. Fields have the same names as in create_elements; z is the stacking position. A frame holds whatever has its centre on it, and one with layout the elements whose in_frame names it. An instance of a component is a folder; copy_of is the element of the main component that a part follows, overrides are the fields it has of its own.',
+    object({
+      document: DOCUMENT, ids: { ...IDS, description: `${IDS.description} Only these.` }, types: list('Only these types.', choice('Type', TYPES)),
+      search: text('Only elements whose text, name or card content contains this, ignoring case.', { minLength: 1 }), folder: text('Only what is in this folder, at any depth.'),
+      region: { ...REGION, description: 'Only elements touching this rectangle.' }, visible_only: flag('Leave out hidden elements.'),
+      detail: choice('summary (default) gives position, text and connections. full adds all styling, points, small images and longer card content; long strokes and paths only have all their points when read alone.', ['summary', 'full']),
+      offset: integer('Matches to skip; use next_offset from the last page.', 0, 1e9), limit: integer('Page size, default 100.', 1, 500)
+    }),
+    (a) => {
+      const { board } = boardOf(a.document), offset = a.offset ?? 0, limit = a.limit ?? 100, full = a.detail === 'full'
+      const only = a.ids && new Set(expand(board, a.ids))
+      if (a.folder !== undefined && !board.get().groups.some((g) => g.id === a.folder)) throw new Error(`folder: there is no folder with the id "${a.folder}" on this board.`)
+      const inside = a.folder !== undefined ? new Set(board.groupMembers(a.folder)) : null
+      const find = a.search?.toLowerCase(), region = a.region && toBox(a.region)
+      const all = board.get().elements, matches: [El, number][] = [], masks = masksOf(all, board.get().groups)
+      all.forEach((e, z) => {
+        if ((only && !only.has(e.id)) || (inside && !inside.has(e.id)) || (a.types && !a.types.includes(typeOf(e))) || (a.visible_only && e.hidden)) return
+        if (region && !intersects(bounds(e), region)) return
+        if (find && ![e.name, 'text' in e && e.text, e.type === 'doc' && e.title, e.type === 'doc' && e.content].some((s) => s && s.toLowerCase().includes(find))) return
+        matches.push([e, z])
+      })
+      const page = matches.slice(offset, offset + limit).map(([e, z]) => ({
+        ...describe(e, z, full, matches.length === 1),
+        ...(masks.over(e).length ? { masked_by: masks.over(e).map((m) => m.id) } : {}),
+        ...(full && e.type === 'frame' ? { contents: idList([...withFrameContents(all, [e.id])].filter((id) => id !== e.id)) } : {})
+      }))
+      return { total: matches.length, elements: page, next_offset: offset + limit < matches.length ? offset + limit : null }
+    }, true),
+
+  command<OnBoard & { elements: NewElement[]; snap?: Snap }>(
+    'create_elements', 'Adds up to 1000 elements in one undo step and returns their ids, sizes and positions in the same order. Later elements stack above earlier ones; frames go beneath what they surround. Only type is required, plus: text for text, points for drawing and path, from and to for line and arrow, src or path for image. Besides the shapes, path draws any outline of straight and curved pieces, and route makes a line or arrow curved or an elbow connector. Without x and y an element is placed to the right of everything else. Shapes and stickies without a height grow to fit their text; text is always measured; an image keeps its proportions if you give one dimension. Unset styling uses the board default style.',
+    object({
+      document: DOCUMENT, snap: SNAP,
+      elements: list('Elements to add, bottom to top.', object({ type: choice('Kind of element. markdown and html are live document cards.', TYPES), ref: text('A name of your choice that from and to in this call can use as the element id.', { minLength: 1 }), ...FIELDS }, ['type']))
+    }, ['elements']),
+    async (a) => {
+      boardOf(a.document)
+      const at = (i: number) => `elements[${i}]`, refs = new Map<string, number>()
+      a.elements.forEach((f, i) => {
+        if (f.ref === undefined) return
+        if (refs.has(f.ref)) throw new Error(`${at(i)}.ref: "${f.ref}" is used twice.`)
+        refs.set(f.ref, i)
+      })
+      const got = await Promise.all(a.elements.map((f, i) => load(f.type, f, at(i))))
+      // Files take time to read, so the board is looked up again only now. Nothing below waits.
+      const { board } = boardOf(a.document), { elements: old, style } = board.get()
+      if (old.length + a.elements.length > MAX_ELEMENTS) throw new Error(`elements: a board can hold ${MAX_ELEMENTS} elements and this one has ${old.length}.`)
+
+      const made: (El | undefined)[] = a.elements.map(() => undefined), wire = (f: NewElement) => f.type === 'line' || f.type === 'arrow'
+      const find = (id: string) => (refs.has(id) ? made[refs.get(id)!] : (old.find((e) => e.id === id) ?? made.find((e) => e?.id === id)))
+      const making = new Set<number>()
+      const make = (i: number) => {
+        if (making.has(i)) return
+        making.add(i)
+        // The frame an element goes into may be further on in the list.
+        const host = refs.get(a.elements[i].in_frame ?? '')
+        if (host !== undefined) make(host)
+        made[i] = build(a.elements[i], got[i], style, at(i), find)
+      }
+      a.elements.forEach((f, i) => { if (!wire(f)) make(i) })
+
+      const loose = a.elements.map((_, i) => i).filter((i) => !wire(a.elements[i]) && a.elements[i].x === undefined && !a.elements[i].points && !a.elements[i].in_frame)
+      const fixed = new Set(loose), taken = union([...old.filter((e) => !e.hidden), ...made.filter((e, i): e is El => !!e && !fixed.has(i) && !a.elements[i].in_frame)].map(bounds))
+      let x = taken ? Math.ceil(taken.x + taken.w) + GAP : 0
+      for (const i of loose) {
+        const e = made[i]!, b = bounds(e)
+        made[i] = { ...e, x: x + e.x - b.x, y: Math.round(taken?.y ?? 0) + e.y - b.y } as El
+        x += Math.ceil(b.w) + GAP
+      }
+      // Connectors come last, because the closest sides depend on where everything is.
+      a.elements.forEach((f, i) => { if (wire(f)) make(i) })
+      let items = made as El[]
+      let snapped: unknown
+      if (a.snap) {
+        const solid = items.filter((e) => e.type !== 'line'), s = snapTo(board, union((solid.length ? solid : items).map(bounds))!, new Set(), a.snap)
+        const shift = (p: { x: number; y: number }) => ({ x: p.x + s.dx, y: p.y + s.dy })
+        // Attached ends follow their element when the board takes them in.
+        items = items.map((e) => (e.type === 'line' ? lineWith(e, e.aBind ? e.a : shift(e.a), e.bBind ? e.b : shift(e.b)) : { ...e, ...shift(e) }))
+        snapped = s.report
+      }
+      board.add(items, { select: false })
+      const now = new Map(board.get().elements.map((e) => [e.id, e]))
+      return { created: items.map((e, i) => ({ ...(a.elements[i].ref !== undefined ? { ref: a.elements[i].ref } : {}), ...placed(now.get(e.id)!) })), ...(snapped ? { snapped } : {}) }
+    }),
+
+  command<OnBoard & { updates: (Fields & { ids: string[] })[] }>(
+    'update_elements', 'Sets fields on existing elements in one undo step: position, size, rotation, mirroring, text, styling, connector ends and route, points and closing of a path, card content, name, locked, hidden. Each update applies its fields to all of its ids. Fields you leave out stay as they are, except that a shape or sticky without a new height grows when its new text needs room. x and y on a frame move only the frame; use transform_elements to take its contents along. Use edit_text to change part of a card.',
+    object({ document: DOCUMENT, updates: list('Changes, applied in order.', object({ ids: list('Element ids (not folders).', { type: 'string' }, 1, 10_000), ...FIELDS }, ['ids'])) }, ['updates']),
+    async (a) => {
+      const at = (i: number) => `updates[${i}]`
+      const got = await Promise.all(a.updates.map((u, i): Loaded | Promise<Loaded> => {
+        const { ids, ...f } = u, { board } = boardOf(a.document)
+        if (!Object.keys(f).length) throw new Error(`${at(i)} has no fields to change besides ids.`)
+        return u.path === undefined && u.src === undefined ? {} : load(typeOf(elementOf(board, ids[0], `${at(i)}.ids`)), f, at(i))
+      }))
+      const { board } = boardOf(a.document), next = new Map(board.get().elements.map((e) => [e.id, e]))
+      a.updates.forEach(({ ids, path: _path, ...f }, i) => {
+        const fields: Fields = { ...f, ...(got[i].src ? { src: got[i].src } : {}), ...(got[i].content !== undefined ? { content: got[i].content } : {}) }
+        for (const id of ids) {
+          const e = next.get(id) ?? elementOf(board, id, `${at(i)}.ids`)
+          if (e.locked && f.locked !== false && Object.keys(fields).some((k) => !['name', 'locked', 'hidden'].includes(k))) throw new Error(`${at(i)}.ids: "${id}" is locked. Set locked to false in the same update to change it.`)
+          checkPart(e, fields, at(i))
+          const n = change(e, fields, at(i), (x) => next.get(x))
+          if (!same(e, n)) next.set(id, n)
+        }
+      })
+      const { changed } = tracked(board, () => board.commit((els) => els.map((e) => next.get(e.id) ?? e)))
+      const live = new Map(board.get().elements.map((e) => [e.id, e]))
+      return { changed: changed.slice(0, 500).map((id) => placed(live.get(id)!)), count: changed.length }
+    }),
+
+  command<OnBoard & { ids: string[]; dx?: number; dy?: number; x?: number; y?: number; width?: number; height?: number; rotate_by?: number; snap?: Snap }>(
+    'transform_elements', 'Moves, resizes and rotates elements together as one block, in one undo step. Moving or rotating a frame takes its contents along (resizing it does not), and attached connectors follow. A connector moved without the elements it is attached to comes loose. x, y, width and height describe the rectangle around the whole block.',
+    object({
+      document: DOCUMENT, ids: IDS, dx: number('Move right by this much.'), dy: number('Move down by this much.'), x: number('Move so the left edge is here.'), y: number('Move so the top edge is here.'),
+      width: number('New width. Give only width or only height to keep proportions, which also scales the font size of text elements.', 1), height: number('New height.', 1),
+      rotate_by: number('Degrees clockwise around the centre of the block.'), snap: SNAP
+    }, ['ids']),
+    (a) => {
+      const { board } = boardOf(a.document), ids = editable(board, a.ids), core = new Set(ids), els = board.get().elements
+      if (a.x !== undefined && a.dx !== undefined) throw new Error('x: give either x or dx, not both.')
+      if (a.y !== undefined && a.dy !== undefined) throw new Error('y: give either y or dy, not both.')
+      if ([a.dx, a.dy, a.x, a.y, a.width, a.height, a.rotate_by, a.snap].every((v) => v === undefined)) throw new Error('Give at least one of dx, dy, x, y, width, height, rotate_by or snap.')
+      checkTransform(board, ids, a)
+      const next = new Map(els.map((e) => [e.id, e])), block = () => ids.map((id) => next.get(id)!)
+      const edit = (fn: (e: El) => El) => { for (const id of ids) next.set(id, fn(next.get(id)!)) }
+
+      if (a.width !== undefined || a.height !== undefined) {
+        const [one, more] = block(), box: Box = more || one.type === 'line' ? union(block().map(bounds))! : { x: one.x, y: one.y, w: one.w, h: one.h }
+        if ((a.width === undefined && !box.h) || (a.height === undefined && !box.w)) throw new Error('The block is a flat line in that direction and cannot be scaled in proportion.')
+        const kx = a.width !== undefined ? a.width / (box.w || 1) : a.height! / box.h, even = a.width === undefined || a.height === undefined
+        const to = { x: box.x, y: box.y, w: a.width ?? box.w * kx, h: a.height ?? box.h * kx }
+        edit((e) => {
+          const n = scaleInto(e, box, to)
+          return refit(even && n.type === 'text' ? { ...n, fontSize: Math.max(1, Math.round(n.fontSize * kx * 10) / 10) } : n)
+        })
+      }
+      const moving = withFrameContents(els, ids)
+      if (a.rotate_by) {
+        const [one, more] = block(), c = center(more ? union(block().map(bounds))! : one), deg = a.rotate_by
+        const turn = (e: El): El => {
+          if (e.type === 'line') return lineWith(e, rotate(e.a, c, deg), rotate(e.b, c, deg))
+          const p = rotate(center(e), c, deg)
+          return { ...e, x: p.x - e.w / 2, y: p.y - e.h / 2, rotation: (((e.rotation + deg) % 360) + 360) % 360 }
+        }
+        for (const id of moving) next.set(id, turn(next.get(id)!))
+      }
+      const box = union(block().map(bounds))!
+      let dx = a.dx ?? (a.x !== undefined ? a.x - box.x : 0), dy = a.dy ?? (a.y !== undefined ? a.y - box.y : 0), snapped: unknown
+      if (a.snap) {
+        const s = snapTo(board, { ...box, x: box.x + dx, y: box.y + dy }, moving, a.snap)
+        dx += s.dx; dy += s.dy; snapped = s.report
+      }
+      for (const id of moving) next.set(id, moveWith(next.get(id)!, dx, dy, moving))
+
+      const { changed } = tracked(board, () => board.commit((all) => all.map((e) => { const n = next.get(e.id)!; return same(e, n) ? e : n })))
+      return { changed: idList(changed), bounds: roundBox(union(board.get().elements.filter((e) => core.has(e.id)).map(bounds))!), ...(snapped ? { snapped } : {}) }
+    }),
+
+  command<OnBoard & { ids: string[]; action: string }>(
+    'arrange_elements', 'Aligns, evenly spaces, mirrors, turns, matches the size of, or restacks elements in one undo step. A folder, or a frame with its contents, counts as one item. Aligning and matching sizes need 2 items, distributing needs 3. Restacking happens within each folder.',
+    object({ document: DOCUMENT, ids: IDS, action: choice('align_center_x puts centres on one vertical line, align_center_y on one horizontal line. distribute_x makes horizontal gaps equal. flip_horizontal swaps left and right of the whole block, flip_vertical top and bottom; text stays readable. rotate_90 turns the block clockwise. ' + LINK_HELP + ' same_width and same_height match the largest item. close_shape turns drawings into closed paths that can be filled, keeping their ids. shape_to_path turns shapes into paths, keeping their ids, so that update_elements can bend their sides through points; text on a shape becomes a text element grouped with it. curve_path makes paths flow smoothly through their points, straighten_path makes them straight between them.', [...Object.keys(ARRANGE), ...LINK_ACTIONS]) }, ['ids', 'action']),
+    (a) => {
+      const { board } = boardOf(a.document), ids = editable(board, a.ids), before = board.get().elements
+      if (LINK_ACTIONS.includes(a.action)) return runLink(board, ids, a.action)
+      const close = a.action === 'close_shape', inks = close ? before.filter((e) => e.type === 'draw' && ids.includes(e.id)).map((e) => e.id) : []
+      if (close && !inks.length) throw new Error('ids: close_shape needs at least one drawing.')
+      const needs = a.action === 'shape_to_path' ? 'shape' : a.action === 'curve_path' || a.action === 'straighten_path' ? 'path' : null
+      if (needs && !before.some((e) => e.type === needs && ids.includes(e.id))) throw new Error(`ids: ${a.action} needs at least one ${needs}.`)
+      const { changed } = tracked(board, () => acting(board, ids, () => ARRANGE[a.action](board)))
+      const done = changed.length > 0 || board.get().elements !== before
+      if (close) {
+        const now = new Map(board.get().elements.map((e) => [e.id, e])), open = inks.filter((id) => now.get(id)?.type === 'draw')
+        return { done, closed: idList(inks.filter((id) => !open.includes(id))), ...(open.length ? { not_closed: idList(open), note: 'A stroke that surrounds nothing, such as a straight line, stays a drawing.' } : {}) }
+      }
+      const report = /^(align|distribute)/.test(a.action) ? { moved: idList(changed) } : /^(flip|rotate|same|shape_to|curve|straighten)/.test(a.action) ? { changed: idList(changed) } : {}
+      return { done, ...report, ...(done ? {} : { note: 'Nothing changed: the items are already arranged this way, or there are too few of them.' }) }
+    }),
+
+  command<OnBoard & { ids: string[]; dx?: number; dy?: number; to_document?: string }>(
+    'duplicate_elements', 'Copies elements and folders, on the same board or to another open one, in one undo step. Frames bring their contents, and connectors between copied elements stay attached to the copies. Copies go on top. A copy of a main component or of an instance is an instance, which follows the main component; on another board it becomes ordinary elements, or with its main component a component of its own.',
+    object({ document: DOCUMENT, ids: IDS, dx: integer('Distance right from the original, default 20.', -1e9, 1e9), dy: integer('Distance down from the original, default 20.', -1e9, 1e9), to_document: text('Id of the board to copy to. Defaults to the same board.') }, ['ids']),
+    (a) => {
+      const { board } = boardOf(a.document), target = a.to_document === undefined ? board : boardOf(a.to_document).board
+      const copied = acting(board, expand(board, a.ids), () => board.copyText())!
+      const from = (JSON.parse(copied) as { elements: El[] }).elements
+      if (target.get().elements.length + from.length > MAX_ELEMENTS) throw new Error(`ids: a board can hold ${MAX_ELEMENTS} elements, and the copies would not fit.`)
+      const c = center(union(from.map(bounds))!), gap = target === board ? 20 : 0
+      let pasted = false
+      const { added } = tracked(target, () => acting(target, target.get().selection, () => { pasted = target.pasteText(copied, { x: c.x + (a.dx ?? gap), y: c.y + (a.dy ?? gap) }) }))
+      if (!pasted || added.length !== from.length) throw new Error('ids: these elements could not be copied.')
+      return { count: added.length, created: added.slice(0, 500).map((e, i) => ({ from: from[i].id, ...placed(e) })) }
+    }),
+
+  command<OnBoard & { ids: string[] }>('delete_elements', 'Deletes elements and folders in one undo step. Deleting a frame also deletes the unlocked elements on it. Connectors attached to a deleted element stay, with a loose end. Deleting a main component leaves its instances as ordinary elements; a deleted part of an instance is hidden instead.',
+    object({ document: DOCUMENT, ids: IDS }, ['ids']),
+    (a) => {
+      const { board } = boardOf(a.document), ids = editable(board, a.ids)
+      return { deleted: idList(tracked(board, () => acting(board, ids, board.remove)).removed) }
+    }),
+
+  command<OnBoard & { action: string; ids?: string[]; name?: string; folder?: string | null; below?: string }>(
+    'edit_layers', 'Changes the layer tree in one undo step. group: put ids in a new folder (folders in ids are nested in it). ungroup: dissolve one level, keeping the contents: either exactly the given folder, or for ids the outermost folders they completely fill, else the folder directly around them. rename: name one id; an empty name gives an element its automatic one back. move: put ids in folder and/or directly beneath the row "below". lock, unlock, hide, show: apply to elements or whole folders. Folders cannot be empty; one that loses its last element disappears.',
+    object({
+      document: DOCUMENT, action: choice('What to do.', ['group', 'ungroup', 'rename', 'move', 'lock', 'unlock', 'hide', 'show']), ids: IDS, name: text('New name, for group and rename.'),
+      folder: { type: ['string', 'null'], description: 'For ungroup: the folder to dissolve. For move: the folder to move into; null is the top level.' },
+      below: text('For move: id of the element or folder that ends up directly above the moved ones. Left out, they go to the top of the folder.')
+    }, ['action']),
+    (a) => {
+      const { board } = boardOf(a.document), { groups, elements } = board.get(), path = groupPaths(groups)
+      const accepts: Record<string, string[]> = { group: ['ids', 'name'], ungroup: ['folder', 'ids'], rename: ['ids', 'name'], move: ['ids', 'folder', 'below'] }
+      const allowed = accepts[a.action] ?? ['ids']
+      for (const k of ['ids', 'name', 'folder', 'below'] as const) {
+        if (a[k] !== undefined && !allowed.includes(k)) throw new Error(`${k} does not apply to action ${a.action}, which uses ${allowed.join(', ')}.`)
+        if (a[k] === undefined && allowed.includes(k) && ((k === 'ids' && a.action !== 'ungroup') || a.action === 'rename')) throw new Error(`${k} is required for action ${a.action}.`)
+      }
+      const ids = known(board, a.ids ?? [])
+      const folderOf = (id: string) => (groups.find((g) => g.id === id)?.parentId ?? elements.find((e) => e.id === id)?.groupId) ?? null
+      if (typeof a.folder === 'string' && !groups.some((g) => g.id === a.folder)) throw new Error(`folder: there is no folder with the id "${a.folder}" on this board.`)
+      switch (a.action) {
+        case 'group': {
+          const inside = editable(board, ids)
+          const folder = acting(board, inside, () => board.group(a.name))
+          if (!folder) throw new Error('ids: the parts of an instance keep the folders of the main component.')
+          return { folder, elements: inside.length }
+        }
+        case 'ungroup': {
+          if ((a.folder === undefined) === (a.ids === undefined)) throw new Error('Give either folder or ids for action ungroup.')
+          if (a.folder === null) throw new Error('folder must be the id of the folder to dissolve.')
+          const folder = a.folder, inside = editable(board, folder === undefined ? ids : [folder], folder === undefined ? 'ids' : 'folder')
+          acting(board, inside, () => board.ungroup(folder))
+          const left = new Set(board.get().groups.map((g) => g.id)), gone = new Set(groups.filter((g) => !left.has(g.id)).map((g) => g.id))
+          if (!gone.size) throw new Error('ids: none of these are in a folder.')
+          // What now stands where the folders were.
+          const rows = new Set(elements.flatMap((e) => { const p = [...path(e.groupId), e.id], i = p.findLastIndex((g) => gone.has(g)); return i < 0 ? [] : [p[i + 1]] }))
+          return { dissolved: [...gone], ungrouped: idList([...rows]) }
+        }
+        case 'rename': {
+          if (ids.length !== 1) throw new Error('ids must have exactly one id for action rename.')
+          if (groups.some((g) => g.id === ids[0])) {
+            if (!a.name!.trim()) throw new Error('name must not be empty for a folder.')
+            board.renameGroup(ids[0], a.name!)
+          }
+          else board.commit((els) => els.map((e) => (e.id === ids[0] ? change(e, { name: a.name }, '', () => undefined) : e)))
+          return { renamed: ids[0], name: a.name!.trim() }
+        }
+        case 'move': {
+          if (a.folder === undefined && a.below === undefined) throw new Error('Give folder, below, or both for action move.')
+          if (a.below !== undefined) known(board, [a.below], 'below')
+          const folder = a.folder !== undefined ? a.folder : folderOf(a.below!)
+          if (a.below !== undefined && folderOf(a.below) !== folder) throw new Error(`below: "${a.below}" is not directly inside ${folder ? `folder "${folder}"` : 'the top level'}.`)
+          const loop = path(folder ?? undefined).find((g) => ids.includes(g))
+          if (loop) throw new Error(`folder: "${loop}" cannot be moved into itself or a folder inside it.`)
+          checkFolder(board, ids, folder)
+          board.moveInLayers(ids, { groupId: folder, before: a.below ?? null })
+          return { moved: ids.length, folder }
+        }
+        default:
+          board.setFlag(ids, a.action === 'lock' || a.action === 'unlock' ? 'locked' : 'hidden', a.action === 'lock' || a.action === 'hide')
+          return { changed: idList(expand(board, ids)) }
+      }
+    }),
+
+  command<OnBoard & { ids: string[] }>('select_elements', 'Sets what is selected on screen, for example to point something out to the person. Other commands never need a selection. An empty list clears it.',
+    object({ document: DOCUMENT, ids: { ...IDS, minItems: 0 } }, ['ids']),
+    (a) => { const { board } = boardOf(a.document); board.select(expand(board, a.ids)); return { selection: idList(board.get().selection) } }),
+
+  command<OnBoard & { background?: string; camera?: { x?: number; y?: number; zoom?: number }; fit?: string[]; tool?: string; snap_to_objects?: boolean; snap_to_grid?: boolean; pen_curved?: boolean; style?: { fill?: string; stroke?: string; stroke_width?: number; dash?: 'solid' | 'dashed' | 'dotted'; opacity?: number }; open_card?: string | null }>(
+    'set_board', 'Changes a board’s background, what the person sees of it, and their drawing settings. Only the background is part of the document and can be undone. Returns the same as get_board.',
+    object({
+      document: DOCUMENT, background: color('Background color, such as "#f6f7f9".'),
+      camera: object({ x: number('Board x at the centre of the view.'), y: number('Board y at the centre of the view.'), zoom: number('1 is 100%.', MIN_ZOOM, MAX_ZOOM) }, [], 'Where to look. Parts you leave out stay the same.'),
+      fit: { ...IDS, minItems: 0, description: 'Zoom to show these elements or folders. An empty list shows the whole board.' },
+      tool: choice('Active tool. drawing is the freehand pencil, pen draws paths point by point, round-rect is a rectangle with a large corner radius. New elements get the style below.', Object.keys(TOOLS)), snap_to_objects: flag('Snap to other elements while dragging.'), snap_to_grid: flag('Snap to the 20 unit grid while dragging.'), pen_curved: flag('Whether the pen draws one flowing curve through the points a person clicks, instead of straight pieces.'),
+      style: object({ fill: FIELDS.fill, stroke: FIELDS.stroke, stroke_width: FIELDS.stroke_width, dash: FIELDS.dash, opacity: FIELDS.opacity }, [], 'Default style of new shapes, paths, lines and drawings.'),
+      open_card: { type: ['string', 'null'], description: 'Id of a markdown or html card to open in the large editor, or null to close it.' }
+    }),
+    async (a) => {
+      const { board } = boardOf(a.document)
+      if (a.camera && a.fit) throw new Error('camera: give either camera or fit, not both.')
+      if (a.background !== undefined) checkColor(a.background, 'background')
+      if (a.style?.fill !== undefined) checkColor(a.style.fill, 'style.fill', true)
+      if (a.style?.stroke !== undefined) checkColor(a.style.stroke, 'style.stroke')
+      const shown = a.fit?.length ? expand(board, a.fit, 'fit').filter((id) => !board.get().elements.find((e) => e.id === id)!.hidden) : undefined
+      if (shown && !shown.length) throw new Error('fit: these elements are all hidden.')
+      if (typeof a.open_card === 'string' && elementOf(board, a.open_card, 'open_card').type !== 'doc') throw new Error(`open_card: "${a.open_card}" is not a markdown or html card.`)
+
+      if (a.background !== undefined && a.background !== board.get().background) { board.commit((e) => e); board.set({ background: a.background }) }
+      if (a.style) {
+        const { stroke_width, ...style } = a.style
+        board.set({ style: { ...board.get().style, ...style, ...(stroke_width !== undefined ? { strokeWidth: stroke_width } : {}) } })
+      }
+      if (a.tool) board.set({ tool: TOOLS[a.tool], editing: null })
+      if (a.snap_to_objects !== undefined) board.set({ snapObjects: a.snap_to_objects })
+      if (a.snap_to_grid !== undefined) board.set({ snapGrid: a.snap_to_grid })
+      if (a.pen_curved !== undefined) board.set({ penCurved: a.pen_curved })
+      if (a.open_card !== undefined) board.set({ expanded: a.open_card, editing: null })
+      if (a.camera || a.fit) {
+        await withViewport(board)
+        if (a.fit) board.fit(shown)
+        else {
+          const c = center(board.viewBox()), { viewport: v, camera } = board.get(), z = a.camera!.zoom ?? camera.z
+          board.setCamera({ x: (a.camera!.x ?? c.x) - v.w / 2 / z, y: (a.camera!.y ?? c.y) - v.h / 2 / z, z })
+        }
+      }
+      return boardState(a.document)
+    })
+]
+
+/** Draws a board without the screen, so it works while the window is hidden. */
+export async function boardPicture(id: string | undefined, ids: string[] | undefined, region: Region | undefined, maxSize: number): Promise<Uint8Array> {
+  const { board } = boardOf(id), only = ids && withFrameContents(board.get().elements, expand(board, ids)), box = region && toBox(region)
+  const els = board.get().elements.filter((e) => !e.hidden && (!only || only.has(e.id)) && (!box || intersects(bounds(e), box)))
+  if (!els.length && !box) throw new Error(ids ? 'ids: these elements are all hidden.' : 'This board has nothing visible to draw.')
+  const svg = await boardSvg(els, board.get().background, box, undefined, masksOf(board.get().elements, board.get().groups))
+  const [, w, h] = /<svg [^>]*?width="([\d.]+)" height="([\d.]+)"/.exec(svg)!
+  return window.api.svgToPng(svg, Math.min(2, maxSize / Math.max(Number(w), Number(h))))
+}

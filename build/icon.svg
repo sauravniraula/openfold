@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <!-- macOS icon grid: an 824px tile inside a 100px margin. The page runs off the tile, and its right edge becomes the horizon. The hairline keeps the tile whole on black and on white. -->
+  <defs>
+  <linearGradient id="page" gradientUnits="userSpaceOnUse" x1="0" y1="100" x2="0" y2="924"><stop stop-color="#2b2b2b"/><stop offset="1" stop-color="#060606"/></linearGradient>
+  <linearGradient id="sky" gradientUnits="userSpaceOnUse" x1="0" y1="100" x2="0" y2="924"><stop stop-color="#ffffff"/><stop offset="1" stop-color="#ececec"/></linearGradient>
+  <clipPath id="tile"><rect x="100" y="100" width="824" height="824" rx="186"/></clipPath>
+  <clipPath id="land"><path d="M84 940V232H404V420H594V508C594 658 704 748 940 748V940Z"/></clipPath>
+  </defs>
+  <g clip-path="url(#tile)">
+  <rect x="100" y="100" width="824" height="824" fill="url(#sky)"/>
+  <path d="M84 940V232H404V420H594V508C594 658 704 748 940 748V940Z" fill="url(#page)"/>
+  <path d="M450 232L594 376H450Z" fill="url(#page)"/>
+  </g>
+  <rect x="103" y="103" width="818" height="818" rx="183" fill="none" stroke="#000000" stroke-opacity="0.2" stroke-width="6"/>
+  <rect x="103" y="103" width="818" height="818" rx="183" fill="none" stroke="#ffffff" stroke-opacity="0.24" stroke-width="6" clip-path="url(#land)"/>
+</svg>

@@ -1,0 +1,115 @@
+![Openfold: Markdown, HTML and an edgeless canvas](build/banner.png)
+
+Openfold is a desktop editor for three kinds of document:
+
+- **Markdown** (`.md`, `.markdown`), written beside a live preview.
+- **HTML** (`.html`, `.htm`), edited and run side by side. Pages run in an isolated frame with no access to the app or your files.
+- **Boards** (`.board`), edgeless canvases for shapes, curves, connectors, pen paths, freehand drawing, text, sticky notes, frames and images. Frames can arrange what is on them (auto layout), and components have instances that follow every change. Live Markdown and HTML documents can sit on a board too.
+
+Documents open in tabs. Changes are saved by themselves about a second after you stop; File > Auto Save turns that off. A dot marks changes that are not saved yet, and Openfold asks before closing anything that has them. It never saves by itself over a file that another app has changed, moved or deleted. Files can be opened from the start screen, the + menu or by dropping them on the window. The window follows the system's light or dark setting; documents and boards keep their own colours.
+
+Everything you make is kept in one folder, `Openfold` in your Documents, which the app creates on first start. Its place is fixed. The sidebar on the left shows what is in it: make documents and folders there, rename them, drag them from one folder to another, drag them onto a board, or move them to the trash. New documents go into the selected folder. It is an ordinary folder, so Finder and other apps can use it too. Save As… and Open… reach files anywhere else.
+
+## Running
+
+Openfold is a [Tauri 2](https://v2.tauri.app) app with a React and TypeScript interface. It draws in the system's web view: WKWebView on macOS, WebView2 on Windows and WebKitGTK on Linux. There is no Electron code.
+
+You need Node.js, Rust and the [Tauri prerequisites](https://v2.tauri.app/start/prerequisites/) for your system.
+
+```sh
+npm install
+npm run tauri dev
+```
+
+## Testing
+
+```sh
+npm run typecheck
+npm test            # unit tests
+npm run test:e2e    # drives the interface in WebKit
+npm run test:rust   # native code
+npm run check       # all of the above
+```
+
+On macOS the finished app can be tested too, without showing its window:
+
+```sh
+npx tauri build --debug --no-bundle
+node --test --test-concurrency=1 tests/native/*.test.mjs
+```
+
+## Packaging
+
+```sh
+npm run tauri build
+```
+
+This builds an installer for the system it runs on. The app icon is drawn in `build/icon.svg`; `build/icon.png` is the 1024 × 1024 version that the platform icons are generated from.
+
+## AI apps (MCP)
+
+Openfold has a built-in [MCP](https://modelcontextprotocol.io) server, so AI apps can do what you can do in it: create, read and change documents, draw on boards, arrange, export, save, and organise your library.
+
+1. Choose File > MCP Server…, or the MCP button at the top right, and switch the server on.
+2. Add the address it shows to your AI app as a remote (Streamable HTTP) MCP server, for example `http://127.0.0.1:23847/mcp`.
+3. The AI app opens a sign-in page. Openfold then asks whether to allow it.
+
+**Always running** starts Openfold at login without a window and keeps it in the menu bar when you close the window, so the server is always available.
+
+The server is off until you switch it on, only answers on this computer, and only lets in apps you have allowed, using OAuth. An app you allow can open and save documents anywhere your account can. You can disconnect it in the same place. Apps that can only return to their own link type, such as `cursor://`, cannot sign in.
+
+## Shortcuts
+
+On Windows and Linux, use Ctrl where macOS uses ⌘ and Alt where it uses ⌥.
+
+| Documents | |
+| --- | --- |
+| New canvas, Markdown, HTML | ⌘N, ⇧⌘M, ⇧⌘H |
+| Open | ⌘O |
+| Show or hide the sidebar, layers, properties | ⌘\, ⌥⌘L, ⌥⌘P |
+| In the sidebar: rename, trash, cut and paste to move | F2, ⌘⌫, ⌘X and ⌘V |
+| Save, save as | ⌘S, ⇧⌘S |
+| Export as PDF | ⇧⌘E |
+| Close tab | ⌘W |
+| Next, previous tab | Control+Tab, Control+Shift+Tab |
+| Go to a tab, to the last tab | ⌘1 to ⌘8, ⌘9 |
+
+With a tab focused, the arrow keys, Home and End move between tabs and Delete closes one.
+
+| Board | |
+| --- | --- |
+| Select, pan | V, H |
+| Frame, rectangle, ellipse, diamond, triangle | F, R, O, D, Y |
+| Line, arrow, draw, eraser | L, A, P, E |
+| Pen | B |
+| Text, sticky note | T, S |
+| Pan | Space and drag, or scroll |
+| Zoom | ⌘ and scroll, or pinch; ⌘+, ⌘− |
+| Zoom to 100%, to fit, to the selection | ⌘0, ⇧1, ⇧2 |
+| Undo, redo | ⌘Z, ⇧⌘Z |
+| Select all, duplicate | ⌘A, ⌘D |
+| Group, ungroup | ⌘G, ⇧⌘G |
+| Auto layout, remove it | ⇧A, ⌥⇧A |
+| Create component, detach instance | ⌥⌘K, ⌥⌘B |
+| Bring forward, send backward | ⌘], ⌘[ (add ⌥ for front and back) |
+| Move by 1 or 10 | Arrow keys, ⇧ and arrow keys |
+| Flip, turn by 90° | ⇧H and ⇧V, ⇧R |
+| Copy while dragging | ⌥ and drag |
+| Skip snapping | Hold ⌘ |
+| Keep proportions, or turn in steps of 15° | Hold ⇧ |
+| Edit text or a document | Enter or double-click |
+| Edit the points of a path, or of a shape | Double-click a path; Edit points for a shape |
+| Bend a side, add a point | Drag the side, click the side |
+| Turn a corner into a curve and back | Double-click the point |
+
+## Exporting
+
+The Export menu saves the current document as PDF, PNG, SVG or HTML. On a board it exports the selection, or the whole board when nothing is selected, and the menu says which. Hidden elements are left out. The board's background colour is included.
+
+| | PDF | PNG | SVG | HTML |
+| --- | --- | --- | --- | --- |
+| Board | One page the size of the drawing | Twice the drawing's size | Vector shapes, text and Markdown; HTML documents become images | Vector shapes and selectable text; documents still scroll and run |
+| Markdown | A4 pages | One tall image, 1680 pixels wide | Vector, one tall page | One styled page with its images embedded |
+| HTML | A4 pages | One tall image, 2560 pixels wide | One image of the page inside an SVG file | The document itself; files it links to are not included |
+
+Very large boards are scaled down to fit the limits of PDF pages and PNG images.

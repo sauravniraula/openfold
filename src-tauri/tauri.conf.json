@@ -1,0 +1,44 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "Openfold",
+  "version": "0.1.0",
+  "identifier": "com.sauravniraula.openfold",
+  "build": {
+    "beforeDevCommand": "npm run dev:web",
+    "devUrl": "http://localhost:5317",
+    "beforeBuildCommand": "npm run build:web",
+    "frontendDist": "../dist"
+  },
+  "app": {
+    "windows": [
+      {
+        "label": "main",
+        "title": "Openfold",
+        "width": 1360,
+        "height": 860,
+        "minWidth": 820,
+        "minHeight": 520,
+        "titleBarStyle": "Overlay",
+        "hiddenTitle": true,
+        "trafficLightPosition": { "x": 14, "y": 24 },
+        "backgroundThrottling": "disabled"
+      }
+    ],
+    "security": {
+      "csp": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https: preview: http://preview.localhost; font-src 'self' data:; frame-src preview: http://preview.localhost; connect-src ipc: http://ipc.localhost; object-src 'none'; base-uri 'none'",
+      "dangerousDisableAssetCspModification": ["style-src"]
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": "all",
+    "category": "Productivity",
+    "icon": ["icons/32x32.png", "icons/128x128.png", "icons/128x128@2x.png", "icons/icon.icns", "icons/icon.ico"],
+    "macOS": { "signingIdentity": "-", "minimumSystemVersion": "13.0", "dmg": { "background": "../build/dmg.tiff", "windowSize": { "width": 660, "height": 432 }, "appPosition": { "x": 180, "y": 212 }, "applicationFolderPosition": { "x": 480, "y": 212 } } },
+    "fileAssociations": [
+      { "ext": ["board"], "name": "Openfold Board", "role": "Editor", "mimeType": "application/x-canvas-board" },
+      { "ext": ["md", "markdown"], "name": "Markdown Document", "role": "Editor", "mimeType": "text/markdown" },
+      { "ext": ["html", "htm"], "name": "HTML Document", "role": "Editor", "mimeType": "text/html" }
+    ]
+  }
+}

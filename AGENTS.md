@@ -1,0 +1,80 @@
+# Openfold architecture guide
+
+Tauri 2 (Rust) + React + TypeScript desktop app with three document kinds: Markdown, HTML and an edgeless canvas (`.board`). It has a built-in MCP server, so AI apps can do what a person can. There is no Electron code; do not add any.
+
+## Layout
+
+Interface (`src/`):
+
+| Path | Responsibility |
+| --- | --- |
+| `src/shared/api.ts` | `window.api`, the contract between the page and the Rust core; the product name |
+| `src/renderer/src/lib/tauri-api.ts` | Implements `window.api`. The only file that knows about Tauri |
+| `src/renderer/src/App.tsx` | Window layout, tabs, menu commands, dialogs |
+| `src/renderer/src/lib/docs.ts` | Open tabs, dirty state, save, close, export entry points |
+| `src/renderer/src/lib/workspace.ts` | The opened folder: listings, selection, file operations |
+| `src/renderer/src/lib/export.ts` | PDF, PNG, SVG and HTML of every document kind |
+| `src/renderer/src/lib/dom-svg.ts` | Laid-out Markdown DOM to plain vector SVG |
+| `src/renderer/src/lib/markdown.ts` | Markdown to sanitized HTML |
+| `src/renderer/src/lib/commands/` | The MCP tools: names, input schemas and what they do |
+| `src/renderer/src/components/` | Code editor and previews, folder sidebar, start screen, MCP settings and approval |
+| `src/renderer/src/canvas/model.ts` | Element types and the board file format |
+| `src/renderer/src/canvas/board.ts` | Board state, history, selection, commands |
+| `src/renderer/src/canvas/geometry.ts` | Hit testing, resizing, rotation, connectors |
+| `src/renderer/src/canvas/{outline,curves,route,pen,fit}.ts` | Shape outlines, curves, elbow connectors, pen paths, freehand strokes |
+| `src/renderer/src/canvas/{arrange,snap}.ts` | Flip, rotate and match size; snapping |
+| `src/renderer/src/canvas/svg.ts` | Element to SVG markup, text wrapping |
+| `src/renderer/src/canvas/CanvasView.tsx` | Pointer gestures, keyboard, clipboard, culling |
+| `src/renderer/src/canvas/*.tsx` | The rest of the canvas UI: toolbar, inspector, layers, overlay, menus |
+
+Native core (`src-tauri/src/`):
+
+| Path | Responsibility |
+| --- | --- |
+| `lib.rs` | Window, menus, dialogs, Tauri commands, open/close lifecycle |
+| `files.rs`, `recent.rs` | Reading and saving documents, noticing changes by other programs, recent files |
+| `workspace.rs` | File operations confined to the opened folder |
+| `preview.rs` | `preview://` protocol that isolates untrusted HTML |
+| `html_render.rs` | Untrusted HTML to PNG and PDF in a hidden web view |
+| `export.rs`, `export/` | The app's own SVG to PNG and PDF, without a browser |
+| `mcp/` | MCP server: HTTP, OAuth, stored settings, forwarding calls to the page |
+| `background.rs` | "Always running": login item, menu bar icon, hiding instead of closing |
+| `debug.rs` | Lets tests script the app. Debug builds only |
+
+`design/DESIGN.md` covers the interface and `design/BRAND.md` the name, icon and artwork. Read them before changing how anything looks.
+
+## Invariants
+
+- `elementSvg` draws every non-document element both on screen and in exports. Never fork the two.
+- Elements are immutable. Every change goes through `board.commit`/`patch`, or `mark` + `update` + `settle` for gestures, so undo and dirty tracking work.
+- Untrusted HTML runs only on `preview://` or in a sandboxed frame, always with an opaque origin. Never add `allow-same-origin`.
+- Only the `main` window has a Tauri capability. Windows that render HTML get none.
+- Rendered Markdown always passes through DOMPurify. Values written into SVG strings always pass through `esc`.
+- The page can only save to paths the user picked in a dialog or opened. The `mcp*` file calls take any path, but only while an MCP call is running.
+- The MCP server is web only (Streamable HTTP with OAuth, no stdio), listens on this computer only, and is off until switched on. Only the dialog in the app can approve a client. No tool may change MCP settings or approvals.
+- What a person can do in the app, an MCP tool can do too. Add or extend a command in `lib/commands/` with every new feature.
+- SVG files use an ordinary font instead of the system font, which browsers draw wider inside an SVG image. PNG and PDF use the font on screen.
+- Element DOM order is stable (sorted by id) and stacking uses `z-index`; moving an iframe in the DOM reloads it.
+- The board has no bounds. Do not clamp coordinates.
+- The interface is black, white and neutral grey, without tints. Magenta is only for snapping.
+
+## Checks
+
+```sh
+npm run typecheck
+npm test            # unit tests
+npm run test:e2e    # builds the interface and drives it in WebKit
+npm run test:rust   # native code
+npm run check       # all of the above
+```
+
+The e2e tests replace the Rust core with a stand-in for `window.api` in `tests/e2e/harness.ts`. A new `Api` method needs an implementation there and in `tauri-api.ts`.
+
+The real app can be tested on macOS, with its window kept off the screen:
+
+```sh
+npx tauri build --debug --no-bundle
+node --test --test-concurrency=1 tests/native/*.test.mjs
+```
+
+On a busy machine WebKit sometimes delivers a click in the wrong place, so an e2e test can fail once. Repeat it with `--repeat-each=10` before deciding; do not add retries.

@@ -1,0 +1,215 @@
+import { AlignCenterHorizontal, AlignCenterVertical, AlignEndHorizontal, AlignEndVertical, AlignHorizontalSpaceBetween, AlignStartHorizontal, AlignStartVertical, AlignVerticalSpaceBetween, Bold, BringToFront, Component, Copy, Lock, LockOpen, SendToBack, TextAlignCenter, TextAlignEnd, TextAlignStart, Trash2 } from 'lucide-react'
+import { memo, useRef } from 'react'
+import { isFolder } from './arrange'
+import { ArrangeActions, GroupActions } from './ArrangeActions'
+import { withFrameContents, type Board, type BoardState } from './board'
+import { freedom, isMain } from './components'
+import { shortcut } from './ContextMenu'
+import { bounds, center, rotate, scaleInto, translate, union } from './geometry'
+import { ComponentControls, LayoutControls } from './LinkControls'
+import { SHAPES, type Box, type Dash, type El, type TextEl } from './model'
+import { fitText, measureText, textHeight } from './svg'
+import { byPointer, panelInput, sameState } from './Toolbar'
+import { Color, Num, same } from './fields'
+import { BlendControl, Corners, Effects, FillType, hasRadius, StrokeSide } from './LookControls'
+import { ShapeActions } from './ShapeControls'
+import { VectorControls } from './VectorControls'
+
+/** Resizes from the top left corner, which stays where it is on screen even when the element is rotated. */
+function resized<E extends El>(e: E, w: number, h: number): E {
+  if (!e.rotation) return { ...e, w, h }
+  const c = rotate(center({ x: e.x, y: e.y, w, h }), center(e), e.rotation)
+  return { ...e, w, h, x: c.x - w / 2, y: c.y - h / 2 }
+}
+
+/** Restyles a text box so that lines that fitted keep fitting, as when dragging its corner. */
+function restyleText(e: TextEl, p: Partial<TextEl>): TextEl {
+  const next = { ...e, ...p }
+  const widest = (t: TextEl) => Math.max(...t.text.split('\n').map((l) => measureText(l, t.fontSize, t.bold)))
+  const scaled = (e.w * next.fontSize) / e.fontSize
+  const w = widest(e) <= e.w + 0.5 ? Math.max(scaled, Math.ceil(widest(next)) + 2) : scaled
+  return resized(next, w, textHeight(next.text, w, next.fontSize, next.bold))
+}
+const refit = (e: El): El => (e.type === 'text' ? { ...e, h: textHeight(e.text, e.w, e.fontSize, e.bold) } : e)
+
+const SHAPE_TOOLS = new Set<string>([...SHAPES, 'round-rect', 'pen'])
+const STROKE_TOOLS = new Set(['line', 'arrow', 'curve', 'elbow', 'draw'])
+/** Elements with an outline around a fill. Either can be left out. */
+const isArea = (e: El) => e.type === 'shape' || (e.type === 'path' && e.closed)
+/** Lines and drawings are nothing but stroke, so they cannot go down to zero like a shape's outline. */
+const THINNEST = 0.5
+
+const SHORTCUTS = [['Pan', 'Space + drag, scroll'], ['Zoom', '⌘/Ctrl + scroll, pinch'], ['Duplicate', '⌥/Alt + drag'], ['Skip snapping', 'Hold ⌘/Ctrl'], ['Keep ratio', 'Hold Shift'], ['Group', '⌘/Ctrl + G'], ['Flip', 'Shift + H, Shift + V'], ['Turn by 90°', 'Shift + R'], ['Union, subtract', '⌥/Alt + Shift + U, S'], ['Intersect, exclude', '⌥/Alt + Shift + I, E'], ['Flatten, mask', '⌥/Alt + Shift + F, M'], ['Auto layout', 'Shift + A'], ['Create component', '⌥⌘K/Ctrl + Alt + K'], ['All actions', 'Right-click'], ['Fit', 'Shift + 1'], ['Edit text or docs', 'Double-click'], ['Edit path points', 'Double-click']]
+
+export const Inspector = memo(function Inspector({ board, state }: { board: Board; state: BoardState }) {
+  const sel = board.selected()
+  const free = sel.filter((e) => !e.locked), ids = free.map((e) => e.id)
+  const one = sel.length === 1 ? sel[0] : null
+  const locked = sel.length > 0 && !free.length
+  // Edits skip locked elements, so the values shown are those of the elements an edit would reach.
+  const items = locked ? sel : free
+  const having = <K extends string>(k: K) => items.filter((e): e is Extract<El, Record<K, unknown>> => k in e)
+
+  /** Where the running slider or picker drag left the board. */
+  const drag = useRef<{ key: string; elements: El[]; background: string } | null>(null)
+  const endDrag = () => { drag.current = null }
+  /** Makes a whole drag one undo step. Any other change in between, such as undo, starts a new step. */
+  const dragStep = (key: string, fn: () => void) => {
+    const s = board.get(), d = drag.current
+    if (d?.key !== key || d.elements !== s.elements || d.background !== s.background) board.mark()
+    fn()
+    drag.current = { key, ...board.snapshot() }
+  }
+  const change = (name: string, fn: (e: El) => El, live = false) => {
+    if (!ids.length) return
+    const key = `${name}:${ids.join()}`, set = new Set(ids)
+    if (live) dragStep(key, () => board.update((els) => els.map((e) => (set.has(e.id) ? fn(e) : e))))
+    else board.patch(ids, fn, key)
+  }
+  const setDefault = (p: Partial<BoardState['style']>) => board.set({ style: { ...board.get().style, ...p } })
+
+  const drawing = !sel.length && (SHAPE_TOOLS.has(state.tool) || STROKE_TOOLS.has(state.tool))
+  if (!sel.length && !drawing) {
+    const setBackground = (background: string, live?: boolean) => {
+      if (live) return dragStep('background', () => board.set({ background }))
+      board.commit((e) => e)
+      board.set({ background })
+    }
+    return (
+      <aside className="panel inspector" aria-label="Properties" {...panelInput}>
+        <h2>Canvas</h2>
+        <section><Color label="Background" value={state.background} onPick={endDrag} onChange={setBackground} /></section>
+        <section>
+          <details><summary><h3>Shortcuts</h3></summary><dl>{SHORTCUTS.map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}</dl></details>
+        </section>
+      </aside>
+    )
+  }
+
+  const btn = (label: string, Icon: typeof Copy, fn: () => void, { pressed, disabled }: { pressed?: boolean; disabled?: boolean } = {}) =>
+    <button key={label} title={label} aria-label={label} aria-pressed={pressed} disabled={disabled} onClick={fn}><Icon size={16} /></button>
+
+  // A single element shows its own box. Several show the box around them, as on the canvas.
+  const box: Box | null = one ? (one.type === 'line' ? null : one) : union(items.map(bounds))
+  const move = (key: 'x' | 'y', to: number) => {
+    // Whatever sits on a frame moves with it, as when dragging.
+    const moving = withFrameContents(board.get().elements, ids)
+    const dx = key === 'x' ? to - box!.x : 0, dy = key === 'y' ? to - box!.y : 0
+    board.patch([...moving], (e) => translate(e, dx, dy, moving), `${key}:${ids.join()}`)
+  }
+  const size = (key: 'w' | 'h', to: number) => {
+    const from = box!
+    if (one) change(key, (e) => refit(resized(e, key === 'w' ? to : e.w, key === 'h' ? to : e.h)))
+    else if (from[key]) change(key, (e) => refit(scaleInto(e, from, { x: from.x, y: from.y, w: from.w, h: from.h, [key]: to })))
+  }
+  const smallest = one?.type === 'doc' ? 120 : 1
+
+  const fills = having('fill').filter((e) => e.type !== 'path' || e.closed), strokes = having('stroke'), dashes = having('dash'), texts = having('fontSize'), rounded = items.filter(hasRadius)
+  const lines = items.filter((e) => e.type === 'line')
+  // Grouping exactly what one folder holds would only wrap it in another folder.
+  const whole = state.groups.length > 0 && isFolder(state.elements, state.groups, ids)
+  const { style, tool } = state
+  // What auto layout or a main component decides cannot be typed in.
+  const can = freedom(state, items), main = isMain(state, ids)
+  const setText = (key: string, p: Partial<TextEl>, live?: boolean) => change(key, (e) => (e.type === 'text' ? (key === 'fontSize' || key === 'bold' ? restyleText(e, p) : { ...e, ...p }) : 'fontSize' in e ? (key === 'fontSize' || key === 'bold' ? fitText(e, { ...e, ...p } as typeof e) : ({ ...e, ...p } as El)) : e), live)
+  const bold = texts.length > 0 && texts.every((e) => e.bold), align = same(texts.map((e) => e.align))
+  const strokeMin = (drawing ? SHAPE_TOOLS.has(tool) : strokes.some(isArea)) ? 0 : THINNEST
+  const opacity = drawing ? style.opacity : same(items.map((e) => e.opacity))
+  const setOpacity = (v: number) => { if (drawing) setDefault({ opacity: v }); else change('opacity', (e) => ({ ...e, opacity: v }), byPointer()) }
+
+  return (
+    <aside className="panel inspector" aria-label="Properties" {...panelInput}>
+      <h2>{drawing ? 'New element style' : one ? board.label(one) : `${sel.length} selected`}</h2>
+      {sel.length > 0 && <div className="row">
+        {btn('Bring to front', BringToFront, () => board.order('front'), { disabled: locked })}{btn('Send to back', SendToBack, () => board.order('back'), { disabled: locked })}
+        {btn('Duplicate', Copy, () => board.duplicate())}
+        {!items.some((e) => e.source) && !main && <button title={`Create component (${shortcut('Alt+Mod+K')})`} aria-label="Create component" disabled={locked} onClick={() => board.createComponent()}><Component size={16} /></button>}
+        {btn(locked ? 'Unlock' : 'Lock', locked ? Lock : LockOpen, () => board.setFlag(items.map((e) => e.id), 'locked', !locked))}
+        {btn('Delete', Trash2, board.remove, { disabled: locked })}
+      </div>}
+      <GroupActions board={board} group={free.length > 1 && !whole} ungroup={free.some((e) => e.groupId)} />
+      {locked && <p className="muted">Locked. Unlock to make changes.</p>}
+      {free.length > 0 && free.length < sel.length && <p className="muted">{sel.length - free.length} locked and won’t change.</p>}
+      <fieldset role="presentation" disabled={locked} style={{ display: 'contents' }}>
+        {sel.length > 0 && <ComponentControls board={board} items={items} />}
+        {(box || free.length > 0) && <section>
+          {free.length > 1 && (can.size || (can.whole && !whole)) && <div className="row" role="group" aria-label="Align">
+            {btn('Align left', AlignStartVertical, () => board.align('left'))}{btn('Align horizontal centers', AlignCenterVertical, () => board.align('centerX'))}{btn('Align right', AlignEndVertical, () => board.align('right'))}
+            {btn('Align top', AlignStartHorizontal, () => board.align('top'))}{btn('Align vertical centers', AlignCenterHorizontal, () => board.align('centerY'))}{btn('Align bottom', AlignEndHorizontal, () => board.align('bottom'))}
+            {free.length > 2 && <>{btn('Distribute horizontally', AlignHorizontalSpaceBetween, () => board.distribute('x'))}{btn('Distribute vertically', AlignVerticalSpaceBetween, () => board.distribute('y'))}</>}
+          </div>}
+          {free.length > 0 && can.size && <ArrangeActions board={board} several={free.length > 1 && !whole} />}
+          {free.length > 0 && can.size && <ShapeActions board={board} />}
+          {box && <div className="grid2">
+            <Num label="X" value={box.x} disabled={!can.move} onChange={(v) => move('x', v)} />
+            <Num label="Y" value={box.y} disabled={!can.move} onChange={(v) => move('y', v)} />
+            <Num label="W" name="Width" value={box.w} min={smallest} disabled={!can.size} onChange={(v) => size('w', v)} />
+            {/* The height of a text box follows from its text. */}
+            {one?.type !== 'text' && <Num label="H" name="Height" value={box.h} min={smallest} disabled={!can.size} onChange={(v) => size('h', v)} />}
+            {one && <Num label="Angle" name="Rotation" value={one.rotation} disabled={!can.size} onChange={(v) => change('rotation', (e) => ({ ...e, rotation: ((v % 360) + 360) % 360 }))} />}
+            {rounded.length > 0 && <Num label="Radius" value={rounded.some((e) => 'radii' in e && e.radii) ? null : same(rounded.map((e) => e.radius ?? 0))} min={0} onChange={(radius) => change('radius', (e) => (hasRadius(e) ? ({ ...e, radius, ...('radii' in e ? { radii: undefined } : {}) } as El) : e))} />}
+          </div>}
+          <Corners items={rounded} change={change} />
+        </section>}
+        {sel.length > 0 && <LayoutControls board={board} items={items} />}
+        {(drawing ? SHAPE_TOOLS.has(tool) : fills.length > 0) && <section><FillType items={fills} change={change} onPick={endDrag} />{!fills.some((e) => 'gradient' in e && e.gradient) && <Color label="Fill" none={drawing || fills.some(isArea)} value={drawing ? style.fill : same(fills.map((e) => e.fill))} onPick={endDrag} onChange={(fill, live) => {
+          // New shapes are outlines, unless a fill was picked for them. Only shapes can go without one.
+          if (drawing) setDefault({ fill })
+          change('fill', (e) => ('fill' in e && (fill !== 'none' || isArea(e)) ? { ...e, fill } : e), live)
+        }} />}</section>}
+        {(drawing || strokes.length > 0) && <section>
+          <Color label="Stroke" value={drawing ? style.stroke : same(strokes.map((e) => e.stroke))} onPick={endDrag} onChange={(stroke, live) => {
+            setDefault({ stroke })
+            change('stroke', (e) => ('stroke' in e ? { ...e, stroke } : e), live)
+          }} />
+          <div className="grid2">
+            <Num label="Width" name="Stroke width" value={drawing ? style.strokeWidth : same(strokes.map((e) => e.strokeWidth))} min={strokeMin} onChange={(strokeWidth) => {
+              setDefault({ strokeWidth })
+              change('strokeWidth', (e) => ('stroke' in e ? { ...e, strokeWidth: isArea(e) ? strokeWidth : Math.max(THINNEST, strokeWidth) } : e))
+            }} />
+            {(drawing ? tool !== 'draw' : dashes.length > 0) && <select aria-label="Stroke style" value={(drawing ? style.dash : same(dashes.map((e) => e.dash))) ?? ''} onChange={(e) => {
+              const dash = e.target.value as Dash
+              setDefault({ dash })
+              change('dash', (x) => ('dash' in x ? { ...x, dash } : x))
+              if (byPointer()) e.target.blur()
+            }}><option value="" hidden disabled>Mixed</option><option value="solid">Solid</option><option value="dashed">Dashed</option><option value="dotted">Dotted</option></select>}
+          </div>
+          <StrokeSide items={drawing ? [] : items.filter(isArea)} change={change} />
+          <VectorControls board={board} state={state} items={items} />
+          {lines.length > 0 && <div className="checks">
+            {(['startArrow', 'endArrow'] as const).map((k) => {
+              const on = lines.every((e) => e[k])
+              return <label key={k}><input type="checkbox" checked={on} ref={(el) => { if (el) el.indeterminate = !on && lines.some((e) => e[k]) }} onChange={(ev) => {
+                change(k, (e) => (e.type === 'line' ? { ...e, [k]: !on } : e))
+                if (byPointer()) ev.target.blur()
+              }} />{k === 'startArrow' ? 'Start arrow' : 'End arrow'}</label>
+            })}
+          </div>}
+        </section>}
+        {texts.length > 0 && <section>
+          <Color label="Text" value={same(texts.map((e) => e.color))} onPick={endDrag} onChange={(color, live) => setText('color', { color }, live)} />
+          <div className="row">
+            <Num label="Size" name="Text size" value={same(texts.map((e) => e.fontSize))} min={4} onChange={(fontSize) => setText('fontSize', { fontSize })} />
+            {btn('Bold', Bold, () => setText('bold', { bold: !bold }), { pressed: bold })}
+            {([['left', TextAlignStart], ['center', TextAlignCenter], ['right', TextAlignEnd]] as const).map(([a, Icon]) => btn(`Text ${a}`, Icon, () => { if (align !== a) setText('align', { align: a }) }, { pressed: align === a }))}
+          </div>
+        </section>}
+        {!drawing && <Effects items={items} change={change} onPick={endDrag} />}
+        <section className="opacity">
+          <h3>Opacity {opacity === null ? 'mixed' : `${Math.round(opacity * 100)}%`}</h3>
+          <input style={{ '--value': `${Math.round((opacity ?? items[0].opacity) * 100)}%` } as React.CSSProperties}
+            type="range" min={5} max={100} aria-label="Opacity" value={Math.round((opacity ?? items[0].opacity) * 100)}
+            onPointerDown={(e) => {
+              endDrag()
+              // The release can happen anywhere. Capturing the pointer instead could interfere with the native thumb drag.
+              const el = e.currentTarget
+              window.addEventListener('pointerup', () => el.blur(), { once: true })
+            }}
+            onChange={(e) => setOpacity(Number(e.target.value) / 100)}
+          />
+          {!drawing && <BlendControl items={items} change={change} />}
+        </section>
+      </fieldset>
+    </aside>
+  )
+}, sameState('elements', 'groups', 'background', 'selection', 'tool', 'style', 'editing'))

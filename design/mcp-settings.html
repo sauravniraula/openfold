@@ -1,0 +1,135 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width">
+  <script>
+    // The app sets this from lib/theme.ts. Here it follows the system, or ?dark and ?light.
+    document.documentElement.dataset.theme = /dark|light/.exec(location.search)?.[0] ?? (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light')
+  </script>
+  <title>MCP settings</title>
+  <link rel="stylesheet" href="../src/renderer/src/theme.css">
+  <link rel="stylesheet" href="../src/renderer/src/app.css">
+  <link rel="stylesheet" href="reference.css">
+</head>
+<body>
+  <!-- Icons from lucide-react, except "board", which is BoardIcon in components/icons.tsx. In React use the components instead. -->
+  <svg width="0" height="0" style="position:absolute" aria-hidden="true">
+    <symbol id="check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></symbol>
+    <symbol id="copy" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><rect width="14" height="14" x="8" y="8" rx="2" ry="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/></symbol>
+    <symbol id="x" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></symbol>
+  </svg>
+  <div class="ref">
+    <header>
+      <h1>MCP settings</h1>
+      <p>Opens from the MCP button in the top bar. A <code>.dialog</code> inside a <code>.scrim</code>; Escape and the close button leave it, and focus returns to the button.</p>
+      <p>Port, app names and times are examples.</p>
+    </header>
+    <figure>
+      <div class="frame bar"><nav class="tabs" aria-label="Documents"><div class="drag"></div><button class="mcp-button" data-state="off" aria-label="MCP server: off"><span class="status-mark" data-state="off" aria-hidden="true"></span>MCP</button><button class="mcp-button" data-state="on" aria-label="MCP server: on"><span class="status-mark" data-state="on" aria-hidden="true"></span>MCP</button><button class="mcp-button" data-state="error" aria-label="MCP server: not running, needs attention"><span class="status-mark" data-state="error" aria-hidden="true"></span>MCP</button></nav></div>
+      <figcaption><strong>Entry point.</strong> The button always shows the state: a ring when off, a filled dot when running, a triangle when the server could not start.</figcaption>
+    </figure>
+    <div class="states wide">
+    <figure>
+      <div class="stage"><div class="scrim"><div class="dialog" role="dialog" aria-modal="true" aria-label="MCP server">
+        <header class="dialog-head"><h2 id="mcp2">MCP server<small>Running on this computer</small></h2><button class="switch" role="switch" aria-checked="true" aria-label="Enable MCP server"></button><button aria-label="Close" title="Close"><svg class="lucide" width="16" height="16" aria-hidden="true"><use href="#x"/></svg></button></header>
+        <div class="dialog-body">
+          <section>
+            <h3>Connect an app</h3>
+            <div class="copy-field"><code class="selectable">http://127.0.0.1:47821/mcp</code><button class="button" aria-live="polite"><svg class="lucide" width="14" height="14" aria-hidden="true"><use href="#copy"/></svg> Copy</button></div>
+            <ol class="steps">
+              <li>Copy the address.</li>
+              <li>In your AI app, add an MCP server (some apps say <strong>custom connector</strong>) and paste it.</li>
+              <li>Canvas asks whether to allow the app. Choose <strong>Allow</strong>.</li>
+            </ol>
+          </section>
+          <section>
+            <h3>Connected apps</h3>
+            <ul class="app-list">
+              <li><strong>Claude Desktop</strong><span>Last used 2 minutes ago</span><button class="danger" aria-label="Disconnect Claude Desktop">Disconnect</button></li>
+              <li><strong>Cursor</strong><span>Last used yesterday, 18:04</span><button class="danger" aria-label="Disconnect Cursor">Disconnect</button></li>
+              <li><strong>Notes helper</strong><span>Never used</span><button class="danger" aria-label="Disconnect Notes helper">Disconnect</button></li>
+            </ul>
+          </section>
+          <section class="setting">
+            <label id="always1-label">Always running</label>
+            <p id="always1-text">Starts when you log in and stays available after you close the window. When off, the server stops with Canvas.</p>
+            <button class="switch" role="switch" aria-checked="true" aria-labelledby="always1-label" aria-describedby="always1-text"></button>
+          </section>
+        </div>
+      </div></div></div>
+      <figcaption><strong>Running.</strong> The switch for the whole feature is in the header. Everything needed to connect is on one screen. Disconnect takes effect at once and the app has to ask again.</figcaption>
+    </figure>
+    <figure>
+      <div class="stage"><div class="scrim"><div class="dialog" role="dialog" aria-modal="true" aria-label="MCP server">
+        <header class="dialog-head"><h2 id="mcp4">MCP server<small>Not running</small></h2><button class="switch" role="switch" aria-checked="true" aria-label="Enable MCP server"></button><button aria-label="Close" title="Close"><svg class="lucide" width="16" height="16" aria-hidden="true"><use href="#x"/></svg></button></header>
+        <div class="dialog-body">
+          <div class="notice" role="alert">
+            <strong>The server couldn’t start</strong>
+            <p>Another app is using port 47821. Choose a different one. Apps you connected before will need the new address.</p>
+            <form>
+              <label for="port">Port</label>
+              <input class="text-field" id="port" inputmode="numeric" value="47822">
+              <button class="button">Use this port</button>
+              <button class="button" type="button">Try 47821 again</button>
+            </form>
+          </div>
+          <section>
+            <h3>Connected apps</h3>
+            <ul class="app-list">
+              <li><strong>Claude Desktop</strong><span>Last used 2 hours ago</span><button class="danger" aria-label="Disconnect Claude Desktop">Disconnect</button></li>
+            </ul>
+          </section>
+          <section class="setting">
+            <label id="always3-label">Always running</label>
+            <p id="always3-text">Starts when you log in and stays available after you close the window. When off, the server stops with Canvas.</p>
+            <button class="switch" role="switch" aria-checked="false" aria-labelledby="always3-label" aria-describedby="always3-text"></button>
+          </section>
+        </div>
+      </div></div></div>
+      <figcaption><strong>Port in use.</strong> The switch stays on, because that is what the person asked for; the message says why nothing runs and holds the way out.</figcaption>
+    </figure>
+    <figure>
+      <div class="stage"><div class="scrim"><div class="dialog" role="dialog" aria-modal="true" aria-label="MCP server">
+        <header class="dialog-head"><h2 id="mcp6">MCP server<small>Running on this computer</small></h2><button class="switch" role="switch" aria-checked="true" aria-label="Enable MCP server"></button><button aria-label="Close" title="Close"><svg class="lucide" width="16" height="16" aria-hidden="true"><use href="#x"/></svg></button></header>
+        <div class="dialog-body">
+          <section>
+            <h3>Connect an app</h3>
+            <div class="copy-field"><code class="selectable">http://127.0.0.1:47821/mcp</code><button class="button" aria-live="polite"><svg class="lucide" width="14" height="14" aria-hidden="true"><use href="#check"/></svg> Copied</button></div>
+            <ol class="steps">
+              <li>Copy the address.</li>
+              <li>In your AI app, add an MCP server (some apps say <strong>custom connector</strong>) and paste it.</li>
+              <li>Canvas asks whether to allow the app. Choose <strong>Allow</strong>.</li>
+            </ol>
+          </section>
+          <section>
+            <h3>Connected apps</h3>
+            <div class="none-yet"><svg class="line-art" width="84" height="40" viewBox="0 0 84 40" aria-hidden="true"><rect class="missing" x="3.500" y="9.500" width="20" height="20" rx="5" /><path class="missing" d="M27 19.500h16" /><path d="M47.500 36.500V5.500H60L68.500 14v6c0 11 5 16.500 15 16.500" /><path d="M60 5.500V14H68.500" /></svg><p>None yet. Apps you allow are listed here.</p></div>
+          </section>
+          <section class="setting">
+            <label id="always5-label">Always running</label>
+            <p id="always5-text">Starts when you log in and stays available after you close the window. When off, the server stops with Canvas.</p>
+            <button class="switch" role="switch" aria-checked="false" aria-labelledby="always5-label" aria-describedby="always5-text"></button>
+          </section>
+        </div>
+      </div></div></div>
+      <figcaption><strong>Just turned on.</strong> No apps yet; the address was just copied. The button says so for two seconds.</figcaption>
+    </figure>
+    <figure>
+      <div class="stage"><div class="scrim"><div class="dialog" role="dialog" aria-modal="true" aria-label="MCP server">
+        <header class="dialog-head"><h2 id="mcp8">MCP server<small>Off</small></h2><button class="switch" role="switch" aria-checked="false" aria-label="Enable MCP server"></button><button aria-label="Close" title="Close"><svg class="lucide" width="16" height="16" aria-hidden="true"><use href="#x"/></svg></button></header>
+        <div class="dialog-body">
+          <section><h3>AI apps can work in Canvas</h3><p>They can read and change your boards and documents, and export them. Each app needs your permission first.</p></section>
+          <section class="setting">
+            <label id="always7-label">Always running</label>
+            <p id="always7-text">Starts when you log in and stays available after you close the window. When off, the server stops with Canvas.</p>
+            <button class="switch" role="switch" aria-checked="false" aria-labelledby="always7-label" aria-describedby="always7-text" disabled></button>
+          </section>
+        </div>
+      </div></div></div>
+      <figcaption><strong>Off.</strong> Nothing that needs a running server is shown. “Always running” stays visible but can’t be changed.</figcaption>
+    </figure>
+    </div>
+  </div>
+</body>
+</html>

@@ -1,0 +1,129 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width">
+  <script>
+    // The app sets this from lib/theme.ts. Here it follows the system, or ?dark and ?light.
+    document.documentElement.dataset.theme = /dark|light/.exec(location.search)?.[0] ?? (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light')
+  </script>
+  <title>Tool menus, right-click menu and properties</title>
+  <link rel="stylesheet" href="../src/renderer/src/theme.css">
+  <link rel="stylesheet" href="../src/renderer/src/app.css">
+  <link rel="stylesheet" href="reference.css">
+</head>
+<body>
+  <!-- Icons from lucide-react, except "board", which is BoardIcon in components/icons.tsx. In React use the components instead. -->
+  <svg width="0" height="0" style="position:absolute" aria-hidden="true">
+    <symbol id="arrow-up-right" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="M7 7h10v10"/><path d="M7 17 17 7"/></symbol>
+    <symbol id="bring-to-front" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><rect x="8" y="8" width="8" height="8" rx="2"/><path d="M4 10a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2"/><path d="M14 20a2 2 0 0 0 2 2h4a2 2 0 0 0 2-2v-4a2 2 0 0 0-2-2"/></symbol>
+    <symbol id="chevron-right" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="m9 18 6-6-6-6"/></symbol>
+    <symbol id="chevron-up" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="m18 15-6-6-6 6"/></symbol>
+    <symbol id="circle" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/></symbol>
+    <symbol id="clipboard-paste" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="M12 14h8"/><path d="M16 4h2a2 2 0 0 1 2 2v2.37"/><path d="m17 17 3-3-3-3"/><path d="M8 4H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-.37"/><rect x="8" y="2" width="8" height="4" rx="1"/></symbol>
+    <symbol id="cloud" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="M17.5 19H9a7 7 0 1 1 6.71-9h1.79a4.5 4.5 0 1 1 0 9"/></symbol>
+    <symbol id="copy" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><rect width="14" height="14" x="8" y="8" rx="2" ry="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/></symbol>
+    <symbol id="copy-plus" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><line x1="15" x2="15" y1="12" y2="18"/><line x1="12" x2="18" y1="15" y2="15"/><rect width="14" height="14" x="8" y="8" rx="2" ry="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/></symbol>
+    <symbol id="corner-down-right" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="m15 10 5 5-5 5"/><path d="M4 4v7a4 4 0 0 0 4 4h12"/></symbol>
+    <symbol id="cylinder" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><ellipse cx="12" cy="5" rx="9" ry="3"/><path d="M3 5v14a9 3 0 0 0 18 0V5"/></symbol>
+    <symbol id="diamond" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="M2.7 10.3a2.41 2.41 0 0 0 0 3.41l7.59 7.59a2.41 2.41 0 0 0 3.41 0l7.59-7.59a2.41 2.41 0 0 0 0-3.41L13.7 2.71a2.41 2.41 0 0 0-3.41 0Z"/></symbol>
+    <symbol id="eraser" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="M21 21H8a2 2 0 0 1-1.42-.587l-3.994-3.999a2 2 0 0 1 0-2.828l10-10a2 2 0 0 1 2.829 0l5.999 6a2 2 0 0 1 0 2.828L12.834 21"/><path d="m5.082 11.09 8.828 8.828"/></symbol>
+    <symbol id="eye-off" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="M10.733 5.076a10.744 10.744 0 0 1 11.205 6.575 1 1 0 0 1 0 .696 10.8 10.8 0 0 1-1.444 2.49"/><path d="M14.084 14.158a3 3 0 0 1-4.242-4.242"/><path d="M17.479 17.499a10.75 10.75 0 0 1-15.417-5.151 1 1 0 0 1 0-.696 10.75 10.75 0 0 1 4.446-5.143"/><path d="m2 2 20 20"/></symbol>
+    <symbol id="flip-horizontal-2" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="M10 12H8"/><path d="M16 12h-2"/><path d="M22 12h-2"/><path d="M4 12H2"/><path d="M7.298 20.288A1 1 0 0 0 8 22h8a1 1 0 0 0 .703-1.712l-3.991-3.99a1 1 0 0 0-1.424-.001z"/><path d="M7.298 3.712A1 1 0 0 1 8 2h8a1 1 0 0 1 .703 1.712l-3.991 3.99a1 1 0 0 1-1.424.001z"/></symbol>
+    <symbol id="flip-vertical-2" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="M12 14v2"/><path d="M12 20v2"/><path d="M12 2v2"/><path d="M12 8v2"/><path d="M20.288 16.703A1 1 0 0 0 22 16V8a1 1 0 0 0-1.712-.703l-3.99 3.991a1 1 0 0 0-.001 1.424z"/><path d="M3.712 16.703A1 1 0 0 1 2 16V8a1 1 0 0 1 1.712-.703l3.99 3.991a1 1 0 0 1 .001 1.424z"/></symbol>
+    <symbol id="frame" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><line x1="22" x2="2" y1="6" y2="6"/><line x1="22" x2="2" y1="18" y2="18"/><line x1="6" x2="6" y1="2" y2="22"/><line x1="18" x2="18" y1="2" y2="22"/></symbol>
+    <symbol id="group" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7V5c0-1.1.9-2 2-2h2"/><path d="M17 3h2c1.1 0 2 .9 2 2v2"/><path d="M21 17v2c0 1.1-.9 2-2 2h-2"/><path d="M7 21H5c-1.1 0-2-.9-2-2v-2"/><rect width="7" height="5" x="7" y="7" rx="1"/><rect width="7" height="5" x="10" y="12" rx="1"/></symbol>
+    <symbol id="hand" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="M18 11V6a2 2 0 0 0-2-2 2 2 0 0 0-2 2"/><path d="M14 10V4a2 2 0 0 0-2-2 2 2 0 0 0-2 2v2"/><path d="M10 10.5V6a2 2 0 0 0-2-2 2 2 0 0 0-2 2v8"/><path d="M18 8a2 2 0 1 1 4 0v6a8 8 0 0 1-8 8h-2c-2.8 0-4.5-.86-5.99-2.34l-3.6-3.6a2 2 0 0 1 2.83-2.82L7 15"/></symbol>
+    <symbol id="hexagon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16"/></symbol>
+    <symbol id="layers" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="M12.83 2.18a2 2 0 0 0-1.66 0L2.6 6.08a1 1 0 0 0 0 1.83l8.58 3.91a2 2 0 0 0 1.66 0l8.58-3.9a1 1 0 0 0 0-1.83z"/><path d="M2 12a1 1 0 0 0 .58.91l8.6 3.91a2 2 0 0 0 1.65 0l8.58-3.9A1 1 0 0 0 22 12"/><path d="M2 17a1 1 0 0 0 .58.91l8.6 3.91a2 2 0 0 0 1.65 0l8.58-3.9A1 1 0 0 0 22 17"/></symbol>
+    <symbol id="lock" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><rect width="18" height="11" x="3" y="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></symbol>
+    <symbol id="mouse-pointer-2" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="M13.97 15.76a3 3 0 0 1 1.8-1.8l5.71-2.08a1 1 0 0 0-.1-1.8l-17-7a1 1 0 0 0-1.3 1.3l7 17a1 1 0 0 0 1.86-.04z"/></symbol>
+    <symbol id="octagon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="M2.586 16.726A2 2 0 0 1 2 15.312V8.688a2 2 0 0 1 .586-1.414l4.688-4.688A2 2 0 0 1 8.688 2h6.624a2 2 0 0 1 1.414.586l4.688 4.688A2 2 0 0 1 22 8.688v6.624a2 2 0 0 1-.586 1.414l-4.688 4.688a2 2 0 0 1-1.414.586H8.688a2 2 0 0 1-1.414-.586z"/></symbol>
+    <symbol id="pencil" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z"/><path d="m15 5 4 4"/></symbol>
+    <symbol id="pentagon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="M10.83 2.38a2 2 0 0 1 2.34 0l8 5.74a2 2 0 0 1 .73 2.25l-3.04 9.26a2 2 0 0 1-1.9 1.37H7.04a2 2 0 0 1-1.9-1.37L2.1 10.37a2 2 0 0 1 .73-2.25z"/></symbol>
+    <symbol id="rotate-ccw" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/></symbol>
+    <symbol id="rotate-cw" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/></symbol>
+    <symbol id="send-to-back" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><rect x="14" y="14" width="8" height="8" rx="2"/><rect x="2" y="2" width="8" height="8" rx="2"/><path d="M7 14v1a2 2 0 0 0 2 2h1"/><path d="M14 7h1a2 2 0 0 1 2 2v1"/></symbol>
+    <symbol id="slash" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="M22 2 2 22"/></symbol>
+    <symbol id="spline" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><circle cx="19" cy="5" r="2"/><circle cx="5" cy="19" r="2"/><path d="M5 17A12 12 0 0 1 17 5"/></symbol>
+    <symbol id="square" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><rect width="18" height="18" x="3" y="3" rx="2"/></symbol>
+    <symbol id="star" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="M11.525 2.295a.53.53 0 0 1 .95 0l2.31 4.679a2.12 2.12 0 0 0 1.595 1.16l5.166.756a.53.53 0 0 1 .294.904l-3.736 3.638a2.12 2.12 0 0 0-.611 1.878l.882 5.14a.53.53 0 0 1-.771.56l-4.618-2.428a2.12 2.12 0 0 0-1.973 0L6.396 21.01a.53.53 0 0 1-.77-.56l.881-5.139a2.12 2.12 0 0 0-.611-1.879L2.16 9.795a.53.53 0 0 1 .294-.906l5.165-.755a2.12 2.12 0 0 0 1.597-1.16z"/></symbol>
+    <symbol id="sticky-note" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="M21 9a2.4 2.4 0 0 0-.706-1.706l-3.588-3.588A2.4 2.4 0 0 0 15 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2z"/><path d="M15 3v5a1 1 0 0 0 1 1h5"/></symbol>
+    <symbol id="trash-2" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="M10 11v6"/><path d="M14 11v6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/><path d="M3 6h18"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></symbol>
+    <symbol id="triangle" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="M13.73 4a2 2 0 0 0-3.46 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3Z"/></symbol>
+    <symbol id="type" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v16"/><path d="M4 7V5a1 1 0 0 1 1-1h14a1 1 0 0 1 1 1v2"/><path d="M9 20h6"/></symbol>
+    <symbol id="ungroup" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><rect x="11" y="14" width="10" height="7" rx="2"/><rect x="3" y="3" width="10" height="7" rx="2"/></symbol>
+  </svg>
+  <div class="ref">
+    <header>
+      <h1>Tool menus, right-click menu and properties</h1>
+      <p>Parts for the shape and line menus, the right-click menu and the properties panel. All popups share <code>.popup</code>, so they look alike.</p>
+    </header>
+    <div class="states wide">
+    <figure>
+      <div class="frame board-ref" style="height: 240px">
+        <div class="toolbar floating" role="toolbar" aria-label="Canvas tools">
+          <button aria-label="Select" title="Select" aria-pressed="false"><svg class="lucide" width="18" height="18" aria-hidden="true"><use href="#mouse-pointer-2"/></svg></button><button aria-label="Pan" title="Pan" aria-pressed="false"><svg class="lucide" width="18" height="18" aria-hidden="true"><use href="#hand"/></svg></button><i></i><button aria-label="Frame" title="Frame" aria-pressed="false"><svg class="lucide" width="18" height="18" aria-hidden="true"><use href="#frame"/></svg></button>
+          <div class="tool-split"><button aria-label="Diamond" title="Diamond" aria-pressed="true"><svg class="lucide" width="18" height="18" aria-hidden="true"><use href="#diamond"/></svg></button><button class="tool-more" aria-label="More shapes" title="More shapes" aria-haspopup="menu" aria-expanded="true"><svg class="lucide" width="11" height="11" aria-hidden="true"><use href="#chevron-up"/></svg></button>
+            <div class="popup" role="menu" aria-label="Shapes"><h3>Shapes</h3><div class="shape-grid"><button aria-label="Rectangle" title="Rectangle" aria-pressed="false"><svg class="lucide" width="18" height="18" aria-hidden="true"><use href="#square"/></svg></button><button aria-label="Ellipse" title="Ellipse" aria-pressed="false"><svg class="lucide" width="18" height="18" aria-hidden="true"><use href="#circle"/></svg></button><button aria-label="Diamond" title="Diamond" aria-pressed="true"><svg class="lucide" width="18" height="18" aria-hidden="true"><use href="#diamond"/></svg></button><button aria-label="Triangle" title="Triangle" aria-pressed="false"><svg class="lucide" width="18" height="18" aria-hidden="true"><use href="#triangle"/></svg></button><button aria-label="Star" title="Star" aria-pressed="false"><svg class="lucide" width="18" height="18" aria-hidden="true"><use href="#star"/></svg></button><button aria-label="Pentagon" title="Pentagon" aria-pressed="false"><svg class="lucide" width="18" height="18" aria-hidden="true"><use href="#pentagon"/></svg></button><button aria-label="Hexagon" title="Hexagon" aria-pressed="false"><svg class="lucide" width="18" height="18" aria-hidden="true"><use href="#hexagon"/></svg></button><button aria-label="Octagon" title="Octagon" aria-pressed="false"><svg class="lucide" width="18" height="18" aria-hidden="true"><use href="#octagon"/></svg></button><button aria-label="Cylinder" title="Cylinder" aria-pressed="false"><svg class="lucide" width="18" height="18" aria-hidden="true"><use href="#cylinder"/></svg></button><button aria-label="Cloud" title="Cloud" aria-pressed="false"><svg class="lucide" width="18" height="18" aria-hidden="true"><use href="#cloud"/></svg></button></div></div>
+          </div>
+          <div class="tool-split"><button aria-label="Arrow" title="Arrow" aria-pressed="false"><svg class="lucide" width="18" height="18" aria-hidden="true"><use href="#arrow-up-right"/></svg></button><button class="tool-more" aria-label="More lines" title="More lines" aria-haspopup="menu" aria-expanded="false"><svg class="lucide" width="11" height="11" aria-hidden="true"><use href="#chevron-up"/></svg></button></div>
+          <i></i><button aria-label="Draw" title="Draw" aria-pressed="false"><svg class="lucide" width="18" height="18" aria-hidden="true"><use href="#pencil"/></svg></button><button aria-label="Eraser" title="Eraser" aria-pressed="false"><svg class="lucide" width="18" height="18" aria-hidden="true"><use href="#eraser"/></svg></button><i></i><button aria-label="Text" title="Text" aria-pressed="false"><svg class="lucide" width="18" height="18" aria-hidden="true"><use href="#type"/></svg></button><button aria-label="Sticky note" title="Sticky note" aria-pressed="false"><svg class="lucide" width="18" height="18" aria-hidden="true"><use href="#sticky-note"/></svg></button>
+        </div>
+      </div>
+      <figcaption><strong>Shape menu.</strong> The big button is the shape last used; the narrow one opens the grid above it. Picking a shape selects that tool, closes the menu and becomes the big button. Arrow keys move in the grid.</figcaption>
+    </figure>
+    <figure>
+      <div class="frame board-ref" style="height: 240px">
+        <div class="toolbar floating" role="toolbar" aria-label="Canvas tools">
+          <button aria-label="Select" title="Select" aria-pressed="false"><svg class="lucide" width="18" height="18" aria-hidden="true"><use href="#mouse-pointer-2"/></svg></button><button aria-label="Pan" title="Pan" aria-pressed="false"><svg class="lucide" width="18" height="18" aria-hidden="true"><use href="#hand"/></svg></button><i></i>
+          <div class="tool-split"><button aria-label="Rectangle" title="Rectangle" aria-pressed="false"><svg class="lucide" width="18" height="18" aria-hidden="true"><use href="#square"/></svg></button><button class="tool-more" aria-label="More shapes" title="More shapes" aria-haspopup="menu" aria-expanded="false"><svg class="lucide" width="11" height="11" aria-hidden="true"><use href="#chevron-up"/></svg></button></div>
+          <div class="tool-split"><button aria-label="Arrow" title="Arrow" aria-pressed="true"><svg class="lucide" width="18" height="18" aria-hidden="true"><use href="#arrow-up-right"/></svg></button><button class="tool-more" aria-label="More lines" title="More lines" aria-haspopup="menu" aria-expanded="true"><svg class="lucide" width="11" height="11" aria-hidden="true"><use href="#chevron-up"/></svg></button>
+            <div class="popup" role="menu" aria-label="Lines" style="width: 190px"><button role="menuitemradio" aria-checked="false" tabindex="-1"><svg class="lucide" width="15" height="15" aria-hidden="true"><use href="#slash"/></svg>Line<kbd aria-hidden="true">L</kbd></button><button role="menuitemradio" aria-checked="true" tabindex="-1"><svg class="lucide" width="15" height="15" aria-hidden="true"><use href="#arrow-up-right"/></svg>Arrow<kbd aria-hidden="true">A</kbd></button><button role="menuitemradio" aria-checked="false" tabindex="-1"><svg class="lucide" width="15" height="15" aria-hidden="true"><use href="#spline"/></svg>Curve</button><button role="menuitemradio" aria-checked="false" tabindex="-1"><svg class="lucide" width="15" height="15" aria-hidden="true"><use href="#corner-down-right"/></svg>Elbow</button></div>
+          </div>
+          <i></i><button aria-label="Draw" title="Draw" aria-pressed="false"><svg class="lucide" width="18" height="18" aria-hidden="true"><use href="#pencil"/></svg></button><button aria-label="Eraser" title="Eraser" aria-pressed="false"><svg class="lucide" width="18" height="18" aria-hidden="true"><use href="#eraser"/></svg></button>
+        </div>
+      </div>
+      <figcaption><strong>Line menu.</strong> A list when names matter more than pictures. Weight and a darker icon mark the current one.</figcaption>
+    </figure>
+    <figure>
+      <div class="frame board-ref" style="height: 344px">
+        <div class="menu context" style="position: absolute; left: 40px; top: 24px"><div role="menu" aria-label="Selection">
+          <button role="menuitem" tabindex="-1"><svg class="lucide" width="15" height="15" aria-hidden="true"><use href="#copy"/></svg>Copy<kbd aria-hidden="true">⌘C</kbd></button>
+          <button role="menuitem" tabindex="-1" disabled><svg class="lucide" width="15" height="15" aria-hidden="true"><use href="#clipboard-paste"/></svg>Paste<kbd aria-hidden="true">⌘V</kbd></button>
+          <button role="menuitem" tabindex="-1"><svg class="lucide" width="15" height="15" aria-hidden="true"><use href="#copy-plus"/></svg>Duplicate<kbd aria-hidden="true">⌘D</kbd></button>
+          <hr>
+          <button role="menuitem" tabindex="-1"><svg class="lucide" width="15" height="15" aria-hidden="true"><use href="#group"/></svg>Group<kbd aria-hidden="true">⌘G</kbd></button>
+          <button role="menuitem" tabindex="-1"><svg class="lucide" width="15" height="15" aria-hidden="true"><use href="#ungroup"/></svg>Ungroup<kbd aria-hidden="true">⇧⌘G</kbd></button>
+          <button role="menuitem" aria-haspopup="menu" aria-expanded="false" tabindex="-1"><svg class="lucide" width="15" height="15" aria-hidden="true"><use href="#layers"/></svg>Arrange<svg class="lucide more" width="13" height="13" aria-hidden="true"><use href="#chevron-right"/></svg></button>
+          <hr>
+          <button role="menuitem" tabindex="-1"><svg class="lucide" width="15" height="15" aria-hidden="true"><use href="#lock"/></svg>Lock</button>
+          <button role="menuitem" tabindex="-1"><svg class="lucide" width="15" height="15" aria-hidden="true"><use href="#eye-off"/></svg>Hide</button>
+          <hr>
+          <button role="menuitem" class="danger" tabindex="-1"><svg class="lucide" width="15" height="15" aria-hidden="true"><use href="#trash-2"/></svg>Delete<kbd aria-hidden="true">⌫</kbd></button>
+        </div></div>
+      </div>
+      <figcaption><strong>Right-click menu.</strong> <code>.menu.context</code>. Lines group by purpose, shortcuts line up on the right, Delete is red. Shows only what applies; what is briefly impossible is disabled.</figcaption>
+    </figure>
+    <figure>
+      <div class="frame" style="width: 248px; background: var(--bar)"><aside class="panel inspector" aria-label="Properties">
+        <h2>3 selected</h2>
+        <div class="row"><button aria-label="Bring to front" title="Bring to front"><svg class="lucide" width="14" height="14" aria-hidden="true"><use href="#bring-to-front"/></svg></button><button aria-label="Send to back" title="Send to back"><svg class="lucide" width="14" height="14" aria-hidden="true"><use href="#send-to-back"/></svg></button><i></i><button aria-label="Group" title="Group"><svg class="lucide" width="14" height="14" aria-hidden="true"><use href="#group"/></svg></button><button aria-label="Ungroup" title="Ungroup"><svg class="lucide" width="14" height="14" aria-hidden="true"><use href="#ungroup"/></svg></button><i></i><button aria-label="Duplicate" title="Duplicate"><svg class="lucide" width="14" height="14" aria-hidden="true"><use href="#copy"/></svg></button><button aria-label="Delete" title="Delete"><svg class="lucide" width="14" height="14" aria-hidden="true"><use href="#trash-2"/></svg></button></div>
+        <section>
+          <div class="row"><button aria-label="Flip horizontally" title="Flip horizontally"><svg class="lucide" width="14" height="14" aria-hidden="true"><use href="#flip-vertical-2"/></svg></button><button aria-label="Flip vertically" title="Flip vertically"><svg class="lucide" width="14" height="14" aria-hidden="true"><use href="#flip-horizontal-2"/></svg></button><i></i><button aria-label="Rotate left" title="Rotate left"><svg class="lucide" width="14" height="14" aria-hidden="true"><use href="#rotate-ccw"/></svg></button><button aria-label="Rotate right" title="Rotate right"><svg class="lucide" width="14" height="14" aria-hidden="true"><use href="#rotate-cw"/></svg></button></div>
+          <div class="grid2"><label class="num"><span>X</span><input value="460" aria-label="X"></label><label class="num"><span>Y</span><input value="262" aria-label="Y"></label><label class="num"><span>W</span><input value="400" aria-label="W"></label><label class="num"><span>H</span><input value="108" aria-label="H"></label></div>
+        </section>
+        <section>
+          <div class="color" role="group" aria-label="Fill"><h3>Fill</h3><button class="color-value" aria-label="Fill color: Mixed" aria-haspopup="dialog"><span class="swatch mixed"></span><span class="grow">Mixed</span></button></div>
+        </section>
+        <section>
+          <div class="color" role="group" aria-label="Stroke"><h3>Stroke</h3><button class="color-value" aria-label="Stroke color: #1f2430" aria-haspopup="dialog"><span class="swatch" style="background: #1f2430"></span><span class="grow">#1f2430</span></button></div>
+          <div class="grid2"><label class="num"><span>Width</span><input value="2" aria-label="Stroke width"></label><select aria-label="Stroke style"><option>Solid</option></select></div>
+        </section>
+      </aside></div>
+      <figcaption><strong>Properties.</strong> A row of icon actions is <code>.row</code>; an <code>&lt;i&gt;</code> separates groups. Each <code>section</code> gets a hairline. Names sit left, colours right, numbers in two columns.</figcaption>
+    </figure>
+    </div>
+  </div>
+</body>
+</html>

@@ -1,0 +1,37 @@
+/* The file tree. Its header, states and menus use the shared styles in app.css.
+   Rows are placed by index, so their height is ROW in Workspace.tsx. */
+aside.workspace { height: 100%; min-height: 0; padding-bottom: 0; }
+.workspace-head { flex: none; }
+
+.workspace-tree { flex: 1; min-height: 0; overflow: auto; margin: 0 -6px; padding: 0 6px 14px; outline: none; }
+.workspace-tree.is-drop-target { border-radius: var(--radius-m); }
+.workspace-rows { position: relative; }
+.workspace-row { position: absolute; left: 0; right: 0; display: flex; align-items: center; padding-right: 6px; border-radius: var(--radius-s); }
+.workspace-row:hover { background: var(--soft); }
+.workspace-row[aria-current] { font-weight: 500; }
+.workspace-row[aria-selected='true'] { background: var(--raised); box-shadow: var(--lift-1); }
+.workspace-tree:focus-visible .workspace-row[aria-selected='true'] { outline: 2px solid var(--accent); outline-offset: -2px; }
+/* One hairline per level shows which folder a row is in. */
+.workspace-row::after { content: ''; position: absolute; inset: 0 auto 0 12px; width: calc(var(--depth, 0) * 12px); background: repeating-linear-gradient(to right, var(--line) 0 1px, transparent 1px 12px); pointer-events: none; }
+.workspace-row svg { flex: none; }
+.workspace-row .icon { margin-right: 7px; }
+.workspace-row .icon:is(.kind-folder, .kind-other) { color: var(--muted); }
+.workspace-twist { margin-right: 4px; color: var(--muted); }
+.workspace-row[aria-expanded='true'] .workspace-twist { transform: rotate(90deg); }
+.workspace-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.workspace-row.is-unsupported { color: var(--muted); }
+.workspace-row.is-unsupported .icon { opacity: 0.7; }
+.workspace-row.is-cut { opacity: 0.45; }
+.is-drop-target { background: var(--accent-soft); outline: 2px solid var(--accent); outline-offset: -2px; }
+.workspace-loading { margin: 0; padding: 8px; color: var(--muted); }
+
+.workspace-name { position: relative; flex: 1; min-width: 0; }
+.workspace-name input { width: 100%; height: 22px; margin-left: -5px; padding: 0 5px; border: 0; border-radius: 4px; background: var(--field); outline: 2px solid var(--accent); outline-offset: -1px; user-select: text; }
+.workspace-name input[aria-invalid='true'] { outline-color: var(--danger); }
+/* The message covers the rows after it. */
+.workspace-name-error { position: absolute; top: calc(100% + 4px); left: -5px; right: 0; padding: 5px 8px; border-radius: var(--radius-s); background: var(--raised); box-shadow: var(--lift-2); color: var(--danger); font-size: var(--text-s); font-weight: 400; }
+.workspace-row:has(.workspace-name-error) { z-index: 1; opacity: 1; }
+
+.workspace-menu { position: fixed; z-index: 70; min-width: 208px; }
+.workspace-ghost { position: fixed; z-index: 80; pointer-events: none; padding: 5px 10px; border-radius: var(--radius-s); background: var(--raised); box-shadow: var(--lift-2); font-weight: 500; }
+.workspace-ghost.is-refused { opacity: 0.5; }

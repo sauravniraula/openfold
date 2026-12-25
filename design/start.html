@@ -1,0 +1,133 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width">
+  <script>
+    // The app sets this from lib/theme.ts. Here it follows the system, or ?dark and ?light.
+    document.documentElement.dataset.theme = /dark|light/.exec(location.search)?.[0] ?? (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light')
+  </script>
+  <title>Start screen</title>
+  <link rel="stylesheet" href="../src/renderer/src/theme.css">
+  <link rel="stylesheet" href="../src/renderer/src/app.css">
+  <link rel="stylesheet" href="reference.css">
+</head>
+<body>
+  <!-- Icons from lucide-react, except "board", which is BoardIcon in components/icons.tsx. In React use the components instead. -->
+  <svg width="0" height="0" style="position:absolute" aria-hidden="true">
+    <symbol id="board" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="9" height="9" rx="1.5"/><path d="M7.5 12c0 3.75 2 5.5 6 5.5"/><circle cx="17.5" cy="17.5" r="3.75" fill="currentColor"/></symbol>
+    <symbol id="code-xml" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="m18 16 4-4-4-4"/><path d="m6 8-4 4 4 4"/><path d="m14.5 4-5 16"/></symbol>
+    <symbol id="file-text" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z"/><path d="M14 2v5a1 1 0 0 0 1 1h5"/><path d="M10 9H8"/><path d="M16 13H8"/><path d="M16 17H8"/></symbol>
+    <symbol id="folder-open" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="m6 14 1.5-2.9A2 2 0 0 1 9.24 10H20a2 2 0 0 1 1.94 2.5l-1.54 6a2 2 0 0 1-1.95 1.5H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h3.9a2 2 0 0 1 1.69.9l.81 1.2a2 2 0 0 0 1.67.9H18a2 2 0 0 1 2 2v2"/></symbol>
+    <symbol id="folder-tree" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="M20 10a1 1 0 0 0 1-1V6a1 1 0 0 0-1-1h-2.5a1 1 0 0 1-.8-.4l-.9-1.2A1 1 0 0 0 15 3h-2a1 1 0 0 0-1 1v5a1 1 0 0 0 1 1Z"/><path d="M20 21a1 1 0 0 0 1-1v-3a1 1 0 0 0-1-1h-2.9a1 1 0 0 1-.88-.55l-.42-.85a1 1 0 0 0-.92-.6H13a1 1 0 0 0-1 1v5a1 1 0 0 0 1 1Z"/><path d="M3 5a2 2 0 0 0 2 2h3"/><path d="M3 3v13a2 2 0 0 0 2 2h3"/></symbol>
+  </svg>
+  <div class="ref">
+    <header>
+      <h1>Start screen</h1>
+      <p>The component is <code>components/RecentFiles.tsx</code>. It takes <code>files</code> and <code>onOpen</code>; the app passes an empty list until it remembers files.</p>
+      <p>Show at most six, newest first. Leave out files that no longer exist.</p>
+    </header>
+    <figure>
+      <div class="frame" style="background: var(--bar)"><div class="home" style="height: auto; padding-block: 48px">
+      <h1><svg class="mark" width="24" height="24" viewBox="0 0 18 18" aria-hidden="true"><path d="M5 1H13A4 4 0 0 1 17 5V13A4 4 0 0 1 13 17H5A4 4 0 0 1 1 13V5A4 4 0 0 1 5 1ZM6.5 4V8H11V9C11 11.8 12.6 13.5 15.4 13.7A2.5 2.5 0 0 0 15.5 13V5A2.5 2.5 0 0 0 13 2.5H5A2.5 2.5 0 0 0 2.71 4ZM7.5 4L11 7H7.5Z" fill="currentColor" /></svg>What are you making?</h1>
+      <div class="kinds">
+      <button data-kind="canvas"><span class="art"><svg viewBox="0 0 440 232" aria-hidden="true">
+        <path class="art-link" d="M184 82h70M310 128C310 156 322 171 338 171" />
+        <path class="art-link" d="m248 76 7 6-7 6M333 165l7 6-7 6" />
+        <path class="art-sheet" d="M44.500 36.500H158.500L184.500 62.500V188.500a8 8 0 0 1-8 8H44.500a8 8 0 0 1-8-8V44.500a8 8 0 0 1 8-8Z" />
+        <path class="art-edge" d="M158.500 36.500V54.500a8 8 0 0 0 8 8H184.500" />
+        <path class="art-text" d="M50 98h112M50 111h96M50 124h104" />
+        <path class="art-title" d="M50 72h72" />
+        <rect class="art-check" x="49" y="140" width="10" height="10" rx="3" />
+        <rect class="art-box" x="49.750" y="160.750" width="8.500" height="8.500" rx="2.500" />
+        <path class="art-text" d="M68 145h70M68 165h52" />
+        <rect class="art-sheet" x="256.500" y="36.500" width="148" height="91" rx="8" />
+        <path class="art-edge" d="M256.500 58.500h148" />
+        <path class="art-text" d="M270 47.500h36M270 91h96" />
+        <path class="art-title" d="M270 76h58" />
+        <rect class="art-button" x="269" y="102" width="40" height="14" rx="4" />
+        <circle class="art-circle" cx="368" cy="171" r="25" />
+        <path class="art-guide" d="M22 196.500h396" />
+        <g class="art-shape">
+          <rect class="art-note" x="214" y="142" width="74" height="54" rx="4" />
+          <path class="art-note-text" d="M226 158h44M226 170h28" />
+        </g>
+      </svg></span><span class="words"><strong>Canvas</strong> <span>Edgeless board for shapes, drawing and documents</span></span></button>
+      <button data-kind="markdown"><span class="art"><svg viewBox="0 0 120 100" aria-hidden="true">
+        <path class="art-title" d="M18 26h50" />
+        <path class="art-text" d="M18 42h84M18 53h72" />
+        <rect class="art-check" x="17" y="64" width="9" height="9" rx="2.500" />
+        <rect class="art-box" x="17.750" y="79.750" width="7.500" height="7.500" rx="2" />
+        <path class="art-text" d="M34 68.500h50M34 83.500h36" />
+      </svg></span><span class="words"><strong>Markdown</strong> <span>Write with a live preview</span></span></button>
+      <button data-kind="html"><span class="art"><svg viewBox="0 0 120 100" aria-hidden="true">
+        <path class="art-code" d="M14 26h18M20 39h24M20 52h16M20 65h24M14 78h13" />
+        <path class="art-edge" d="M58.500 14v72" />
+        <path class="art-title" d="M72 28h28" />
+        <path class="art-text" d="M72 43h34M72 54h26" />
+        <rect class="art-button" x="71" y="66" width="30" height="13" rx="4" />
+      </svg></span><span class="words"><strong>HTML</strong> <span>Edit and run a page side by side</span></span></button>
+      </div>
+      <section class="recent" aria-labelledby="recent-title">
+        <header><h2 id="recent-title">Recent</h2><button class="button open"><svg class="lucide" width="15" height="15" aria-hidden="true"><use href="#folder-open"/></svg> Open a file</button><button class="button open"><svg class="lucide" width="15" height="15" aria-hidden="true"><use href="#folder-tree"/></svg> Open folder…</button></header>
+        <ul>
+          <li><button title="~/Documents/Import launch/Boards/Product launch.board"><svg class="lucide kind kind-canvas" width="16" height="16" aria-hidden="true"><use href="#board"/></svg><strong>Product launch.board</strong><span class="grow">~/Documents/Import launch/Boards</span><time>12 minutes ago</time></button></li>
+          <li><button title="~/Documents/Import launch/Notes/launch-plan.md"><svg class="lucide kind kind-markdown" width="16" height="16" aria-hidden="true"><use href="#file-text"/></svg><strong>launch-plan.md</strong><span class="grow">~/Documents/Import launch/Notes</span><time>2 hours ago</time></button></li>
+          <li><button title="~/Documents/Import launch/import.html"><svg class="lucide kind kind-html" width="16" height="16" aria-hidden="true"><use href="#code-xml"/></svg><strong>import.html</strong><span class="grow">~/Documents/Import launch</span><time>yesterday</time></button></li>
+          <li><button title="~/Documents/Manual/moving-boards-between-machines-and-keeping-every-link-alive.md"><svg class="lucide kind kind-markdown" width="16" height="16" aria-hidden="true"><use href="#file-text"/></svg><strong>moving-boards-between-machines-and-keeping-every-link-alive.md</strong><span class="grow">~/Documents/Manual</span><time>3 days ago</time></button></li>
+        </ul>
+      </section>
+      </div></div>
+      <figcaption><strong>With recent files.</strong> The names below are examples.</figcaption>
+    </figure>
+    <figure>
+      <div class="frame" style="background: var(--bar)"><div class="home" style="height: auto; padding-block: 48px">
+      <h1><svg class="mark" width="24" height="24" viewBox="0 0 18 18" aria-hidden="true"><path d="M5 1H13A4 4 0 0 1 17 5V13A4 4 0 0 1 13 17H5A4 4 0 0 1 1 13V5A4 4 0 0 1 5 1ZM6.5 4V8H11V9C11 11.8 12.6 13.5 15.4 13.7A2.5 2.5 0 0 0 15.5 13V5A2.5 2.5 0 0 0 13 2.5H5A2.5 2.5 0 0 0 2.71 4ZM7.5 4L11 7H7.5Z" fill="currentColor" /></svg>What are you making?</h1>
+      <div class="kinds">
+      <button data-kind="canvas"><span class="art"><svg viewBox="0 0 440 232" aria-hidden="true">
+        <path class="art-link" d="M184 82h70M310 128C310 156 322 171 338 171" />
+        <path class="art-link" d="m248 76 7 6-7 6M333 165l7 6-7 6" />
+        <path class="art-sheet" d="M44.500 36.500H158.500L184.500 62.500V188.500a8 8 0 0 1-8 8H44.500a8 8 0 0 1-8-8V44.500a8 8 0 0 1 8-8Z" />
+        <path class="art-edge" d="M158.500 36.500V54.500a8 8 0 0 0 8 8H184.500" />
+        <path class="art-text" d="M50 98h112M50 111h96M50 124h104" />
+        <path class="art-title" d="M50 72h72" />
+        <rect class="art-check" x="49" y="140" width="10" height="10" rx="3" />
+        <rect class="art-box" x="49.750" y="160.750" width="8.500" height="8.500" rx="2.500" />
+        <path class="art-text" d="M68 145h70M68 165h52" />
+        <rect class="art-sheet" x="256.500" y="36.500" width="148" height="91" rx="8" />
+        <path class="art-edge" d="M256.500 58.500h148" />
+        <path class="art-text" d="M270 47.500h36M270 91h96" />
+        <path class="art-title" d="M270 76h58" />
+        <rect class="art-button" x="269" y="102" width="40" height="14" rx="4" />
+        <circle class="art-circle" cx="368" cy="171" r="25" />
+        <path class="art-guide" d="M22 196.500h396" />
+        <g class="art-shape">
+          <rect class="art-note" x="214" y="142" width="74" height="54" rx="4" />
+          <path class="art-note-text" d="M226 158h44M226 170h28" />
+        </g>
+      </svg></span><span class="words"><strong>Canvas</strong> <span>Edgeless board for shapes, drawing and documents</span></span></button>
+      <button data-kind="markdown"><span class="art"><svg viewBox="0 0 120 100" aria-hidden="true">
+        <path class="art-title" d="M18 26h50" />
+        <path class="art-text" d="M18 42h84M18 53h72" />
+        <rect class="art-check" x="17" y="64" width="9" height="9" rx="2.500" />
+        <rect class="art-box" x="17.750" y="79.750" width="7.500" height="7.500" rx="2" />
+        <path class="art-text" d="M34 68.500h50M34 83.500h36" />
+      </svg></span><span class="words"><strong>Markdown</strong> <span>Write with a live preview</span></span></button>
+      <button data-kind="html"><span class="art"><svg viewBox="0 0 120 100" aria-hidden="true">
+        <path class="art-code" d="M14 26h18M20 39h24M20 52h16M20 65h24M14 78h13" />
+        <path class="art-edge" d="M58.500 14v72" />
+        <path class="art-title" d="M72 28h28" />
+        <path class="art-text" d="M72 43h34M72 54h26" />
+        <rect class="art-button" x="71" y="66" width="30" height="13" rx="4" />
+      </svg></span><span class="words"><strong>HTML</strong> <span>Edit and run a page side by side</span></span></button>
+      </div>
+      <section class="recent" aria-labelledby="recent-title">
+        <header><h2 id="recent-title">Recent</h2><button class="button open"><svg class="lucide" width="15" height="15" aria-hidden="true"><use href="#folder-open"/></svg> Open a file</button><button class="button open"><svg class="lucide" width="15" height="15" aria-hidden="true"><use href="#folder-tree"/></svg> Open folder…</button></header>
+        <p><svg class="line-art" width="150" height="48" viewBox="0 0 150 48" aria-hidden="true"><path d="M10 44.500V6.500H26L36.500 17V24C36.500 38 44 44.500 60 44.500H149" /><path d="M26 6.500V17H36.500" /><path class="faint" d="M17 25.500h12M17 32.500h12" /><path d="M102.500 8v24M94.500 24.500l8 8 8-8" /></svg>No recent files. Drop a Markdown, HTML or .board file anywhere in this window to open it.</p>
+      </section>
+      </div></div>
+      <figcaption><strong>First run.</strong> Says how to begin and keeps the shape of the page.</figcaption>
+    </figure>
+  </div>
+</body>
+</html>
