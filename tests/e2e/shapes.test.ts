@@ -58,7 +58,7 @@ test.describe('shapes', () => {
     await page.mouse.move(from[0] + dx, from[1] + dy, { steps: 6 })
     await page.mouse.up()
   }
-  const bare = () => page.addStyleTag({ content: '.overlay, .floating { visibility: hidden } textarea { caret-color: transparent } .canvas { background-image: none !important }' })
+  const bare = () => page.addStyleTag({ content: '.overlay, .floating { visibility: hidden } [contenteditable] { caret-color: transparent !important } .canvas { background-image: none !important }' })
   /** Dark pixels around an element, as a bitmap that can be compared. */
   async function dark(id: string): Promise<Shot> {
     const b = (await el(id).boundingBox())!, m = 30
@@ -91,6 +91,10 @@ test.describe('shapes', () => {
     text(`l${c}`, c * 220, 150, 190, TEXTS.mixed, { align, fontSize: 14, h: 150, lineHeight: 1.7, letterSpacing: 0.12 }),
     shape(`s${c}`, c * 220, 350, 190, 140, { align, text: TEXTS.breaks, fontSize: 15, weight: 300, lineHeight: 1.1, letterSpacing: 0.05 })
   ]), 0.04))
+  test('text with parts of its own look does not move either', () => steady((['left', 'center', 'right'] as const).flatMap((align, c) => [
+    text(`p${c}`, c * 220, 0, 190, TEXTS.plain, { align, fontSize: 24, h: 130, spans: [{ from: 4, to: 9, weight: 800 }, { from: 10, to: 30, color: '#2f5bea', underline: true }, { from: 32, to: 38, strike: true }] }),
+    text(`q${c}`, c * 220, 150, 190, TEXTS.breaks, { align, fontSize: 15, h: 150, spans: [{ from: 2, to: 25, weight: 600, underline: true }] })
+  ]), 0.04))
   /** Compares pictures of each element before and while its text is edited. `most` is the share of dark pixels that may move. */
   async function steady(els: { id: string }[], most = 0.03) {
     await open(els)
@@ -100,7 +104,7 @@ test.describe('shapes', () => {
       for (const { id } of els) {
         const before = await dark(id)
         await edit(id)
-        await editor().evaluate((t: HTMLTextAreaElement) => t.setSelectionRange(0, 0))
+        await editor().evaluate((t) => getSelection()!.collapse(t, 0))
         const during = await dark(id)
         await page.keyboard.press('Escape')
         await expect(editor()).toHaveCount(0)

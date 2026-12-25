@@ -58,7 +58,7 @@ const NONE = new Set<string>()
 const DRAG_START = 3
 const isShape = (t: Tool): t is ShapeKind => (SHAPES as string[]).includes(t)
 const isLine = (t: Tool) => t === 'line' || t === 'arrow' || t === 'curve' || t === 'elbow'
-const isTyping = (t: EventTarget | null) => t instanceof HTMLElement && !!t.closest('textarea, .cm-editor, [contenteditable=true], input:not([type=range]):not([type=checkbox]):not([type=color])')
+const isTyping = (t: EventTarget | null) => t instanceof HTMLElement && !!t.closest('textarea, .cm-editor, [contenteditable]:not([contenteditable=false]), input:not([type=range]):not([type=checkbox]):not([type=color])')
 /** Keys that belong to the focused control rather than the canvas. */
 function isReserved(e: KeyboardEvent, clicked: Element | null): boolean {
   const t = e.target
@@ -160,7 +160,7 @@ export async function dropFiles(board: Board, files: File[], at: ClientPoint): P
  */
 function useQuiet(board: Board, extra?: (s: BoardState) => object): BoardState {
   useStore(board.store, useShallow((s) => {
-    const { camera: _c, viewport: _v, guides: _g, marquee: _m, elements: _e, pen: _p, ...rest } = s
+    const { camera: _c, viewport: _v, guides: _g, marquee: _m, elements: _e, pen: _p, textRange: _t, ...rest } = s
     return { ...rest, ...extra?.(s) }
   }))
   return board.get()
@@ -168,13 +168,14 @@ function useQuiet(board: Board, extra?: (s: BoardState) => object): BoardState {
 /** Reads the selected elements, returning the same array until one of them changes. */
 function selectedReader() {
   let elements: El[], selection: string[], items: El[] = []
+  // With the part of a text that is selected, whose look the panel shows.
   return (s: BoardState) => {
     if (s.elements !== elements || s.selection !== selection) {
       ({ elements, selection } = s)
       const ids = new Set(selection), next = elements.filter((e) => ids.has(e.id))
       if (next.length !== items.length || next.some((e, i) => e !== items[i])) items = next
     }
-    return { items }
+    return { items, range: s.textRange }
   }
 }
 const InspectorPanel = memo(function InspectorPanel({ board }: { board: Board }) {

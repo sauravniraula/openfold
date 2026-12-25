@@ -3,6 +3,7 @@ import { inFlow, isGlued, roots, shiftOf } from './layout'
 import { alike, OVERRIDABLE, type Layers, type Override } from './links'
 import { groupPaths, layerElements, layerTree, MAX_ELEMENTS, tidyGroups, type El, type Group, type LayerNode, type Pt } from './model'
 import { fitText, REFLOWS } from './svg'
+import { shiftSpans } from './text'
 
 /**
  * Reusable components. A main component is a folder, and so is each of its instances, so everything on the board stays an
@@ -78,6 +79,9 @@ export const roleOf = (groups: Group[], g: Group): 'component' | 'instance' | un
 function dress(e: El, own: El | undefined, over: Override[]): El {
   if (!own || !over.length) return { ...e, overrides: undefined }
   const from = own as unknown as Record<string, unknown>, next = { ...e, ...Object.fromEntries(over.map((k) => [k, from[k]])), overrides: over } as El
+  // Parts of a text belong to its words. When only one of the two is its own, the parts move to where they are in the other words.
+  if ('text' in e && 'text' in next && e.text !== next.text && !over.includes('spans')) next.spans = shiftSpans(e.spans, e.text, next.text)
+  if ('text' in own && 'text' in next && over.includes('spans') && !over.includes('text')) next.spans = shiftSpans(own.spans, own.text, next.text)
   return 'text' in e && 'text' in next && over.some((k) => k === 'text' || (REFLOWS as readonly string[]).includes(k)) ? fitText(e, next as typeof e) : next
 }
 /** The point of an element that does not move when its size follows from its content. */

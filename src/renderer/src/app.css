@@ -7,7 +7,7 @@
 html, body, #root { height: 100%; margin: 0; overflow: hidden; }
 ::selection { background: color-mix(in srgb, var(--accent) 26%, transparent); }
 button, input, select, textarea { font: inherit; color: inherit; }
-input, textarea { caret-color: var(--accent); }
+input, textarea, [contenteditable] { caret-color: var(--accent); }
 ::placeholder { color: var(--muted); opacity: 1; }
 button { border: 0; background: none; border-radius: var(--radius-s); padding: 6px; display: inline-flex; align-items: center; justify-content: center; }
 button:hover { background: var(--soft); }
@@ -54,7 +54,7 @@ button.danger:hover { background: var(--danger-soft); }
 /* Shell */
 .app { height: 100%; display: flex; flex-direction: column; background: var(--bar); -webkit-user-select: none; user-select: none; }
 /* WebKit only knows the prefixed property, and there an inherited none also blocks typing. */
-.app :is(input, textarea), .paper, .code-editor, .code-editor .cm-editor, .doc-scroll, .crash, .toast, .selectable { -webkit-user-select: text; user-select: text; }
+.app :is(input, textarea, [contenteditable]), .paper, .code-editor, .code-editor .cm-editor, .doc-scroll, .crash, .toast, .selectable { -webkit-user-select: text; user-select: text; }
 .workbench { flex: 1; min-height: 0; display: flex; }
 main { flex: 1; min-width: 0; min-height: 0; position: relative; }
 main > section { position: absolute; inset: 0 0 var(--inset); }
@@ -401,10 +401,7 @@ main > section { position: absolute; inset: 0 0 var(--inset); }
 .element[data-cut] :is(.doc-card, .text-editor) { pointer-events: auto; }
 .canvas.tooling .doc-card { pointer-events: none; }
 .text-editor { position: absolute; inset: 0; display: flex; }
-.text-editor textarea { display: block; width: 100%; min-width: 2px; field-sizing: content; padding: 0; margin: 0; border: 0; outline: 0; resize: none; background: none; overflow: hidden; }
-/* Without content sizing the box would stay two lines high and hide the rest. */
-@supports not (field-sizing: content) { .text-editor textarea { height: 100%; } }
-.element[data-type='text'] .text-editor { right: -2px; }
+.text-editor [contenteditable] { min-width: 2px; outline: 0; cursor: text; }
 
 /* Selection and snapping: hairlines, so the drawing stays in front. Each has a faint white line under it, to read on black shapes and dark boards. */
 .overlay { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; font: 600 10px/1 var(--font-ui); }

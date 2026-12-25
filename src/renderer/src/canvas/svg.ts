@@ -4,6 +4,7 @@ import { flatten, pathLength, pathSegs, segsPath, type Seg } from './curves'
 import { arrowHeads, boxFromPoints, center, corners, lineSegs, outline, outlines, pathOutlines, resizeTo, rotate } from './geometry'
 import { weightOf, type Dash, type DrawEl, type El, type FrameEl, type Gradient, type ImageEl, type LineEl, type PathEl, type PathPt, type Pt, type Shadow, type ShapeEl, type TextEl, type TextStyle } from './model'
 import { boxSegs, cornerRadii, isCurved, lidSegs, outlineSegs, roundSegs, shapePoints, textArea } from './outline'
+import { pieces, type SpanLook } from './text'
 
 export { shapePoints }
 
@@ -25,10 +26,10 @@ const n = (v: number) => String(Math.round(v * 100) / 100)
 /** For strokes and dashes, where rounding shows when zoomed in or adds up along a line. */
 const fine = (v: number) => String(Math.round(v * 1e4) / 1e4)
 
-/** One look for the editing textarea and the layout probe, so text never moves when editing starts or ends. */
-export type Face = Pick<TextStyle, 'fontSize' | 'weight' | 'lineHeight' | 'letterSpacing' | 'font'> & { align?: TextStyle['align'] }
+/** One look for the editor and the layout probe, so text never moves when editing starts or ends. */
+export type Face = Pick<TextStyle, 'fontSize' | 'weight' | 'lineHeight' | 'letterSpacing' | 'font' | 'spans'> & { align?: TextStyle['align'] }
 /** Changes that make text take up different room. */
-export const REFLOWS = ['fontSize', 'weight', 'lineHeight', 'letterSpacing', 'font'] as const
+export const REFLOWS = ['fontSize', 'weight', 'lineHeight', 'letterSpacing', 'font', 'spans'] as const
 const spacingOf = (e: Face) => (e.letterSpacing ?? 0) * e.fontSize
 export const textCss = (e: Face) => ({
   font: `${weightOf(e)} ${e.fontSize}px/${e.lineHeight ?? LINE_HEIGHT} ${fontStack(e.font)}`, textAlign: e.align ?? 'left', letterSpacing: `${spacingOf(e)}px`,
@@ -39,11 +40,24 @@ export const textCss = (e: Face) => ({
   fontSynthesis: e.font ? 'none' : 'weight style'
 }) as const
 
-/** A piece of a line that is placed on its own. `y` is the baseline. */
-interface Run { text: string; left: number; right: number; y: number; spaced?: Spaced }
+/** Where lines under and through text are and how thick, as shares of the font size. They are drawn as boxes, so that every program shows the same. */
+const LINE = 1 / 16, UNDER = 0.11, THROUGH = 0.3
+/** How the editor shows a part with a look of its own. */
+export const lookCss = (l: SpanLook) => ({
+  ...(l.weight ? { fontWeight: String(l.weight) } : {}), ...(l.color ? { color: l.color } : {}),
+  ...(l.underline || l.strike ? { textDecorationLine: [l.underline && 'underline', l.strike && 'line-through'].filter(Boolean).join(' '), textDecorationThickness: `${LINE}em`, textUnderlineOffset: `${UNDER}em`, textDecorationSkipInk: 'none' } : {})
+})
+
+/** A place in a line. `y` is the baseline. */
+interface Spot { left: number; right: number; y: number; look: SpanLook }
+/** A piece of a line that is placed on its own. */
+interface Run extends Spot { text: string; spaced?: Spaced }
+/** A text node with its place in the text. */
+interface Piece { node: Text; from: number; to: number; weight: number; look: SpanLook }
 /** The parts that text with letter spacing is drawn in, from the start of the run. */
 interface Spaced { width: number; parts: { from: number; x: number }[] }
-interface Layout { runs: Run[]; width: number; height: number }
+/** `lines` are the places that are underlined or struck through. */
+interface Layout { runs: Run[]; lines: Spot[]; width: number; height: number }
 
 const WIDE = '[\\u2600-\\u27bf\\u2e80-\\ufdff\\ufe10-\\uffff]'
 const IS_WIDE = new RegExp(WIDE)
@@ -90,66 +104,89 @@ function spacedParts(text: string, style: Face): Spaced | undefined {
 }
 
 /**
- * Lays text out with the browser's own engine, since only that breaks lines exactly like the textarea
+ * Lays text out with the browser's own engine, since only that breaks lines exactly like the editor
  * does (CJK, emoji, hyphens, tabs, bidi). Without a width it only breaks at newlines.
  */
 function layoutText(text: string, width: number | null, style: Face): Layout {
-  const key = `${width}|${REFLOWS.map((k) => style[k] ?? '').join('|')}|${style.align ?? ''}|${text}`
+  const key = `${width}|${REFLOWS.map((k) => (k === 'spans' ? '' : (style[k] ?? ''))).join('|')}|${style.align ?? ''}|${style.spans ? JSON.stringify(style.spans) : ''}|${text}`
   const known = layouts.get(key)
   if (known) return known
   probe ??= createProbe()
   const document = probe.ownerDocument
   Object.assign(probe.style, textCss(style),
     { tabSize: '8', width: width === null ? 'max-content' : `${width}px` }, width === null ? { whiteSpace: 'pre' } : {})
-  const block = (s: string) => {
-    const d = document.createElement('div')
-    d.append(s || document.createElement('br'))
-    return d
-  }
-  const paragraphs = text.split(/\r\n?|\n/)
-  const blocks = paragraphs.map(block), ruler = block('x'), foot = document.createElement('span')
-  foot.style.display = 'inline-block'
-  // Marks where the text ends without widening the box.
-  ruler.style.position = 'absolute'
-  ruler.append(foot)
-  probe.replaceChildren(...blocks, ruler)
+  const cut = pieces(text, style.spans), breaks = [...text.matchAll(/\r\n?|\n/g)]
+  // Parts with a look of their own sit in elements of their own, as they do in the editor.
+  const paragraphs = [...breaks, undefined].map((b, i) => {
+    const last = breaks[i - 1], from = last ? last.index + last[0].length : 0, to = b ? b.index : text.length, block = document.createElement('div'), nodes: Piece[] = []
+    if (from === to) block.append(document.createElement('br'))
+    for (const p of cut) {
+      const a = Math.max(p.from, from), b = Math.min(p.to, to)
+      if (a >= b) continue
+      const node = document.createTextNode(text.slice(a, b)), weight = p.look.weight ?? weightOf(style)
+      if (style.spans) { const s = document.createElement('span'); s.style.fontWeight = String(weight); s.append(node); block.append(s) } else block.append(node)
+      nodes.push({ node, from: a, to: b, weight, look: p.look })
+    }
+    return { from, to, block, nodes }
+  })
+  // Each weight can be a font with letters of another height.
+  const rulers = new Map([weightOf(style), ...cut.flatMap((p) => p.look.weight ?? [])].map((w) => {
+    const ruler = document.createElement('div'), foot = document.createElement('span')
+    foot.style.display = 'inline-block'
+    // Marks where the text ends without widening the box.
+    Object.assign(ruler.style, { position: 'absolute', fontWeight: String(w) })
+    ruler.append('x', foot)
+    return [w, { ruler, foot }]
+  }))
+  probe.replaceChildren(...paragraphs.map((p) => p.block), ...[...rulers.values()].map((r) => r.ruler))
 
   const range = document.createRange()
-  const rect = (node: Node, from: number, to: number) => { range.setStart(node, from); range.setEnd(node, to); return range.getBoundingClientRect() }
+  const rectOf = (node: Node, from: number, to: number) => { range.setStart(node, from); range.setEnd(node, to); return range.getBoundingClientRect() }
   const box = probe.getBoundingClientRect()
-  const ascent = foot.getBoundingClientRect().bottom - rect(ruler.firstChild!, 0, 1).top
-  const runs: Run[] = []
-  /** Second halves of emoji have no box in some engines; they share the line of what precedes them. */
-  const lineTop = (node: Node, i: number) => {
-    let r = rect(node, i, i + 1)
-    while (!r.height && i > 0) r = rect(node, --i, i + 1)
-    return r.top
-  }
-  paragraphs.forEach((p, i) => {
-    if (!p.trim()) return
-    const node = blocks[i].firstChild!
-    for (let from = 0; from < p.length;) {
-      const top = lineTop(node, from)
-      let last = p.length - 1
-      if (lineTop(node, last) > top + 1) {
+  const ascents = new Map([...rulers].map(([w, { ruler, foot }]) => [w, foot.getBoundingClientRect().bottom - rectOf(ruler.firstChild!, 0, 1).top]))
+  const runs: Run[] = [], lines: Layout['lines'] = []
+  for (const { from: start, to: stop, nodes } of paragraphs) {
+    if (!text.slice(start, stop).trim()) continue
+    const at = (i: number) => nodes.find((n) => i < n.to)!, rect = (n: Piece, from: number, to: number) => rectOf(n.node, from - n.from, to - n.from)
+    /** The baseline of a character. Second halves of emoji have no box in some engines; they share the line of what precedes them. */
+    const base = (i: number) => {
+      let n = at(i), r = rect(n, i, i + 1)
+      while (!r.height && i > start) { n = at(--i); r = rect(n, i, i + 1) }
+      return r.top + ascents.get(n.weight)!
+    }
+    for (let from = start; from < stop;) {
+      const line = base(from)
+      let last = stop - 1
+      if (base(last) > line + 1) {
         let lo = from
         while (lo < last) {
           const mid = (lo + last + 1) >> 1
-          if (lineTop(node, mid) > top + 1) last = mid - 1
+          if (base(mid) > line + 1) last = mid - 1
           else lo = mid
         }
       }
-      // SVG has no tab stops, and rounds the widths of CJK and emoji glyphs differently, so each run is placed on its own.
-      for (const m of p.slice(from, last + 1).matchAll(RUNS)) {
-        const run = m[0].replace(/^ +| +$/g, '')
-        if (!run) continue
-        const at = from + m.index + m[0].indexOf(run), r = rect(node, at, at + run.length)
-        runs.push({ text: run, left: r.left - box.left, right: r.right - box.left, y: r.top - box.top + ascent, spaced: spacedParts(run, style) })
+      const inside = (a: number, b: number) => nodes.flatMap((n) => { const p = Math.max(a, n.from), q = Math.min(b, n.to); return p < q ? [{ n, from: p, to: q }] : [] })
+      // WebKit rounds the ends of a range to whole pixels, except where they are those of the text node on this line.
+      const whole = new Map(inside(from, last + 1).map((p) => [p.n, { ...p, r: rect(p.n, p.from, p.to) }]))
+      const placed = (n: Piece, from: number, to: number) => {
+        const w = whole.get(n)!, r = rect(n, from, to)
+        return { left: (from === w.from ? w.r : r).left - box.left, right: (to === w.to ? w.r : r).right - box.left, y: r.top - box.top + ascents.get(n.weight)!, look: n.look }
       }
+      // SVG has no tab stops, and rounds the widths of CJK and emoji glyphs differently, so each run is placed on its own.
+      for (const m of text.slice(from, last + 1).matchAll(RUNS)) for (const p of inside(from + m.index, from + m.index + m[0].length)) {
+        // Spaces between two parts stay with the second, since only the start of a part has an exact place.
+        const all = text.slice(p.from, p.to), run = all.replace(p.from > from && p.from === p.n.from ? / +$/ : /^ +| +$/g, '')
+        if (!run) continue
+        const at = p.from + all.indexOf(run)
+        runs.push({ text: run, ...placed(p.n, at, at + run.length), spaced: spacedParts(run, { ...style, weight: p.n.weight }) })
+      }
+      // Lines under and through text also run through its spaces, except for those at the end of the line.
+      const end = from + text.slice(from, last + 1).trimEnd().length
+      for (const p of inside(from, end)) if (p.n.look.underline || p.n.look.strike) lines.push(placed(p.n, p.from, p.to))
       from = last + 1
     }
-  })
-  const layout = { runs, width: box.width, height: ruler.getBoundingClientRect().top - box.top }
+  }
+  const layout = { runs, lines, width: box.width, height: [...rulers.values()][0].ruler.getBoundingClientRect().top - box.top }
   probe.replaceChildren()
   if (layouts.size >= 2000) layouts.clear()
   layouts.set(key, layout)
@@ -178,7 +215,7 @@ export function restyle(e: TextEl, change: Partial<TextEl>): TextEl {
 
 type TextualEl = Extract<El, { text: string }>
 
-/** Where an element's text sits in its local space. The textarea is placed on the same box. */
+/** Where an element's text sits in its local space. The editor is placed on the same box. */
 export function textBox(e: TextualEl): Layout & { x: number; y: number; w: number } {
   const area = e.type === 'shape' ? textArea(e.shape, e.w, e.h) : { x: 0, y: 0, w: e.w, h: e.h }
   const pad = e.type === 'text' ? 0 : Math.min(TEXT_PAD, area.w / 4)
@@ -217,15 +254,19 @@ function textSvg(e: TextualEl, apart: boolean): string {
   const box = textBox(e), spacing = spacingOf(e)
   const anchor = { left: 'start', center: 'middle', right: 'end' }[e.align]
   const spans = box.runs.map((r) => {
+    const look = `${r.look.weight ? ` font-weight="${esc(r.look.weight)}"` : ''}${r.look.color ? ` fill="${esc(r.look.color)}"` : ''}`
     if (apart && r.spaced) {
       const { parts, width } = r.spaced, start = box.x + (e.align === 'left' ? r.left : e.align === 'right' ? r.right - width : (r.left + r.right - width) / 2)
-      return parts.map((p, i) => `<tspan x="${n(start + p.x)}" y="${n(box.y + r.y)}" text-anchor="start">${esc(r.text.slice(p.from, parts[i + 1]?.from))}</tspan>`).join('')
+      return parts.map((p, i) => `<tspan x="${n(start + p.x)}" y="${n(box.y + r.y)}" text-anchor="start"${look}>${esc(r.text.slice(p.from, parts[i + 1]?.from))}</tspan>`).join('')
     }
-    const own = apart && spacing !== 0, x = e.align === 'left' || own ? r.left : e.align === 'right' ? r.right : (r.left + r.right) / 2
+    const own = apart && (spacing !== 0 || !!e.spans), x = e.align === 'left' || own ? r.left : e.align === 'right' ? r.right : (r.left + r.right) / 2
     const length = IS_WIDE.test(r.text) ? ` textLength="${n(r.right - r.left - spacing)}"` : ''
-    return `<tspan x="${n(box.x + x)}" y="${n(box.y + r.y)}"${length}${own ? ' text-anchor="start"' : ''}>${esc(r.text)}</tspan>`
+    return `<tspan x="${n(box.x + x)}" y="${n(box.y + r.y)}"${length}${own ? ' text-anchor="start"' : ''}${look}>${esc(r.text)}</tspan>`
   }).join('')
-  return `<text font-family="${esc(fontStack(e.font))}" font-size="${esc(e.fontSize)}" font-weight="${esc(weightOf(e))}"${spacing ? ` letter-spacing="${fine(spacing)}"` : ''} fill="${esc(e.color)}" text-anchor="${anchor}" text-rendering="geometricPrecision"${e.font ? ' style="font-synthesis:none"' : ''} xml:space="preserve">${spans}</text>`
+  return `<text font-family="${esc(fontStack(e.font))}" font-size="${esc(e.fontSize)}" font-weight="${esc(weightOf(e))}"${spacing ? ` letter-spacing="${fine(spacing)}"` : ''} fill="${esc(e.color)}" text-anchor="${anchor}" text-rendering="geometricPrecision"${e.font ? ' style="font-synthesis:none"' : ''} xml:space="preserve">${spans}</text>` + box.lines.flatMap((l) => {
+    const bar = (y: number) => `<rect x="${n(box.x + l.left)}" y="${n(box.y + l.y + y * e.fontSize)}" width="${n(l.right - l.left)}" height="${n(LINE * e.fontSize)}" fill="${esc(l.look.color ?? e.color)}"/>`
+    return [...(l.look.underline ? [bar(UNDER)] : []), ...(l.look.strike ? [bar(-THROUGH - LINE / 2)] : [])]
+  }).join('')
 }
 
 /** Dashes are stretched slightly to fit the length: lines start and end on one, closed outlines show no seam. */

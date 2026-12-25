@@ -1,7 +1,8 @@
 import { create } from 'zustand'
 import type { AddedFont, GoogleFont } from '../../../shared/api'
-import { weightOf, type El } from '../canvas/model'
+import type { El } from '../canvas/model'
 import { forgetMeasured, measuringWindow } from '../canvas/svg'
+import { weightsOf } from '../canvas/text'
 
 /**
  * The fonts text can be set in. System fonts work by name. Added ones, from files and Google Fonts, are kept by the Rust
@@ -105,7 +106,8 @@ export async function embeddedFonts(els: El[], base64: (bytes: Uint8Array) => st
   const used = new Map<string, Set<number>>()
   for (const e of els) if ('text' in e && e.font && e.text.trim()) {
     const weights = used.get(e.font.toLowerCase()) ?? new Set()
-    used.set(e.font.toLowerCase(), weights.add(weightOf(e)))
+    weightsOf(e).forEach((w) => weights.add(w))
+    used.set(e.font.toLowerCase(), weights)
   }
   const rules: string[] = []
   for (const a of useFonts.getState().added) {

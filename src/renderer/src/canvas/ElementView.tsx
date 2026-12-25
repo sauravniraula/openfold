@@ -4,63 +4,9 @@ import { CodeEditor, HtmlPreview, MarkdownPreview } from '../components/Document
 import { KindIcon } from '../components/icons'
 import { useFonts } from '../lib/fonts'
 import type { Board, Editing } from './board'
-import { alike } from './links'
-import { uid, type DocEl, type El, type TextStyle } from './model'
-import { backdropBlur, elementSvg, fitText, outlinePath, textBox, textCss } from './svg'
-
-type TextualEl = Extract<El, TextStyle>
-
-/** Takes an empty text box off the board, along with the undo steps of a box that never held anything. */
-function dropEmpty(board: Board, id: string, fresh: boolean) {
-  const { elements, background } = board.get()
-  const e = elements.find((x) => x.id === id)
-  if (e?.type !== 'text' || e.text.trim()) return
-  const rest = board.trial(elements.filter((x) => x.id !== id))
-  if (fresh) {
-    let steps = 0
-    while (board.get().canUndo && board.get().elements.some((x) => x.id === id)) { board.undo(); steps++ }
-    const now = board.get()
-    if (now.background === background && now.elements.length === rest.length && now.elements.every((x, i) => alike(x, rest[i]))) return board.forgetRedo()
-    // Something else changed in between, so those steps have to stay.
-    while (steps--) board.redo()
-  }
-  board.update((els) => els.filter((x) => x.id !== id))
-}
-
-function TextEditor({ e, board }: { e: TextualEl; board: Board }) {
-  const ref = useRef<HTMLTextAreaElement>(null)
-  const fresh = useRef(e.type === 'text' && !e.text)
-  const minH = useRef(e.h)
-  useLayoutEffect(() => { ref.current?.focus({ preventScroll: true }); ref.current?.select() }, [])
-  useLayoutEffect(() => {
-    // Runs as soon as editing ends rather than on unmount, which can come after the next element was added.
-    const off = board.store.subscribe((s) => {
-      if (s.editing?.id === e.id) return
-      off()
-      dropEmpty(board, e.id, fresh.current)
-    })
-    return off
-  }, [board, e.id])
-  const change = (text: string) => {
-    const apply = (els: El[]) => els.map((x) => (x.id === e.id && 'text' in x ? fitText(x, { ...x, text }, minH.current) : x))
-    // Placing a new text box and typing into it is one undo step.
-    if (fresh.current) board.update(apply)
-    else board.commit(apply, `text-${e.id}`)
-  }
-  useFonts((s) => s.version)
-  const box = textBox(e)
-  return (
-    <div className="text-editor" data-interactive>
-      <textarea
-        ref={ref} value={e.text} spellCheck={false} aria-label="Element text"
-        onChange={(ev) => change(ev.target.value)}
-        // While an input method is composing (229 in WebKit), Escape belongs to it.
-        onKeyDown={(ev) => { if (ev.key === 'Escape' && !ev.nativeEvent.isComposing && ev.keyCode !== 229) { ev.stopPropagation(); board.set({ editing: null }) } }}
-        style={{ ...textCss(e), color: e.color, position: 'absolute', left: box.x, top: box.y, width: box.w, height: box.height }}
-      />
-    </div>
-  )
-}
+import { uid, type DocEl, type El } from './model'
+import { backdropBlur, elementSvg, outlinePath } from './svg'
+import { TextEditor } from './TextEditor'
 
 function DocCard({ e, board, editing, clip }: { e: DocEl; board: Board; editing: Editing; clip?: string }) {
   const mode = editing?.mode

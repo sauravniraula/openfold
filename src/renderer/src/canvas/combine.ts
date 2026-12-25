@@ -23,9 +23,9 @@ export const offersFlatten = (areas: Area[]) => areas.length > 1 || (areas.lengt
 
 /** The text of a shape as an element of its own, in the same place. */
 export function textOn(e: ShapeEl): TextEl {
-  const { text, fontSize, color, align, weight, lineHeight, letterSpacing, font, rotation, opacity, hidden, groupId } = e, t = textBox(e), h = textHeight(text, t.w, e)
+  const { text, fontSize, color, align, weight, lineHeight, letterSpacing, spans, font, rotation, opacity, hidden, groupId } = e, t = textBox(e), h = textHeight(text, t.w, e)
   const c = rotate({ x: e.x + t.x + t.w / 2, y: e.y + t.y + h / 2 }, center(e), rotation)
-  return { id: uid(), type: 'text', text, fontSize, color, align, weight, lineHeight, letterSpacing, font, rotation, opacity, hidden, groupId, x: c.x - t.w / 2, y: c.y - h / 2, w: t.w, h }
+  return { id: uid(), type: 'text', text, fontSize, color, align, weight, lineHeight, letterSpacing, spans, font, rotation, opacity, hidden, groupId, x: c.x - t.w / 2, y: c.y - h / 2, w: t.w, h }
 }
 
 /** The lowest shape as an empty path in the same box, with its paint. */

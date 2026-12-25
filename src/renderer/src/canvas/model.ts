@@ -1,5 +1,6 @@
 import { readLayout, readOverrides, type AutoLayout, type Override } from './links'
 import { fitPath, lineWith, pathPoints, resolveBindings } from './geometry'
+import { MAX_SPANS, paintSpans, type Span } from './text'
 
 export type ShapeKind =
   | 'rect' | 'ellipse' | 'diamond' | 'triangle' | 'star' | 'right-triangle' | 'pentagon' | 'hexagon' | 'octagon' | 'parallelogram' | 'trapezoid'
@@ -66,6 +67,8 @@ export interface TextStyle {
   lineHeight?: number
   /** Space added after each character as a share of the font size, or taken away when negative. */
   letterSpacing?: number
+  /** Parts with a weight, colour or line of their own. */
+  spans?: Span[]
   /** A font family. Without one, the font of the interface is used. */
   font?: string
 }
@@ -259,10 +262,18 @@ function weightFrom(e: Raw): number | undefined {
   const w = isNum(e.weight) ? Math.round(between(e.weight, 1, 1000, REGULAR)) : e.bold === true ? BOLD : REGULAR
   return w === REGULAR ? undefined : w
 }
+function spansOf(v: unknown, text: string): Span[] | undefined {
+  let out: Span[] | undefined
+  // Half a character cannot have a look of its own.
+  const at = (n: unknown) => { const i = Math.round(between(n, 0, text.length, 0)); return /[\udc00-\udfff]/.test(text[i] ?? '') ? i - 1 : i }
+  for (const s of Array.isArray(v) ? v.slice(0, MAX_SPANS) : [])
+    if (isObj(s)) out = paintSpans(text, out, at(s.from), at(s.to), { ...(isNum(s.weight) ? { weight: Math.round(between(s.weight, 1, 1000, REGULAR)) } : {}), ...(s.color ? { color: color(s.color, '') } : {}), ...(s.underline === true ? { underline: true } : {}), ...(s.strike === true ? { strike: true } : {}) })
+  return out
+}
 export const MIN_LINE = 0.5, MAX_LINE = 10, MIN_SPACING = -1, MAX_SPACING = 10
 const textOf = (e: Raw, align: TextStyle['align']) => ({
   text: str(e.text), fontSize: isNum(e.fontSize) && e.fontSize > 0 ? e.fontSize : 16, color: color(e.color, '#1f2430'),
-  align: oneOf<TextStyle['align']>(e.align, ['left', 'center', 'right'], align), font: readFont(e.font),
+  align: oneOf<TextStyle['align']>(e.align, ['left', 'center', 'right'], align), font: readFont(e.font), spans: spansOf(e.spans, str(e.text)),
   weight: weightFrom(e), lineHeight: isNum(e.lineHeight) ? between(e.lineHeight, MIN_LINE, MAX_LINE, 1) : undefined,
   letterSpacing: (isNum(e.letterSpacing) && between(e.letterSpacing, MIN_SPACING, MAX_SPACING, 0)) || undefined
 })
@@ -270,7 +281,7 @@ const bindOf = (v: unknown): Bind | undefined =>
   isObj(v) && typeof v.id === 'string' && isNum(v.nx) && isNum(v.ny) ? { id: v.id, nx: v.nx, ny: v.ny } : undefined
 
 const TYPE_FIELDS = new Set([
-  'shape', 'radius', 'fill', 'stroke', 'strokeWidth', 'dash', 'text', 'fontSize', 'color', 'align', 'bold', 'weight', 'lineHeight', 'letterSpacing', 'font', 'points',
+  'shape', 'radius', 'fill', 'stroke', 'strokeWidth', 'dash', 'text', 'fontSize', 'color', 'align', 'bold', 'weight', 'lineHeight', 'letterSpacing', 'spans', 'font', 'points',
   'a', 'b', 'aBind', 'bBind', 'startArrow', 'endArrow', 'route', 'bend', 'via', 'closed', 'src', 'kind', 'title', 'content', 'flipX', 'flipY',
   'radii', 'gradient', 'strokeAlign', 'subpaths', 'mask', 'layout'
 ])

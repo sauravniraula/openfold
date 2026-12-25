@@ -70,3 +70,131 @@ test('a font without the weight shows the closest one, on screen and in files', 
     await expect(app.page.locator('[data-element=a] text')).toHaveCSS('font-synthesis', /none/)
   }
 })
+
+const TEXT = 'Read the guide first'
+const editor = (app: Harness) => app.page.getByLabel('Element text')
+const edit = async (app: Harness) => { const p = await app.at(20, 12); await app.page.mouse.dblclick(p.x, p.y); await expect(editor(app)).toBeFocused() }
+/** Selects a part of the text the way a person does with the keyboard. */
+const choose = async (app: Harness, from: number, to: number) => {
+  await editor(app).evaluate((t) => getSelection()!.collapse(t, 0))
+  for (let i = 0; i < from; i++) await app.page.keyboard.press('ArrowRight')
+  for (let i = from; i < to; i++) await app.page.keyboard.press('Shift+ArrowRight')
+  expect(await app.page.evaluate(() => getSelection()!.toString())).toBe(TEXT.slice(from, to))
+}
+const press = (app: Harness, name: string) => props(app).getByRole('button', { name, exact: true }).click()
+
+test('gives a part of a text its own look, and it stays one text', async ({ app, page }) => {
+  await app.openBoard([words('a', 0, { text: TEXT, w: 300 })])
+  await edit(app)
+  await choose(app, 9, 14)
+  await press(app, 'Bold')
+  await press(app, 'Underline')
+  // The selection survives both, so the next change is for the same words.
+  expect(await page.evaluate(() => getSelection()!.toString())).toBe('guide')
+  await props(app).getByRole('button', { name: 'Text color' }).click()
+  await page.getByRole('textbox', { name: 'Text hex' }).fill('#2f5bea')
+  await page.getByRole('textbox', { name: 'Text hex' }).press('Enter')
+  const link = { from: 9, to: 14, weight: 600, color: '#2f5bea', underline: true }
+  let e = await first(app)
+  expect(e).toMatchObject({ text: TEXT, color: '#1f2430', spans: [link] })
+  expect(e).not.toHaveProperty('weight')
+  await page.keyboard.press('Escape')
+  await page.keyboard.press('Escape')
+
+  // On the canvas and in files alike: the words in their own look and a line below them.
+  const el = page.locator('[data-element=a]')
+  await expect(el.locator('tspan', { hasText: 'guide' })).toHaveAttribute('font-weight', '600')
+  await expect(el.locator('tspan', { hasText: 'guide' })).toHaveAttribute('fill', '#2f5bea')
+  await expect(el.locator('rect[fill="#2f5bea"]')).toHaveCount(1)
+  const [word, line] = [(await el.locator('tspan', { hasText: 'guide' }).evaluate((t: SVGTSpanElement) => { const a = t.getExtentOfChar(0), b = t.getExtentOfChar(4); return [a.x, b.x + b.width] })), await el.locator('rect[fill="#2f5bea"]').evaluate((r: SVGRectElement) => [r.x.baseVal.value, r.x.baseVal.value + r.width.baseVal.value])]
+  word.forEach((x, i) => expect(Math.abs(x - line[i])).toBeLessThan(0.6))
+  await app.exportAs('png')
+  expect(app.converted.at(-1)!.svg).toContain('fill="#2f5bea"')
+
+  // Undo goes through the changes one by one.
+  await app.menu('undo')
+  await app.menu('undo')
+  e = await first(app)
+  expect(e.spans).toEqual([{ from: 9, to: 14, weight: 600 }])
+  await app.menu('undo')
+  expect(await first(app)).not.toHaveProperty('spans')
+})
+
+test('typing around and inside a part keeps the look with its words', async ({ app, page }) => {
+  await app.openBoard([words('a', 0, { text: TEXT, w: 300, spans: [{ from: 9, to: 14, weight: 700 }] })])
+  await edit(app)
+  await choose(app, 0, 0)
+  await page.keyboard.type('So ')
+  expect(await first(app)).toMatchObject({ text: `So ${TEXT}`, spans: [{ from: 12, to: 17, weight: 700 }] })
+  for (let i = 0; i < 14; i++) await page.keyboard.press('ArrowRight')
+  await page.keyboard.type('s')
+  await page.keyboard.press('ArrowLeft')
+  await page.keyboard.type('X')
+  expect(await first(app)).toMatchObject({ text: 'So Read the guide first'.replace('guide', 'guideXs'), spans: [{ from: 12, to: 19, weight: 700 }] })
+  await page.keyboard.press('Backspace')
+  await page.keyboard.press('Enter')
+  await page.keyboard.type('new')
+  const e = await first(app)
+  expect(e.text).toBe('So Read the guide\nnews first')
+  // What the editor shows is what is stored, in the same look.
+  expect(await editor(app).evaluate((t: HTMLElement) => t.innerText.replace(/\n$/, ''))).toBe(e.text)
+  expect(await editor(app).locator('span').evaluateAll((l) => l.map((s) => [s.textContent, getComputedStyle(s).fontWeight]))).toEqual([['So Read the ', '400'], ['guide\nnews', '700'], [' first', '400']])
+})
+
+test('keyboard shortcuts, plain pasting, line breaks and undo work while editing', async ({ app, page }) => {
+  await app.openBoard([words('a', 0, { text: TEXT, w: 300 })])
+  await edit(app)
+  await choose(app, 0, 4)
+  await page.keyboard.press('ControlOrMeta+b')
+  await page.keyboard.press('ControlOrMeta+u')
+  await page.keyboard.press('ControlOrMeta+Shift+x')
+  expect((await first(app)).spans).toEqual([{ from: 0, to: 4, weight: 600, underline: true, strike: true }])
+  await page.keyboard.press('ControlOrMeta+z')
+  await page.keyboard.press('ControlOrMeta+z')
+  expect((await first(app)).spans).toEqual([{ from: 0, to: 4, weight: 600 }])
+  await expect(editor(app)).toBeFocused()
+  // Pasted words take the look around them, and no styles of their own.
+  await editor(app).evaluate((t) => {
+    getSelection()!.collapse(t, 0)
+    const data = new DataTransfer(); data.setData('text/plain', 'A\r\nB '); data.setData('text/html', '<b>A</b>')
+    t.dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true }))
+  })
+  expect(await first(app)).toMatchObject({ text: `A\nB ${TEXT}`, spans: [{ from: 0, to: 8, weight: 600 }] })
+  // At the end, Enter opens a line that is shown before anything is on it.
+  await page.keyboard.press('ControlOrMeta+a')
+  await page.keyboard.press('ArrowRight')
+  await page.keyboard.press('Enter')
+  expect((await first(app)).text).toBe(`A\nB ${TEXT}\n`)
+  await page.keyboard.type('end')
+  expect((await first(app)).text).toBe(`A\nB ${TEXT}\nend`)
+  await page.keyboard.press('ControlOrMeta+a')
+  await page.keyboard.press('Backspace')
+  await page.keyboard.type('over')
+  expect((await first(app)).text).toBe('over')
+})
+
+test('an app can write and read text in parts', async ({ app }) => {
+  await app.newCanvas()
+  const runs = [{ text: 'Read ' }, { text: 'the guide', underline: true, text_color: '#2f5bea' }, { text: ' now', font_weight: 700, strikethrough: true }]
+  const { created: [{ id }] } = await app.call('create_elements', { elements: [{ type: 'text', x: 0, y: 0, text_runs: runs, font_size: 20 }] })
+  const get = async () => (await app.call('read_elements', { ids: [id], detail: 'full' })).elements[0]
+  expect(await get()).toMatchObject({ text: 'Read the guide now', text_runs: runs })
+  // Other words keep the parts that are still there.
+  await app.call('update_elements', { updates: [{ ids: [id], text: 'Please read the guide now' }] })
+  expect((await get()).text_runs.slice(-2)).toEqual([runs[1], runs[2]])
+  await app.call('update_elements', { updates: [{ ids: [id], text_runs: [{ text: 'Plain' }] }] })
+  expect(await get()).not.toHaveProperty('text_runs')
+  expect((await get()).text).toBe('Plain')
+})
+
+test('parts of a main component find their words in an instance with other words', async ({ app }) => {
+  const groups = [{ id: 'm', name: 'M', component: true }, { id: 'i', name: 'M', instance: 'm' }], spans = [{ from: 4, to: 7, weight: 700 }]
+  await app.openBoard([words('a', 0, { groupId: 'm', text: 'One two', spans }), words('b', 0, { y: 100, groupId: 'i', source: 'a', text: 'One and two', overrides: ['text'] })], groups)
+  await app.call('update_elements', { updates: [{ ids: ['a'], text_color: '#ff0000' }] })
+  const b = async () => (await app.saveAs()).elements.find((e: { id: string }) => e.id === 'b')
+  expect(await b()).toMatchObject({ text: 'One and two', color: '#ff0000', spans: [{ from: 8, to: 11, weight: 700 }] })
+  // Its own look for a part stays with the words it was given for.
+  await app.call('update_elements', { updates: [{ ids: ['b'], text_runs: [{ text: 'One', underline: true }, { text: ' and two' }] }] })
+  await app.call('update_elements', { updates: [{ ids: ['a'], text_runs: [{ text: 'One two' }] }] })
+  expect((await b())!.spans).toEqual([{ from: 0, to: 3, underline: true }])
+})

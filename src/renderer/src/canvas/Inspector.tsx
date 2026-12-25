@@ -1,4 +1,4 @@
-import { AlignCenterHorizontal, AlignCenterVertical, AlignEndHorizontal, AlignEndVertical, AlignHorizontalSpaceBetween, AlignStartHorizontal, AlignStartVertical, AlignVerticalSpaceBetween, Bold, BringToFront, Component, Copy, Lock, LockOpen, SendToBack, TextAlignCenter, TextAlignEnd, TextAlignStart, Trash2 } from 'lucide-react'
+import { AlignCenterHorizontal, AlignCenterVertical, AlignEndHorizontal, AlignEndVertical, AlignHorizontalSpaceBetween, AlignStartHorizontal, AlignStartVertical, AlignVerticalSpaceBetween, Bold, BringToFront, Component, Copy, Lock, LockOpen, SendToBack, Strikethrough, TextAlignCenter, TextAlignEnd, TextAlignStart, Trash2, Underline } from 'lucide-react'
 import { memo, useRef } from 'react'
 import { isFolder } from './arrange'
 import { ArrangeActions, GroupActions } from './ArrangeActions'
@@ -7,13 +7,15 @@ import { freedom, isMain } from './components'
 import { shortcut } from './ContextMenu'
 import { bounds, center, rotate, scaleInto, translate, union } from './geometry'
 import { ComponentControls, LayoutControls } from './LinkControls'
-import { BOLD, isBold, MAX_LINE, MAX_SPACING, MIN_LINE, MIN_SPACING, REGULAR, SHAPES, weightOf, type Box, type Dash, type El, type TextEl } from './model'
+import { BOLD, MAX_LINE, MAX_SPACING, MIN_LINE, MIN_SPACING, SHAPES, type Box, type Dash, type El, type TextEl } from './model'
 import { fitText, LINE_HEIGHT, refit, REFLOWS, restyle } from './svg'
 import { byPointer, panelInput, sameState } from './Toolbar'
 import { Color, Num, same } from './fields'
 import { FontPicker } from './FontPicker'
 import { BlendControl, Corners, Effects, FillType, hasRadius, StrokeSide } from './LookControls'
 import { ShapeActions } from './ShapeControls'
+import { looks } from './text'
+import { painted, rangeIn, toggleText } from './TextEditor'
 import { VectorControls } from './VectorControls'
 
 /** Resizes from the top left corner, which stays where it is on screen even when the element is rotated. */
@@ -30,7 +32,7 @@ const isArea = (e: El) => e.type === 'shape' || (e.type === 'path' && e.closed)
 /** Lines and drawings are nothing but stroke, so they cannot go down to zero like a shape's outline. */
 const THINNEST = 0.5
 
-const SHORTCUTS = [['Pan', 'Space + drag, scroll'], ['Zoom', '⌘/Ctrl + scroll, pinch'], ['Duplicate', '⌥/Alt + drag'], ['Skip snapping', 'Hold ⌘/Ctrl'], ['Keep ratio', 'Hold Shift'], ['Group', '⌘/Ctrl + G'], ['Flip', 'Shift + H, Shift + V'], ['Turn by 90°', 'Shift + R'], ['Union, subtract', '⌥/Alt + Shift + U, S'], ['Intersect, exclude', '⌥/Alt + Shift + I, E'], ['Flatten, mask', '⌥/Alt + Shift + F, M'], ['Auto layout', 'Shift + A'], ['Create component', '⌥⌘K/Ctrl + Alt + K'], ['All actions', 'Right-click'], ['Fit', 'Shift + 1'], ['Edit text or docs', 'Double-click'], ['Edit path points', 'Double-click']]
+const SHORTCUTS = [['Pan', 'Space + drag, scroll'], ['Zoom', '⌘/Ctrl + scroll, pinch'], ['Duplicate', '⌥/Alt + drag'], ['Skip snapping', 'Hold ⌘/Ctrl'], ['Keep ratio', 'Hold Shift'], ['Group', '⌘/Ctrl + G'], ['Flip', 'Shift + H, Shift + V'], ['Turn by 90°', 'Shift + R'], ['Union, subtract', '⌥/Alt + Shift + U, S'], ['Intersect, exclude', '⌥/Alt + Shift + I, E'], ['Flatten, mask', '⌥/Alt + Shift + F, M'], ['Auto layout', 'Shift + A'], ['Create component', '⌥⌘K/Ctrl + Alt + K'], ['All actions', 'Right-click'], ['Fit', 'Shift + 1'], ['Edit text or docs', 'Double-click'], ['Bold, underline', '⌘/Ctrl + B, U'], ['Strikethrough', '⌘/Ctrl + Shift + X'], ['Edit path points', 'Double-click']]
 
 export const Inspector = memo(function Inspector({ board, state }: { board: Board; state: BoardState }) {
   const sel = board.selected()
@@ -106,8 +108,10 @@ export const Inspector = memo(function Inspector({ board, state }: { board: Boar
     const reflows = (REFLOWS as readonly string[]).includes(key)
     change(key, (e) => (!('fontSize' in e) ? e : !reflows ? ({ ...e, ...p } as El) : e.type === 'text' ? restyle(e, p) : fitText(e, { ...e, ...p } as typeof e)), live)
   }
-  const setWeight = (w: number) => setText('weight', { weight: Math.round(w) === REGULAR ? undefined : Math.round(w) })
-  const bold = texts.length > 0 && texts.every(isBold), align = same(texts.map((e) => e.align))
+  // While a part of a text is selected in the editor, its look is what is shown and changed.
+  const range = rangeIn(state, one?.id), look = texts.map((e) => looks(e, range)), weight = same(look.map((l) => l.weight)), ink = same(look.map((l) => l.color))
+  const paint = (key: string, p: Parameters<typeof painted>[2], live?: boolean) => change(range ? `${key}-${range.from}-${range.to}` : key, (e) => ('fontSize' in e ? painted(e, range, p) : e), live)
+  const align = same(texts.map((e) => e.align))
   const strokeMin = (drawing ? SHAPE_TOOLS.has(tool) : strokes.some(isArea)) ? 0 : THINNEST
   const opacity = drawing ? style.opacity : same(items.map((e) => e.opacity))
   const setOpacity = (v: number) => { if (drawing) setDefault({ opacity: v }); else change('opacity', (e) => ({ ...e, opacity: v }), byPointer()) }
@@ -181,17 +185,22 @@ export const Inspector = memo(function Inspector({ board, state }: { board: Boar
             })}
           </div>}
         </section>}
-        {texts.length > 0 && <section>
-          <Color label="Text" value={same(texts.map((e) => e.color))} onPick={endDrag} onChange={(color, live) => setText('color', { color }, live)} />
+        {texts.length > 0 && <section aria-label={range ? 'Selected text' : undefined} onMouseDown={(e) => {
+          // Pressing a button must not take the selection out of the text. The panel would.
+          if (state.editing?.mode === 'text' && (e.target as Element).closest('button')) { e.preventDefault(); e.stopPropagation() }
+        }}>
+          <Color label="Text" value={ink} onPick={endDrag} onChange={(color, live) => paint('color', { color }, live)} />
           <FontPicker value={texts.every((e) => e.font === texts[0].font) ? texts[0].font : null} onChange={(font) => { if (texts.some((e) => e.font !== font)) setText('font', { font }) }} />
           <div className="grid2">
             <Num label="Size" name="Text size" value={same(texts.map((e) => e.fontSize))} min={4} onChange={(fontSize) => setText('fontSize', { fontSize })} />
-            <Num label="Weight" name="Text weight" value={same(texts.map(weightOf))} min={1} max={1000} step={100} onChange={setWeight} />
+            <Num label="Weight" name="Text weight" value={weight} min={1} max={1000} step={100} onChange={(w) => paint('weight', { weight: Math.round(w) })} />
             <Num label="Line" name="Line height" value={same(texts.map((e) => e.lineHeight ?? LINE_HEIGHT))} min={MIN_LINE} max={MAX_LINE} step={0.05} onChange={(lineHeight) => setText('lineHeight', { lineHeight: lineHeight === LINE_HEIGHT ? undefined : lineHeight })} />
             <Num label="Spacing %" name="Letter spacing" value={same(texts.map((e) => (e.letterSpacing ?? 0) * 100))} min={MIN_SPACING * 100} max={MAX_SPACING * 100} step={0.5} onChange={(v) => setText('letterSpacing', { letterSpacing: v / 100 || undefined })} />
           </div>
           <div className="row">
-            {btn('Bold', Bold, () => setWeight(bold ? REGULAR : BOLD), { pressed: bold })}<i />
+            {btn('Bold', Bold, () => toggleText(board, 'bold'), { pressed: look.every((l) => (l.weight ?? 0) >= BOLD) })}
+            {btn('Underline', Underline, () => toggleText(board, 'underline'), { pressed: look.every((l) => l.underline) })}
+            {btn('Strikethrough', Strikethrough, () => toggleText(board, 'strike'), { pressed: look.every((l) => l.strike) })}<i />
             {([['left', TextAlignStart], ['center', TextAlignCenter], ['right', TextAlignEnd]] as const).map(([a, Icon]) => btn(`Text ${a}`, Icon, () => { if (align !== a) setText('align', { align: a }) }, { pressed: align === a }))}
           </div>
         </section>}
@@ -213,4 +222,4 @@ export const Inspector = memo(function Inspector({ board, state }: { board: Boar
       </fieldset>
     </aside>
   )
-}, sameState('elements', 'groups', 'background', 'selection', 'tool', 'style', 'editing'))
+}, sameState('elements', 'groups', 'background', 'selection', 'tool', 'style', 'editing', 'textRange'))

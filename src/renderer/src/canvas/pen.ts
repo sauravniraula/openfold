@@ -67,7 +67,7 @@ export function bendPiece(pts: PathPt[], closed: boolean, i: number, t: number, 
 
 /** The same shape as a path with points that can be edited. What a path cannot hold, its text, is left out. */
 export function shapePath(e: ShapeEl): PathEl {
-  const { type: _type, shape, radius, radii, text: _text, fontSize: _size, color: _color, align: _align, weight: _weight, lineHeight: _line, letterSpacing: _spacing, font: _font, flipX, flipY, ...rest } = e
+  const { type: _type, shape, radius, radii, text: _text, fontSize: _size, color: _color, align: _align, weight: _weight, lineHeight: _line, letterSpacing: _spacing, spans: _spans, font: _font, flipX, flipY, ...rest } = e
   // Rounded corners stay single points with a radius, unless each has its own.
   const segs = outlineSegs(shape, e.w, e.h, 0, radii).filter((s) => dist(s.a, s.b) > 0.01)
   const at = (p: Pt): Pt => ({ x: e.x + (flipX ? e.w - p.x : p.x), y: e.y + (flipY ? e.h - p.y : p.y) })
