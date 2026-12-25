@@ -4,7 +4,7 @@ import { adopt, freeName, linksOf, lit, relit, shaded, unlinked, type BoardColor
 import { canHold, copyLinks, instanceAt, mainOf } from './components'
 import { fitClosed } from './fit'
 import { textOn } from './combine'
-import { follow, opened } from './follow'
+import { follow, opened, type How } from './follow'
 import { bounds, center, fitPath, fitRings, inFrame, intersects, lineWith, pathRings, reaches, translate, union } from './geometry'
 import { besideOriginals, inFlow, stepInFlow, withAutoLayout } from './layout'
 import { alike, isLinked, type AutoLayout, type Layers } from './links'
@@ -12,6 +12,7 @@ import { looseMasks, masksOf } from './mask'
 import { shapePath, smoothed, straightened } from './pen'
 import { elementLabel, groupPaths, layerElements, layerTree, MAX_ELEMENTS, parseBoard, readColors, readContent, serializeBoard, uid, type Box, type Dash, type El, type FrameEl, type Group, type LayerNode, type LineEl, type PathEl, type PathPt, type Pt, type Tool } from './model'
 import type { AngleGuide, Guide } from './snap'
+import { stepsFrom } from './steps'
 import { canCombine, combined, mainsOf, switched, variantsOf } from './variants'
 
 export interface Camera { x: number; y: number; z: number }
@@ -128,6 +129,9 @@ export function createBoard(text: string) {
   let gesture: 'none' | 'live' | 'cancelled' = 'none'
   /** What the steps of the running gesture start over from: the board before it, or after the last command during it. */
   let base: Snap | null = null
+  /** Works out steps from there, and the latest one that was worked out with a part of the board. */
+  let steps: { from: Snap; step: ReturnType<typeof stepsFrom> } | null = null
+  let latest: { from: Snap; elements: El[]; held?: ReadonlySet<string>; shown?: El[] } | null = null
   /** Tells copies made here from copies of another board, which can have the same ids. */
   const boardId = uid()
 
@@ -153,21 +157,25 @@ export function createBoard(text: string) {
   /**
    * `follow`, for a board with named colours. It gets every one of them with its light value, so that being on a dark frame
    * does not look like a change. `colors` are the ones to end up with; the lists of elements were made with those of now, and
-   * what is added with them.
+   * what is added with them. `by` does the work, and may give up.
    */
-  function followed(prev: Snap, next: Layers, how: Parameters<typeof follow>[2] = {}, colors = get().colors): Layers {
+  function followedBy(by: (prev: Layers, next: Layers, how: How) => Layers | null, prev: Snap, next: Layers, how: How, colors = get().colors): Layers | null {
     const now = get().colors
-    if (!now.length && !colors.length) return follow(prev, next, how)
+    if (!now.length && !colors.length) return by(prev, next, how)
     const was = colors === now ? now : [...now, ...colors.filter((c) => !now.some((x) => x.id === c.id))]
     const plain = (els: El[], from: BoardColor[]) => { const l = lit(els, from); return from === colors ? l : relit(l, colors) }
-    const { elements, groups } = follow(
+    const all = by(
       { elements: plain(prev.elements, prev.colors), groups: prev.groups }, { elements: plain(next.elements, was), groups: next.groups },
       { ...how, now: how.now && plain(how.now, was), reuse: how.reuse && plain(how.reuse, was) }
     )
+    if (!all) return null
+    const { elements, groups } = all
     // A named colour that was set again is no change.
-    const old = new Map(prev.elements.map((e) => [e.id, e]))
-    return { elements: shaded(elements, colors).map((e) => { const o = old.get(e.id); return o && o !== e && alike(o, e) ? o : e }), groups }
+    let byId: Map<string, El> | undefined
+    const old = (e: El, i: number) => (prev.elements[i]?.id === e.id ? prev.elements[i] : (byId ??= new Map(prev.elements.map((o) => [o.id, o]))).get(e.id))
+    return { elements: shaded(elements, colors).map((e, i) => { const o = old(e, i); return o && o !== e && alike(o, e) ? o : e }), groups }
   }
+  const followed = (prev: Snap, next: Layers, how: How = {}, colors = get().colors): Layers => followedBy(follow, prev, next, how, colors)!
   const tidy = (elements: El[], groups: Group[], colors = get().colors) => followed(get(), { elements: looseMasks(elements), groups }, { known: minted }, colors)
   /** Stores new layers. An identical list keeps its identity, so it does not count as a change. */
   const setLayers = (next: Layers) => {
@@ -198,6 +206,8 @@ export function createBoard(text: string) {
   }
   /** Ends a gesture, dropping its undo step if nothing changed. */
   function settle() {
+    // What stays is worked out on the whole board, so it does not depend on what the steps left out.
+    if (latest && latest.from === base && latest.shown === get().elements) setLayers(wholeStep(latest.elements, latest.held))
     // Frames are drawn starting from an empty box, so what they surround is only known at the end.
     const { elements: els, groups } = get(), last = els.at(-1)
     if (before && last?.type === 'frame' && !last.groupId && !before.snap.elements.some((e) => e.id === last.id)) setLayers(tidy(insertFrame(els.slice(0, -1), groups, last), groups))
@@ -207,7 +217,7 @@ export function createBoard(text: string) {
       setLayers(followed(get(), get(), { known: minted, movers, reuse: before.snap.elements }))
     }
     if (before && isCurrent(before.snap)) ({ past, future } = before)
-    before = base = null
+    before = base = steps = latest = null
     gesture = 'none'
     lastKey = ''
     write({ guides: [], ...flags() })
@@ -217,15 +227,34 @@ export function createBoard(text: string) {
     if (gesture !== 'live' || !before) return
     const { snap } = before
     ;({ past, future } = before)
-    before = base = null
+    before = base = steps = latest = null
     gesture = 'cancelled'
     apply(snap)
+  }
+  /** What a step of a gesture comes to. */
+  const wholeStep = (elements: El[], held?: ReadonlySet<string>) =>
+    base && isLinked(base) ? followed(base, { elements, groups: base.groups }, { known: minted, live: true, held, now: get().elements }) : tidy(elements, get().groups)
+  /** The same with only what the step concerns, or null when that is not enough. */
+  function smallStep(elements: El[], held?: ReadonlySet<string>): Layers | null {
+    if (!base || elements.length !== base.elements.length || (base.groups !== get().groups && !isLinked(base))) return null
+    const from = base
+    let part = false
+    const small = followedBy((prev, next, how) => {
+      if (steps?.from !== from) steps = { from, step: stepsFrom(prev) }
+      const all = steps.step(next.elements, how)
+      part = all !== next.elements
+      return all && { elements: all, groups: prev.groups }
+    }, from, { elements, groups: from.groups }, { known: minted, live: true, held, now: get().elements })
+    if (small && part) latest = { from, elements, held }
+    return small
   }
   /** A step of a gesture. `held` are the elements that follow the pointer. */
   const update = (fn: (els: El[]) => El[], held?: ReadonlySet<string>) => {
     if (gesture === 'cancelled') return
+    latest = null
     const elements = fn(get().elements)
-    setLayers(base && isLinked(base) ? followed(base, { elements, groups: base.groups }, { known: minted, live: true, held, now: get().elements }) : tidy(elements, get().groups))
+    setLayers(smallStep(elements, held) ?? wholeStep(elements, held))
+    if (latest) (latest as { shown?: El[] }).shown = get().elements
   }
   /** One undoable change. Rapid changes sharing a `key` merge into one step. */
   function commit(fn: (els: El[]) => El[], key = '') { commitLayers(fn(get().elements), get().groups, key) }

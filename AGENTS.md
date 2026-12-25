@@ -20,6 +20,7 @@ Interface (`src/`):
 | `src/renderer/src/components/` | Code editor and previews, folder sidebar, start screen, MCP settings and approval |
 | `src/renderer/src/canvas/model.ts` | Element types and the board file format |
 | `src/renderer/src/canvas/board.ts` | Board state, history, selection, commands |
+| `src/renderer/src/canvas/follow.ts`, `steps.ts` | What follows from a change (connectors, components, auto layout); the same for one step of a drag, with only the elements it concerns |
 | `src/renderer/src/canvas/geometry.ts` | Hit testing, resizing, rotation, connectors |
 | `src/renderer/src/canvas/{outline,curves,route,pen,fit}.ts` | Shape outlines, curves, elbow connectors, pen paths, freehand strokes |
 | `src/renderer/src/canvas/{arrange,snap}.ts` | Flip, rotate and match size; snapping |
@@ -29,6 +30,7 @@ Interface (`src/`):
 | `src/renderer/src/canvas/variants.ts` | Variants of a component, switching instances |
 | `src/renderer/src/canvas/{mask,images}.ts` | Masks and frames that clip; how pictures fill their box |
 | `src/renderer/src/canvas/svg-shapes.ts`, `svg-import.ts` | SVG markup to elements; reading markup that nobody checked |
+| `src/renderer/src/canvas/pictures.ts` | Pictures of whole frames, made by the exporter and shown instead of their elements while a large board is seen from far |
 | `src/renderer/src/canvas/CanvasView.tsx` | Pointer gestures, keyboard, clipboard, culling |
 | `src/renderer/src/canvas/*.tsx` | The rest of the canvas UI: toolbar, inspector, layers, overlay, menus |
 

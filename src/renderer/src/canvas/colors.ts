@@ -19,7 +19,10 @@ type Colored = { color: string; ref?: string }
 type Look = (color: string, ref: string) => Colored
 const isSame = (a: string, b?: string) => a.toLowerCase() === b?.toLowerCase()
 const listsOf = (e: El): (Partial<Colored>[] | undefined)[] => ['gradient' in e ? e.gradient?.stops : undefined, e.effects as Partial<Colored>[] | undefined, 'spans' in e ? e.spans : undefined, 'strokes' in e ? e.strokes : undefined]
-export const hasLinks = (e: El): boolean => !!e.refs || listsOf(e).some((l) => l?.some((x) => x.ref))
+const isNamed = (x: object) => !!(x as Partial<Colored>).ref
+/** Asked of every element in each step of a drag, so it makes no lists. */
+export const hasLinks = (e: El): boolean =>
+  !!(e.refs || e.effects?.some(isNamed) || ('gradient' in e && e.gradient?.stops.some(isNamed)) || ('spans' in e && e.spans?.some(isNamed)) || ('strokes' in e && e.strokes?.some(isNamed)))
 /** The named colours an element uses. */
 export const linksOf = (e: El): string[] => [...Object.values(e.refs ?? {}), ...listsOf(e).flatMap((l) => l?.flatMap((x) => x.ref ?? []) ?? [])]
 

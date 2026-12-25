@@ -4,7 +4,7 @@ import { arrange, assign, checkMembers, dropStrays, keepSizes, moversOf, rehome 
 import { alike, isLinked, type Layers } from './links'
 import { tidyGroups, type El, type Group } from './model'
 
-interface How {
+export interface How {
   /** Folders made for copies. */
   known?: Map<string, Group>
   /** A step of a drag. `held` is what the pointer has. */

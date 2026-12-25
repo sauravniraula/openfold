@@ -408,6 +408,8 @@ main > section { position: absolute; inset: 0 0 var(--inset); }
 .element { position: absolute; left: 0; top: 0; transform-origin: 50% 50%; }
 .element > svg { position: absolute; inset: 0; overflow: visible; pointer-events: none; }
 .backdrop { position: absolute; inset: 0; pointer-events: none; }
+.picture { position: absolute; left: 0; top: 0; pointer-events: none; }
+.picture img { display: block; width: 100%; height: 100%; }
 /* Where a mask cuts a card away, what is beneath takes the pointer. */
 .element[data-cut] { pointer-events: none; }
 .element[data-cut] :is(.doc-card, .text-editor) { pointer-events: auto; }

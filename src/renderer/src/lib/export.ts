@@ -164,7 +164,9 @@ function area(els: El[], boxes: Box[], masks: Masks): Box {
 const MAX_BACKDROPS = 6
 
 /** Draws the elements, cropped to `region` when given. */
-export async function boardSvg(all: El[], background: string, region?: Box, font = FONT, masks = NO_MASKS): Promise<string> {
+export const boardSvg = async (all: El[], background: string, region?: Box, font = FONT, masks = NO_MASKS): Promise<string> => (await boardPicture(all, background, region, font, masks)).svg
+/** The same, with the part of the board it shows. */
+export async function boardPicture(all: El[], background: string, region?: Box, font = FONT, masks = NO_MASKS): Promise<{ svg: string; box: Box }> {
   await fontsReady()
   const els = unmasked(all, masks), items = drawn(els, font), a = region ?? area(els, items.map((i) => i.box), masks), { hex, alpha } = plainColor(safeColor(background))
   const paper = alpha ? `<rect width="${a.w}" height="${a.h}" fill="${esc(hex)}"${alpha < 1 ? ` fill-opacity="${n(alpha)}"` : ''}/>` : ''
@@ -185,7 +187,7 @@ export async function boardSvg(all: El[], background: string, region?: Box, font
   }
   // On screen, elements mix with each other but not with the paper.
   const body = parts.join('')
-  return svgDoc(a.w, a.h, paper + (els.some((e) => e.blend) ? `<g style="isolation:isolate">${body}</g>` : body))
+  return { svg: svgDoc(a.w, a.h, paper + (els.some((e) => e.blend) ? `<g style="isolation:isolate">${body}</g>` : body)), box: a }
 }
 
 const CARD_CSS = `.card{height:100%;display:flex;flex-direction:column;overflow:hidden;background:#fff;border:1px solid #d5dae3;border-radius:10px}
