@@ -1,6 +1,14 @@
 Openpleat is an editor for Markdown, HTML and edgeless boards, with a built-in MCP server.
 
-**New**
+**New in 0.4.1**
+
+- **Large shadows no longer freeze a board.** A page with several large shadows could stop for seconds when you opened it or zoomed out. It now opens at once, and exports of such shadows are quicker too.
+- **Smaller files.** Large boards take about 40% less space, from the next time they are saved.
+- **Faster editing** on boards with several pages.
+- **Switching pages.** Coming back to a large page that you see from far takes about half as long.
+- The variables icon is a hexagon now, which no longer reads as text.
+
+**New in 0.4.0**
 
 - **Pages.** A board can have several, each with its own layers and background. Move elements between them, and use a component from one page on another.
 - **Variables.** Name colours, sizes and fonts. Change one, and everything that uses it changes on every page. Colours can have a light and a dark value.
