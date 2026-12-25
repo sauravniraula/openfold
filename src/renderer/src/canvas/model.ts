@@ -1,8 +1,9 @@
-import { freeName, lit, MAX_COLORS, shaded, SLOTS, type BoardColor, type Refs } from './colors'
+import { ALL_SLOTS, freeName, lit, MAX_COLORS, shaded, type BoardColor, type Refs } from './colors'
 import { readLayout, readOverrides, type AutoLayout, type Override } from './links'
 import { fitPath, lineWith, pathPoints, resolveBindings } from './geometry'
 import { onPicture } from './images'
 import { MAX_SPANS, paintSpans, type Span } from './text'
+import { MAX_SIZE, sound, type BoardFont, type BoardSize } from './values'
 
 export type ShapeKind =
   | 'rect' | 'ellipse' | 'diamond' | 'triangle' | 'star' | 'right-triangle' | 'pentagon' | 'hexagon' | 'octagon' | 'parallelogram' | 'trapezoid'
@@ -51,7 +52,7 @@ interface Base extends Box {
   mask?: boolean
   /** The auto layout frame that arranges this element. */
   frameId?: string
-  /** Which named colours the fill, the stroke and the text are. See colors.ts. */
+  /** Which named colours, sizes and fonts its fields follow. See colors.ts and values.ts. */
   refs?: Refs
   /** Takes the free space of that frame, along or across its direction, instead of having a size of its own. */
   fillWidth?: boolean
@@ -165,7 +166,22 @@ export interface Group {
   source?: string
 }
 
-export interface BoardFile { type: 'canvas-board'; version: 1; elements: El[]; background: string; groups?: Group[]; colors?: BoardColor[] }
+export interface Page { id: string; name: string }
+export interface PageContent { elements: El[]; groups: Group[]; background: string }
+export const MAX_PAGES = 200
+/** The page of a board that never had more than one, which files do not mention. */
+export const FIRST_PAGE: Page = { id: 'page-1', name: 'Page 1' }
+
+/**
+ * The first page is where the only one was before there were pages, and the others follow in `pages`. Versions that do not know
+ * pages would drop them when saving, so a board with several has a version that they refuse to open.
+ */
+export interface BoardFile {
+  type: 'canvas-board'; version: 1 | 2; elements: El[]; background: string; groups?: Group[]; colors?: BoardColor[]; sizes?: BoardSize[]; fonts?: BoardFont[]
+  page?: Page; pages?: (Page & { elements: El[]; background: string; groups?: Group[] })[]
+}
+/** What a board has besides its first page and its colours. */
+export interface More { sizes?: BoardSize[]; fonts?: BoardFont[]; /** All pages in order. The content of the first is not looked at. */ pages?: (Page & PageContent)[] }
 
 /** Versions up to 0.3 only know bold text, so it is still written for them. The weight counts where there is one. */
 function withBold(e: El): El {
@@ -178,8 +194,14 @@ function withoutLine(e: El): El {
   const { stroke: _stroke, strokeWidth: _width, dash: _dash, ...rest } = e
   return rest as El
 }
-export const serializeBoard = (elements: El[], background: string, groups: Group[] = [], colors: BoardColor[] = []) =>
-  JSON.stringify({ type: 'canvas-board', version: 1, background, ...(colors.length ? { colors } : {}), ...(groups.length ? { groups } : {}), elements: elements.map((e) => withBold(withoutLine(e))) } satisfies BoardFile, null, 1)
+export function serializeBoard(elements: El[], background: string, groups: Group[] = [], colors: BoardColor[] = [], { sizes = [], fonts = [], pages: [first, ...rest] = [] }: More = {}) {
+  const layers = (c: Pick<PageContent, 'elements' | 'groups'>) => ({ ...(c.groups.length ? { groups: c.groups } : {}), elements: c.elements.map((e) => withBold(withoutLine(e))) })
+  return JSON.stringify({
+    type: 'canvas-board', version: rest.length ? 2 : 1, background, ...(colors.length ? { colors } : {}), ...(sizes.length ? { sizes } : {}), ...(fonts.length ? { fonts } : {}),
+    ...(first && (rest.length || first.id !== FIRST_PAGE.id || first.name !== FIRST_PAGE.name) ? { page: { id: first.id, name: first.name } } : {}),
+    ...layers({ elements, groups }), ...(rest.length ? { pages: rest.map((p) => ({ id: p.id, name: p.name, background: p.background, ...layers(p) })) } : {})
+  } satisfies BoardFile, null, 1)
+}
 
 /** Only for the latest folders: undo keeps many versions of them. */
 let latest: { groups: Group[]; path: (id?: string) => string[] } | null = null
@@ -281,10 +303,10 @@ const flipOf = (e: Raw) => ({ flipX: e.flipX === true || undefined, flipY: e.fli
 const dashOf = (e: Raw) => oneOf<Dash>(e.dash, ['solid', 'dashed', 'dotted'], 'solid')
 const endsOf = (e: Raw) => ({ cap: CAPS.find((c) => c === e.cap), join: JOINS.find((j) => j === e.join) })
 const between = (v: unknown, min: number, max: number, or: number) => (isNum(v) ? Math.max(min, Math.min(max, v)) : or)
-/** Links to named colours. Whether they hold is checked with the list of colours. */
+/** Links to named colours, sizes and fonts. Whether they hold is checked with the lists of those. */
 const refOf = (v: Raw) => (typeof v.ref === 'string' && v.ref ? { ref: v.ref } : {})
 function refsOf(v: unknown): Refs | undefined {
-  const all = isObj(v) ? SLOTS.flatMap((k) => (typeof v[k] === 'string' && v[k] ? [[k, v[k]]] : [])) : []
+  const all = isObj(v) ? ALL_SLOTS.flatMap((k) => (typeof v[k] === 'string' && v[k] ? [[k, v[k]]] : [])) : []
   return all.length ? Object.fromEntries(all) : undefined
 }
 export function readColors(v: unknown): BoardColor[] {
@@ -295,6 +317,16 @@ export function readColors(v: unknown): BoardColor[] {
   }
   return all
 }
+function readNamed<T extends { id: string; name: string }>(v: unknown, or: string, read: (x: Raw) => Omit<T, 'id' | 'name'> | null): T[] {
+  const all: T[] = []
+  for (const x of Array.isArray(v) ? v.slice(0, MAX_COLORS) : []) {
+    const more = isObj(x) && str(x.id) && !all.some((o) => o.id === x.id) ? read(x) : null
+    if (more) all.push({ id: (x as Raw).id, name: freeName(all, str((x as Raw).name) || or), ...more } as T)
+  }
+  return all
+}
+export const readSizes = (v: unknown) => readNamed<BoardSize>(v, 'Size', (x) => (isNum(x.value) ? { value: between(x.value, 0, MAX_SIZE, 0) } : null))
+export const readFonts = (v: unknown) => readNamed<BoardFont>(v, 'Font', (x) => ({ font: readFont(x.font) }))
 /** Enough for any design; more would only stall drawing. */
 const MAX_EFFECTS = 8, MAX_BLUR = 500, MAX_STOPS = 16
 function effectsOf(v: unknown): Effect[] | undefined {
@@ -424,7 +456,7 @@ function readElement(e: unknown): El | null {
 const MAX_DEPTH = 100
 
 /** Reads folders and settles every element into one: missing folders are added, parent cycles cut, ids kept apart from element ids. */
-function readGroups(list: unknown, els: El[]): { elements: El[]; groups: Group[] } {
+function readGroups(list: unknown, els: El[], used = new Set<string>()): { elements: El[]; groups: Group[] } {
   const byId = new Map<string, Group>()
   for (const g of Array.isArray(list) ? list : [])
     if (isObj(g) && str(g.id) && !byId.has(g.id as string)) byId.set(g.id as string, { ...g, id: g.id as string, name: str(g.name).trim() || 'Group', parentId: str(g.parentId) || undefined, component: g.component === true || undefined, variants: g.variants === true || undefined, instance: str(g.instance) || undefined, source: str(g.source) || undefined })
@@ -445,7 +477,7 @@ function readGroups(list: unknown, els: El[]): { elements: El[]; groups: Group[]
   }
 
   // The layer panel addresses elements and folders by id alone, so they must not share one.
-  const taken = new Set(els.map((e) => e.id)), renamed = new Map([...byId.keys()].map((id) => [id, taken.has(id) ? uid() : id]))
+  const taken = new Set([...used, ...els.map((e) => e.id)]), renamed = new Map([...byId.keys()].map((id) => [id, taken.has(id) ? uid() : id]))
   const settle = (id: string) => renamed.get(home.get(id)!), link = (id?: string) => id && (renamed.get(id) ?? id)
   return tidyGroups(
     els.map((e) => (e.groupId && settle(e.groupId) !== e.groupId ? { ...e, groupId: settle(e.groupId) } : e)),
@@ -454,14 +486,17 @@ function readGroups(list: unknown, els: El[]): { elements: El[]; groups: Group[]
 }
 
 /** Validates the elements and folders of a file or the clipboard. */
-export const readContent = (elements: unknown, groups: unknown) => readGroups(groups, readElements(elements))
+export const readContent = (elements: unknown, groups: unknown, used?: Set<string>) => {
+  const before = new Set(used)
+  return readGroups(groups, readElements(elements, used), before)
+}
 
 /** Unique safe ids, and connectors that point at real targets. */
-function readElements(list: unknown): El[] {
+function readElements(list: unknown, used = new Set<string>()): El[] {
   if (!Array.isArray(list)) throw new Error('This is not a Canvas board file.')
   if (list.length > MAX_ELEMENTS) throw new Error(`This board has ${list.length} elements. This app can open up to ${MAX_ELEMENTS}.`)
   // Connectors refer to ids as written in the file; the first element with an id owns it.
-  const byFileId = new Map<string, El>(), used = new Set<string>()
+  const byFileId = new Map<string, El>()
   const els = list.map((raw, i) => {
     const e = readElement(raw)
     if (!e) throw new Error(`This board file contains a damaged element (number ${i + 1}).`)
@@ -480,16 +515,30 @@ function readElements(list: unknown): El[] {
   return resolveBindings(linked.map((e) => (e.type === 'line' ? { ...e, aBind: target(e.aBind), bBind: target(e.bBind) } : e)))
 }
 
-export function parseBoard(text: string): { elements: El[]; groups: Group[]; background: string; colors: BoardColor[] } {
+export interface ReadBoard extends PageContent { colors: BoardColor[]; sizes: BoardSize[]; fonts: BoardFont[]; pages: (Page & PageContent)[] }
+/** Reads a board file. What it returns besides `pages` is the content of the first one. */
+export function parseBoard(text: string): ReadBoard {
   // Trimming also removes a byte order mark, which JSON.parse rejects.
   const json = text.trim()
-  if (!json) return { elements: [], groups: [], background: BACKGROUND, colors: [] }
+  if (!json) { const empty = { elements: [], groups: [], background: BACKGROUND }; return { ...empty, colors: [], sizes: [], fonts: [], pages: [{ ...FIRST_PAGE, ...empty }] } }
   let data: unknown
   try { data = JSON.parse(json) } catch { throw new Error('This board file is damaged or incomplete.') }
   if (!isObj(data) || data.type !== 'canvas-board' || !Array.isArray(data.elements)) throw new Error('This is not a Canvas board file.')
-  if (data.version !== 1) throw new Error(`This board uses format version ${data.version}, which this app cannot read.`)
-  const colors = readColors(data.colors), { elements, groups } = readContent(data.elements, data.groups)
-  return { elements: shaded(lit(elements, colors), colors), groups, background: color(data.background, BACKGROUND), colors }
+  if (data.version !== 1 && data.version !== 2) throw new Error(`This board uses format version ${data.version}, which this app cannot read.`)
+  const colors = readColors(data.colors), sizes = readSizes(data.sizes), fonts = readFonts(data.fonts)
+  // Ids are those of the whole board: elements move from page to page, and instances follow a component on another one.
+  const used = new Set<string>(), ids = new Set<string>(), pages: ReadBoard['pages'] = []
+  let count = 0
+  for (const [i, p] of [{ ...data, ...(isObj(data.page) ? { id: data.page.id, name: data.page.name } : FIRST_PAGE) }, ...(Array.isArray(data.pages) ? data.pages.filter(isObj) : [])].slice(0, MAX_PAGES).entries()) {
+    const page = p as Raw, { elements, groups } = readContent(page.elements, page.groups, used), wanted = str(page.id)
+    for (const g of groups) used.add(g.id)
+    if ((count += elements.length) > MAX_ELEMENTS) throw new Error(`This board has more than ${MAX_ELEMENTS} elements. This app can open up to ${MAX_ELEMENTS}.`)
+    const id = /^[a-z0-9-]{1,64}$/.test(wanted) && !ids.has(wanted) ? wanted : uid()
+    ids.add(id)
+    pages.push({ id, name: str(page.name).trim() || `Page ${i + 1}`, elements: shaded(lit(sound(elements, { sizes, fonts }), colors), colors), groups, background: color(page.background, BACKGROUND) })
+  }
+  const [{ elements, groups, background }] = pages
+  return { elements, groups, background, colors, sizes, fonts, pages }
 }
 
 export function elementLabel(e: El): string {

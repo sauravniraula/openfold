@@ -1,5 +1,5 @@
 import { ChevronDown, ChevronRight, Eye, EyeOff, Component, Diamond, Folder, FolderOpen, FolderPlus, Frame, Image, Lock, LockOpen, Pencil, StickyNote, Type, Ungroup } from 'lucide-react'
-import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from 'react'
 import type { Board, BoardState } from './board'
 import { roleOf } from './components'
 import { isMenuKey, type MenuSpot } from './ContextMenu'
@@ -8,6 +8,7 @@ import { elementLabel, type El, type Group } from './model'
 import { LINE_ICONS, MASK_ICON, SHAPE_ICONS } from './shape-icons'
 import { panelInput, sameState } from './Toolbar'
 import { KindIcon } from '../components/icons'
+import { foldSection, usePanels } from '../lib/panels'
 
 const TYPE_ICONS = { sticky: StickyNote, text: Type, frame: Frame, draw: Pencil, image: Image }
 /** What a row draws in front of its name, as a plain value so rows stay memoized. */
@@ -21,6 +22,8 @@ function Glyph({ of, open }: { of: string; open: boolean | null }) {
 
 /** Row height in app.css. */
 const ROW = 28
+/** Height of the title in app.css. It stays while the rows scroll beneath it. */
+const HEAD = 38
 const INDENT = 12
 /** The list renders in blocks of rows, so scrolling rarely re-renders it. */
 const BLOCK = 10
@@ -81,16 +84,15 @@ interface Drag { ids: Set<string>; drop: Drop }
 
 interface RowProps {
   id: string; label: string; glyph: string; depth: number; position: number; siblings: number; open: boolean | null
-  /** `inside` is a row that is only selected through its folder. */
-  on: boolean; inside: boolean; locked: boolean; hidden: boolean; mask?: boolean; current: boolean; dragged: boolean; renaming: boolean; onRename: (id: string, name: string | null) => void
+  on: boolean; locked: boolean; hidden: boolean; mask?: boolean; current: boolean; dragged: boolean; renaming: boolean; onRename: (id: string, name: string | null) => void
 }
 
 /** Takes plain values, so moving an element on the canvas does not re-render its row. */
-const Row = memo(function Row({ id, label, glyph, depth, position, siblings, open, on, inside, locked, hidden, mask, current, dragged, renaming, onRename }: RowProps) {
+const Row = memo(function Row({ id, label, glyph, depth, position, siblings, open, on, locked, hidden, mask, current, dragged, renaming, onRename }: RowProps) {
   const tab = current ? 0 : -1
   return (
     <li
-      data-layer={id} className={`${inside ? 'inside' : on ? 'on' : ''} ${hidden ? 'dim' : ''}`} style={{ '--depth': depth, paddingLeft: 2 + depth * INDENT, opacity: dragged ? 0.5 : undefined } as React.CSSProperties}
+      data-layer={id} className={`${on ? 'on' : ''} ${hidden ? 'dim' : ''}`} style={{ '--depth': depth, paddingLeft: 2 + depth * INDENT, opacity: dragged ? 0.5 : undefined } as React.CSSProperties}
       role="treeitem" aria-label={mask ? `${label}, mask` : label} aria-level={depth + 1} aria-posinset={position} aria-setsize={siblings} aria-expanded={open ?? undefined} aria-selected={on} tabIndex={tab}
     >
       {open === null
@@ -118,7 +120,31 @@ const Row = memo(function Row({ id, label, glyph, depth, position, siblings, ope
 
 const rowOf = (t: EventTarget) => (t as Element).closest<HTMLElement>('[data-layer]')?.dataset.layer
 
+/** The title of a section of the sidebar, which folds it. The arrow always shows, so it is clear that it does. */
+export function SectionTitle({ name, folded, onFold }: { name: string; folded: boolean; onFold: (folded: boolean) => void }) {
+  return <h2><button aria-expanded={!folded} title={`${folded ? 'Show' : 'Hide'} ${name.toLowerCase()}`} onClick={() => onFold(!folded)}>{folded ? <ChevronRight size={13} /> : <ChevronDown size={13} />}{name}</button></h2>
+}
+
+/** While rows are dragged, holding them near the top or bottom edge scrolls the list, and Escape gives up. `y` is where the pointer is. */
+export function useRowDrag(dragging: boolean, panel: RefObject<HTMLElement | null>, on: { y: () => number | undefined; scrolled: () => void; cancel: () => void }, head = 0) {
+  const now = useRef(on)
+  now.current = on
+  useEffect(() => {
+    if (!dragging) return
+    const cancel = (e: KeyboardEvent) => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); now.current.cancel() } }
+    window.addEventListener('keydown', cancel, true)
+    let frame = requestAnimationFrame(function scroll() {
+      frame = requestAnimationFrame(scroll)
+      const p = panel.current!, box = p.getBoundingClientRect(), y = now.current.y() ?? box.top + box.height / 2, from = p.scrollTop
+      p.scrollTop += y < box.top + head + ROW ? -8 : y > box.bottom - ROW ? 8 : 0
+      if (p.scrollTop !== from) now.current.scrolled()
+    })
+    return () => { window.removeEventListener('keydown', cancel, true); cancelAnimationFrame(frame) }
+  }, [dragging, panel, head])
+}
+
 export const Layers = memo(function Layers({ board, state, onMenu }: { board: Board; state: BoardState; onMenu: (spot: MenuSpot) => void }) {
+  const folded = usePanels((s) => s.folded.layers)
   const panel = useRef<HTMLElement>(null), list = useRef<HTMLUListElement>(null)
   const [collapsed, setCollapsed] = useState<Set<string>>(new Set())
   const tree = useMemo(() => buildTree(state.elements, state.groups), [state.elements, state.groups])
@@ -142,6 +168,13 @@ export const Layers = memo(function Layers({ board, state, onMenu }: { board: Bo
   const renamedByKey = useRef(false)
 
   const isOn = (r: Item) => r.members.every((id) => selected.has(id))
+  /** Whether a row shows as selected. A folder does so for all that is in it, unless the only thing in it was picked here itself. */
+  const single = state.selection.join() === picked.current ? rows.find((r) => r.id === anchor.current) : undefined
+  const stands = (r: Item) => {
+    if (!isOn(r)) return false
+    const own = (f: Item) => single && f !== single && f.members.length === single.members.length && isInside(single, new Set([f.id]))
+    return !own(r) && !(r.parent && isOn(r.parent) && !own(r.parent))
+  }
   const rename = (id: string, byKey: boolean) => { renamedByKey.current = byKey; setRenaming(id) }
   const fold = (id: string, open: boolean) => setCollapsed((c) => { const next = new Set(c); if (open) next.delete(id); else next.add(id); return next })
 
@@ -162,16 +195,25 @@ export const Layers = memo(function Layers({ board, state, onMenu }: { board: Bo
     ro.observe(panel.current!)
     return () => ro.disconnect()
   }, [])
-  useLayoutEffect(measure, [rows.length])
+  useLayoutEffect(measure, [rows.length, folded])
 
-  const isVisible = (i: number) => { const y = listTop() + i * ROW; return y >= 0 && y + ROW <= panel.current!.clientHeight }
+  const isVisible = (i: number) => { const y = listTop() + i * ROW; return y >= HEAD && y + ROW <= panel.current!.clientHeight }
   const reveal = (i: number) => {
     const p = panel.current!
     if (i < 0 || !p.clientHeight || !list.current || isVisible(i)) return
     const y = listTop() + i * ROW
-    p.scrollTop += y < 0 ? y - ROW : y + ROW * 2 - p.clientHeight
+    p.scrollTop += y < HEAD ? y - HEAD - ROW : y + ROW * 2 - p.clientHeight
     measure()
   }
+
+  // Another page starts at its top, with nothing half done. The folders that were closed stay closed.
+  useLayoutEffect(() => {
+    setRenaming(null)
+    endDrag()
+    anchor.current = null
+    panel.current!.scrollTop = 0
+    measure()
+  }, [state.page])
 
   // Shows the selected layer after selecting on the canvas, unless part of the selection is already in view.
   const selectionKey = state.selection.join()
@@ -378,31 +420,16 @@ export const Layers = memo(function Layers({ board, state, onMenu }: { board: Bo
     if (ids) move(ids, dropAt(ids, e.clientX, e.clientY))
     endDrag()
   }
-  const dragging = !!drag
-  const retarget = useRef(() => {})
-  retarget.current = () => { const p = press.current; if (drag && p) setDrag({ ids: drag.ids, drop: dropAt(drag.ids, p.x, p.y) }) }
-  useEffect(() => {
-    if (!dragging) return
-    const cancel = (e: KeyboardEvent) => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); endDrag() } }
-    window.addEventListener('keydown', cancel, true)
-    // Holding a row near the top or bottom edge scrolls the list.
-    let frame = requestAnimationFrame(function scroll() {
-      frame = requestAnimationFrame(scroll)
-      const p = panel.current!, box = p.getBoundingClientRect(), y = press.current?.y ?? box.top + box.height / 2, from = p.scrollTop
-      p.scrollTop += y < box.top + ROW ? -8 : y > box.bottom - ROW ? 8 : 0
-      if (p.scrollTop !== from) retarget.current()
-    })
-    return () => { window.removeEventListener('keydown', cancel, true); cancelAnimationFrame(frame) }
-  }, [dragging])
+  useRowDrag(!!drag, panel, { y: () => press.current?.y, cancel: endDrag, scrolled: () => { const p = press.current; if (drag && p) setDrag({ ids: drag.ids, drop: dropAt(drag.ids, p.x, p.y) }) } }, HEAD)
 
   const mark = drag && { position: 'absolute', right: 4, boxSizing: 'border-box', pointerEvents: 'none' } as const
   return (
     <aside ref={panel} className="panel layers" aria-label="Layers" {...panelInput} onScroll={measure}>
       <div className="layers-head">
-        <h2>Layers</h2>
-        <button aria-label="New folder from selection" title="New folder from selection (⌘/Ctrl+G)" disabled={!state.elements.some((e) => selected.has(e.id) && !e.locked)} onClick={newFolder}><FolderPlus size={15} /></button>
+        <SectionTitle name="Layers" folded={folded} onFold={(v) => foldSection('layers', v)} />
+        {!folded && <button aria-label="New folder from selection" title="New folder from selection (⌘/Ctrl+G)" disabled={!state.elements.some((e) => selected.has(e.id) && !e.locked)} onClick={newFolder}><FolderPlus size={15} /></button>}
       </div>
-      {rows.length ? <div style={{ position: 'relative' }}>
+      {folded ? null : rows.length ? <div style={{ position: 'relative' }}>
         <ul
           ref={list} role="tree" aria-label="Layer order" aria-multiselectable style={{ height: rows.length * ROW, paddingTop: first * ROW }}
           onClick={onClick} onKeyDown={onKeyDown} onContextMenu={onContextMenu}
@@ -412,13 +439,13 @@ export const Layers = memo(function Layers({ board, state, onMenu }: { board: Bo
         >
           {shown.map((r) => <Row
             key={r.id} id={r.id} label={r.label} glyph={r.glyph} depth={r.depth} position={r.index + 1} siblings={siblingsOf(r.parent).length} open={r.children && !collapsed.has(r.id)}
-            on={isOn(r)} inside={!!r.parent && isOn(r.parent)} locked={r.locked} hidden={r.hidden} mask={r.mask} current={r.id === current} dragged={!!drag && isInside(r, drag.ids)} renaming={renaming === r.id} onRename={onRename}
+            on={stands(r)} locked={r.locked} hidden={r.hidden} mask={r.mask} current={r.id === current} dragged={!!drag && isInside(r, drag.ids)} renaming={renaming === r.id} onRename={onRename}
           />)}
         </ul>
         {drag && (drag.drop.line === null
           ? <div data-testid="layer-drop-folder" style={{ ...mark!, left: 2 + drag.drop.parent!.depth * INDENT, top: rows.indexOf(drag.drop.parent!) * ROW, height: ROW, borderRadius: 5, border: '2px solid var(--accent)' }} />
           : <div data-testid="layer-drop" style={{ ...mark!, left: 6 + (drag.drop.parent ? drag.drop.parent.depth + 1 : 0) * INDENT, top: drag.drop.line * ROW - 1, height: 2, borderRadius: 1, background: 'var(--accent)' }} />)}
-      </div> : <p className="muted">Nothing on this canvas yet.</p>}
+      </div> : <p className="muted">Nothing on this page yet.</p>}
     </aside>
   )
-}, sameState('elements', 'selection', 'groups'))
+}, sameState('elements', 'selection', 'groups', 'page'))

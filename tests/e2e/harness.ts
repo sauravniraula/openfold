@@ -205,10 +205,11 @@ export class Harness {
       // Like Tauri's `invoke`, a failing command rejects with its message as a string, not with an Error.
       const native = (name: string, ...args: unknown[]) =>
         (window as unknown as { __native: (n: string, a: unknown[]) => Promise<never> }).__native(name, args).catch((e: Error) => { throw e.message })
-      const hub = new EventTarget()
+      const hub = new EventTarget(), heard = new Set<string>()
       const on = (name: string) => (cb: (v: never) => void) => {
         const f = (e: Event) => cb((e as CustomEvent).detail as never)
         hub.addEventListener(name, f)
+        heard.add(name)
         return () => hub.removeEventListener(name, f)
       }
       const pixel = Uint8Array.from(atob('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=='), (c) => c.charCodeAt(0))
@@ -222,6 +223,7 @@ export class Harness {
       const waiting = new Map<number, (reply: unknown) => void>()
       let calls = 0
       Object.assign(window, {
+        __hears: (name: string) => heard.has(name),
         __emit: (name: string, detail: unknown) => hub.dispatchEvent(new CustomEvent(name, { detail })),
         __call: (name: string, args: unknown) => new Promise((done) => {
           const id = ++calls
@@ -276,6 +278,8 @@ export class Harness {
     // The first page of a run waits for Vite to bundle the dependencies.
     await expect(page.getByText('What are you making?')).toBeVisible({ timeout: 45_000 })
     await expect.poll(() => this.tools.length).toBeGreaterThan(0)
+    // The commands can be there before the window listens, and what is sent before that is lost.
+    await this.page.waitForFunction(() => (window as unknown as { __hears: (n: string) => boolean }).__hears('open-file'))
   }
 
   /** Starts the page again with a folder as its library and the sidebar showing. */

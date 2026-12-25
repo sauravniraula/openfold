@@ -135,15 +135,24 @@ export function TextEditor({ e, board }: { e: TextualEl; board: Board }) {
     root.focus({ preventScroll: true })
     place(root, { from: 0, to: now()?.text.length ?? 0 })
     // Runs as soon as editing ends rather than on unmount, which can come after the next element was added.
+    const { page } = board.get()
+    let ended = false
     const off = board.store.subscribe((s) => {
+      // A command can work on another page for a moment, and leaves everything here as it was.
+      if (s.page !== page) return
       if (s.editing?.id === id && s.editing.mode === 'text') return
       off()
+      ended = true
       if (s.textRange) board.set({ textRange: null })
       // Placing a new text box and typing into it is one undo step.
       if (fresh.current && alone.current && board.point() === latest.current) board.squash(start.current)
       dropEmpty(board, id, fresh.current)
     })
-    return off
+    return () => {
+      off()
+      // Another page was opened over it.
+      if (!ended && board.get().page !== page) board.onPage(page, () => dropEmpty(board, id, false))
+    }
   }, [board, id, now])
   useEffect(() => {
     const root = ref.current!

@@ -51,7 +51,7 @@ function addDoc(kind: DocKind, name: string, path: string | null, content: strin
     board.store.subscribe((s, was) => {
       const d = get().docs.find((x) => x.id === common.id), dirty = board.isDirty()
       if (d && d.dirty !== dirty) patch(common.id, { dirty })
-      if (s.elements !== was.elements || s.groups !== was.groups || s.background !== was.background || s.colors !== was.colors) saveSoon(common.id)
+      if (s.elements !== was.elements || s.groups !== was.groups || s.background !== was.background || s.colors !== was.colors || s.sizes !== was.sizes || s.fonts !== was.fonts || s.pages !== was.pages || (s.page === was.page && s.others !== was.others)) saveSoon(common.id)
     })
   } else {
     const text = content.replace(/\r\n?/g, '\n')

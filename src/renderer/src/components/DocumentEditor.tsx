@@ -208,14 +208,14 @@ export const HtmlPreview = memo(function HtmlPreview({ id, html: source, path = 
       const at = e.data?.canvasScroll
       if (!Array.isArray(at) || at.length !== 2 || !at.every(Number.isFinite)) return
       // Only the visible page counts, not the one loading behind it.
-      if (root.current!.querySelector('iframe')?.contentWindow === e.source) scroll.current = [at[0], at[1]]
+      if (root.current?.querySelector('iframe')?.contentWindow === e.source) scroll.current = [at[0], at[1]]
     }
     window.addEventListener('message', message)
     return () => window.removeEventListener('message', message)
   }, [])
   useEffect(() => {
     let before: HTMLElement | null = null
-    const focus = (e: FocusEvent) => { if (e.target instanceof HTMLElement && !root.current!.contains(e.target)) before = e.target }
+    const focus = (e: FocusEvent) => { if (e.target instanceof HTMLElement && !root.current?.contains(e.target)) before = e.target }
     // A page that focuses a field while it loads must not take the keyboard from the editor.
     // The app only sees that its window lost focus to the frame; a reader's own click has the pointer there.
     const blur = () => setTimeout(() => {

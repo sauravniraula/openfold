@@ -1,8 +1,9 @@
+import { Captions, MoveHorizontal, MoveVertical } from 'lucide-react'
 import type { Board } from './board'
+import { Pick, Toggle } from './controls'
 import { same } from './fields'
 import { canFill, FILL, isAuto, SIDES, SIZE, sizingOf, withSizing, type Sizing } from './layout'
 import type { El, FrameEl } from './model'
-import { byPointer } from './Toolbar'
 
 /** The title of frames, and the sizes that depend on the frame around an element, in the properties panel. */
 
@@ -19,28 +20,15 @@ export function SizeControls({ board, items, of }: { board: Board; items: El[]; 
     if (!items.length || (!hug && !fill)) return []
     const full = homes.some((f) => isAuto(f) && (f.layout.direction === 'vertical') === (k === 'h') && f.layout[SIZE[k]] === 'hug' && !f[FILL[k]])
     return [
-      <select key={k} aria-label={`${of} ${SIZE[k]}`} title={fill && full ? `The frame around this hugs its content, so it has no ${SIZE[k]} left to fill.` : undefined} value={same(items.map((e) => sizingOf(e, k))) ?? ''} onChange={(ev) => {
-        const to = ev.target.value as Sizing
-        board.patch(ids, (e) => withSizing(e, k, to), `size-${k}:${ids.join()}`)
-        ev.target.blur()
-      }}>
-        <option value="" hidden disabled>Mixed</option>
-        {([...(hug && !items.some((e) => e.source) ? ['hug'] : []), 'fixed', ...(fill ? ['fill'] : [])] as Sizing[]).map((v) => <option key={v} value={v} disabled={v === 'fill' && full}>{NAMES[v]} {SIZE[k]}</option>)}
-      </select>
+      <Pick key={k} label={`${of} ${SIZE[k]}`} icon={k === 'w' ? MoveHorizontal : MoveVertical} title={fill && full ? `The frame around this hugs its content, so it has no ${SIZE[k]} left to fill.` : `${k === 'w' ? 'Width' : 'Height'}: hug, fixed or fill`} value={same(items.map((e) => sizingOf(e, k))) ?? ''}
+        options={([...(hug && !items.some((e) => e.source) ? ['hug'] : []), 'fixed', ...(fill ? ['fill'] : [])] as Sizing[]).map((v) => [v, NAMES[v], v === 'fill' && full])} onChange={(to) => board.patch(ids, (e) => withSizing(e, k, to as Sizing), `size-${k}:${ids.join()}`)} />
     ]
   })
   return picks.length > 0 && <div className="grid2">{picks}</div>
 }
 
 export function TitleControl({ items, change }: { items: El[]; change: (name: string, fn: (e: El) => El) => void }) {
-  const frames = items.filter((e): e is FrameEl => e.type === 'frame'), on = frames.every((e) => !e.hideTitle)
+  const frames = items.filter((e): e is FrameEl => e.type === 'frame'), on = same(frames.map((e) => !e.hideTitle))
   if (!frames.length) return null
-  return (
-    <div className="checks">
-      <label><input type="checkbox" checked={on} ref={(el) => { if (el) el.indeterminate = !on && frames.some((e) => !e.hideTitle) }} onChange={(ev) => {
-        change('title', (e) => (e.type === 'frame' ? { ...e, hideTitle: on || undefined } : e))
-        if (byPointer()) ev.target.blur()
-      }} />Show title</label>
-    </div>
-  )
+  return <Toggle label="Show title" icon={Captions} on={on} onChange={(on) => change('title', (e) => (e.type === 'frame' ? { ...e, hideTitle: on ? undefined : true } : e))} />
 }

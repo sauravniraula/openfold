@@ -12,7 +12,12 @@ import type { El, FrameEl } from './model'
 export interface BoardColor { id: string; name: string; light: string; /** On dark frames. The light one is used when absent. */ dark?: string }
 export const SLOTS = ['fill', 'stroke', 'color'] as const
 export type Slot = (typeof SLOTS)[number]
-export type Refs = Partial<Record<Slot, string>>
+/** What a named size can be. `gap` and `padding` are those of auto layout. See values.ts. */
+export const SIZE_SLOTS = ['w', 'h', 'radius', 'strokeWidth', 'fontSize', 'gap', 'padding'] as const
+export type SizeSlot = (typeof SIZE_SLOTS)[number]
+export type VarSlot = SizeSlot | 'font'
+export const ALL_SLOTS = [...SLOTS, ...SIZE_SLOTS, 'font'] as const
+export type Refs = Partial<Record<Slot | VarSlot, string>>
 export const MAX_COLORS = 1000
 
 type Colored = { color: string; ref?: string }
@@ -23,11 +28,11 @@ const isNamed = (x: object) => !!(x as Partial<Colored>).ref
 /** Asked of every element in each step of a drag, so it makes no lists. */
 export const hasLinks = (e: El): boolean =>
   !!(e.refs || e.effects?.some(isNamed) || ('gradient' in e && e.gradient?.stops.some(isNamed)) || ('spans' in e && e.spans?.some(isNamed)) || ('strokes' in e && e.strokes?.some(isNamed)))
-/** The named colours an element uses. */
+/** The named colours, sizes and fonts an element uses. */
 export const linksOf = (e: El): string[] => [...Object.values(e.refs ?? {}), ...listsOf(e).flatMap((l) => l?.flatMap((x) => x.ref ?? []) ?? [])]
 
 /** Links that say something, or none. */
-const refsOf = (refs: Refs): Refs | undefined => { const all = SLOTS.flatMap((k) => (refs[k] ? [[k, refs[k]]] : [])); return all.length ? Object.fromEntries(all) : undefined }
+export const refsOf = (refs: Refs): Refs | undefined => { const all = ALL_SLOTS.flatMap((k) => (refs[k] ? [[k, refs[k]]] : [])); return all.length ? Object.fromEntries(all) : undefined }
 /** Gives a field a colour, linked or plain. */
 export const colored = <E extends El>(e: E, slot: Slot, color: string, ref?: string): E => ({ ...e, [slot]: color, refs: refsOf({ ...e.refs, [slot]: ref }) })
 
@@ -124,8 +129,8 @@ export function shaded(els: El[], colors: BoardColor[]): El[] {
   })
 }
 
-/** A name that no other colour has. Names are how MCP clients refer to colours. */
-export function freeName(colors: BoardColor[], name: string, except?: string): string {
+/** A name that no other colour, size or font in the list has. Names are how MCP clients refer to them. */
+export function freeName(colors: readonly { id: string; name: string }[], name: string, except?: string): string {
   const taken = new Set(colors.flatMap((c) => (c.id === except ? [] : [c.name.toLowerCase()]))), base = name.trim() || 'Color'
   let next = base
   for (let n = 2; taken.has(next.toLowerCase()); n++) next = `${base} ${n}`

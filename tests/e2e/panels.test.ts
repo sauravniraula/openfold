@@ -47,6 +47,7 @@ const ungroupButton = () => props().getByRole('button', { name: 'Ungroup', exact
 const on = () => page.locator('[data-layer][aria-selected=true]').evaluateAll((l) => l.map((e) => (e as HTMLElement).dataset.layer))
 const undo = () => page.keyboard.press('ControlOrMeta+z')
 const canUndo = () => page.getByLabel('Undo').isEnabled()
+const radio = (label: string, name: string) => props().getByRole('radiogroup', { name: label, exact: true }).getByRole('radio', { name })
 const type = async (f: Locator, v: string, key = 'Enter') => { await f.click(); await f.fill(v); await page.keyboard.press(key) }
 
 test('numeric fields commit, cancel, step and refuse bad input', async () => {
@@ -94,16 +95,16 @@ test('numeric fields commit, cancel, step and refuse bad input', async () => {
 
 test('every element type offers the controls that work on it', async () => {
   await open(EVERY)
-  const groups = () => props().getByRole('group').evaluateAll((g) => g.map((e) => e.getAttribute('aria-label')))
-  const fields = () => props().locator('input[inputmode=decimal]').evaluateAll((g) => g.map((e) => e.getAttribute('aria-label')))
+  const groups = () => props().locator('[role=group], [role=radiogroup]').evaluateAll((g) => g.map((e) => e.getAttribute('aria-label')))
+  const fields = () => props().locator('input[inputmode=decimal]').evaluateAll((g) => g.map((e) => e.getAttribute('aria-label')).filter((n) => n !== 'Opacity'))
   const letters = ['Text size', 'Text weight', 'Line height', 'Letter spacing', 'Maximum lines'], step: Record<string, number> = { 'Text weight': 100, 'Line height': 0.05, 'Letter spacing': 0.5 }
   const at = ['X', 'Y', 'Width', 'Height', 'Rotation'], arrange = 'Flip, rotate and match size'
   const expected: Record<string, [string[], string[]]> = {
-    frame: [[arrange, 'Fill', 'Stroke'], [...at, 'Radius', 'Stroke width']],
-    rect: [[arrange, 'Fill', 'Stroke', 'Text'], [...at, 'Radius', 'Stroke width', ...letters]],
+    frame: [[arrange, 'Fill', 'Fill type', 'Theme', 'Stroke', 'Stroke position', 'Stroke style'], [...at, 'Radius', 'Stroke width']],
+    rect: [[arrange, 'Fill', 'Fill type', 'Stroke', 'Stroke position', 'Stroke style', 'Text'], [...at, 'Radius', 'Stroke width', ...letters]],
     sticky: [[arrange, 'Fill', 'Text'], [...at, ...letters]],
     text: [[arrange, 'Text'], ['X', 'Y', 'Width', 'Rotation', ...letters]],
-    line: [[arrange, 'Stroke', 'Line route'], ['Stroke width']],
+    line: [[arrange, 'Stroke', 'Stroke style', 'Line ends', 'Line corners', 'Line route'], ['Stroke width']],
     draw: [[arrange, 'Stroke'], [...at, 'Stroke width']],
     image: [[arrange, 'Image'], [...at, 'Radius']],
     doc: [[arrange], at]
@@ -118,9 +119,9 @@ test('every element type offers the controls that work on it', async () => {
       await expect(input).toHaveValue(String(Math.round((before + (step[name] ?? 1)) * 100) / 100))
       await page.keyboard.press('Enter')
     }
-    await props().getByLabel('Opacity').focus()
-    await page.keyboard.press('ArrowLeft')
-    await expect(props().getByRole('heading', { name: 'Opacity 99%' })).toBeVisible()
+    await field('Opacity').focus()
+    await page.keyboard.press('ArrowDown')
+    await expect(field('Opacity')).toHaveValue('99')
     await page.screenshot({ path: join(out, `type-${id}.png`) })
   }
 
@@ -138,7 +139,7 @@ test('every element type offers the controls that work on it', async () => {
   await expect(field('Stroke width')).toHaveValue('0.5')
   await page.getByLabel('Start arrow').click()
   await page.getByLabel('End arrow').click()
-  await props().getByLabel('Stroke style').selectOption('dotted')
+  await radio('Stroke style', 'Dotted').click()
   expect(await el('line')).toMatchObject({ startArrow: true, endArrow: false, dash: 'dotted' })
 })
 
@@ -230,30 +231,20 @@ test('locked elements cannot be changed, and the rest of a selection can', async
   expect([free.x, !!free.locked]).toEqual([7, false])
 })
 
-test('a slider or colour picker drag is one undo step', async () => {
+test('a colour picker drag is one undo step, and so is each opacity', async () => {
   await open([rect('a')])
   await row('a').click()
-  const slider = props().getByLabel('Opacity')
-  await slider.scrollIntoViewIfNeeded()
-  const b = (await slider.boundingBox())!
-  const pull = async (from: number, to: number) => {
-    await page.mouse.move(b.x + b.width * from, b.y + b.height / 2)
-    await page.mouse.down()
-    await page.mouse.move(b.x + b.width * (from + to) / 2, b.y + b.height / 2, { steps: 3 })
-    // Longer than the window in which the board merges changes by itself.
-    await page.waitForTimeout(900)
-    await page.mouse.move(b.x + b.width * to, b.y + b.height / 2, { steps: 3 })
-    await page.mouse.up()
-  }
-  await pull(0.97, 0.6)
-  const first = await slider.inputValue()
-  await pull(0.6, 0.3)
-  expect(Number(await slider.inputValue())).toBeLessThan(Number(first))
-  // The slider gave the keyboard back, so undo works without clicking the canvas first.
+  const opacity = field('Opacity')
+  await type(opacity, '60')
+  // Longer than the window in which the board merges changes by itself.
+  await page.waitForTimeout(900)
+  await type(opacity, '3')
+  await expect(opacity).toHaveValue('5')
+  // The field gave the keyboard back, so undo works without clicking the canvas first.
   await undo()
-  await expect(slider).toHaveValue(first)
+  await expect(opacity).toHaveValue('60')
   await undo()
-  await expect(slider).toHaveValue('100')
+  await expect(opacity).toHaveValue('100')
   expect(await canUndo()).toBe(false)
 
   await openColor('Fill')
@@ -290,9 +281,9 @@ test('a slider or colour picker drag is one undo step', async () => {
   await openColor('Fill')
   const hex = field('Fill hex')
   await type(hex, 'ABC')
-  await expect(hex).toHaveValue('#aabbcc')
+  await expect(hex).toHaveValue('aabbcc')
   await type(hex, 'reddish')
-  await expect(hex).toHaveValue('#aabbcc')
+  await expect(hex).toHaveValue('aabbcc')
   await type(hex, '#D93A34')
   await expect(props().getByLabel('Fill #d93a34')).toHaveAttribute('aria-pressed', 'true')
 })
@@ -398,23 +389,23 @@ test('a dragged row lands where it is released, even before the last move is dra
 
 test('renames, locks and hides layers without taking canvas shortcuts', async () => {
   await open([rect('a'), { ...EVERY[7], id: 'doc' }])
-  await row('a').locator('span[title]').dblclick()
+  await row('a').locator('.name').dblclick()
   const name = page.getByLabel('Layer name')
   await name.fill('Box')
   await page.keyboard.press('Escape')
   await expect(row('a')).toHaveText('a')
-  await row('a').locator('span[title]').dblclick()
+  await row('a').locator('.name').dblclick()
   await page.keyboard.type('Box')
   await page.keyboard.press('Enter')
   await expect(row('a')).toHaveText('Box')
   await page.keyboard.press('ArrowRight')
   expect(await el('a')).toMatchObject({ name: 'Box', x: 1 })
   // Clearing a name returns to the automatic one; a document keeps its title.
-  await row('a').locator('span[title]').dblclick()
+  await row('a').locator('.name').dblclick()
   await name.fill('')
   await page.keyboard.press('Enter')
   await expect(row('a')).toHaveText('Rectangle')
-  await row('doc').locator('span[title]').dblclick()
+  await row('doc').locator('.name').dblclick()
   await name.fill(' ')
   await row('a').click()
   await expect(row('doc')).toHaveText('Plan')
@@ -503,11 +494,15 @@ test('folders nest, collapse and act on everything inside', async () => {
   expect(await shape()).toEqual(['0 top', '0 outer', '1 a', '1 inner', '2 b', '2 c', '1 d', '0 low'])
   await page.screenshot({ path: join(out, 'tree.png') })
   await row('inner').click()
-  expect(await on()).toEqual(['inner', 'b', 'c'])
+  // The folder is one thing, so nothing in it is marked.
+  expect(await on()).toEqual(['inner'])
   await expect(props().getByRole('heading', { name: '2 selected' })).toBeVisible()
   await expect(ungroupButton()).toHaveCount(1)
   await expect(groupButton()).toHaveCount(0)
+  await expect(row('b')).toHaveCSS('font-weight', '400')
+  await expect(row('b')).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)')
   await row('a').click({ modifiers: ['ControlOrMeta'] })
+  expect(await on()).toEqual(['a', 'inner'])
   await row('inner').click({ modifiers: ['ControlOrMeta'] })
   expect(await on()).toEqual(['a'])
 
@@ -520,7 +515,7 @@ test('folders nest, collapse and act on everything inside', async () => {
   await expect(row('outer').getByLabel('Lock')).toHaveCount(1)
   await row('inner').getByLabel('Unlock').click()
 
-  await row('inner').locator('span[title]').dblclick()
+  await row('inner').locator('.name').dblclick()
   await page.keyboard.type('Buttons')
   await page.keyboard.press('Enter')
   await expect(row('inner')).toHaveText('Buttons')
@@ -534,6 +529,22 @@ test('folders nest, collapse and act on everything inside', async () => {
   const b = (await page.locator('[data-element=b]').boundingBox())!
   await page.mouse.dblclick(b.x + 50, b.y + 40)
   await expect(row('b')).toBeVisible()
+})
+
+test('the only thing in a folder can be told apart from the folder', async () => {
+  await open([rect('a', 0, 0, { groupId: 'g' }), rect('b', 200)], [{ id: 'g', name: 'Lone' }])
+  await row('g').click()
+  expect(await on()).toEqual(['g'])
+  await page.locator('[data-layer=g]').focus()
+  await page.keyboard.press('ArrowDown')
+  expect(await on()).toEqual(['a'])
+  await page.keyboard.press('ArrowUp')
+  expect(await on()).toEqual(['g'])
+  await row('a').click()
+  expect(await on()).toEqual(['a'])
+  await page.getByTestId('canvas').click({ position: { x: 20, y: 300 } })
+  await page.locator('[data-element=a]').click()
+  expect(await on()).toEqual(['g'])
 })
 
 test('dragging moves rows into, within and out of folders', async () => {
@@ -644,7 +655,7 @@ test('style of new elements, and how the panels look', async () => {
   await openColor('Fill')
   await props().getByLabel('Fill none').click()
   await type(field('Stroke width'), '6')
-  await props().getByLabel('Stroke style').selectOption('dashed')
+  await radio('Stroke style', 'Dashed').click()
   await page.screenshot({ path: join(out, 'new-style.png') })
   const c = (await page.getByTestId('canvas').boundingBox())!
   await page.mouse.move(c.x + 30, c.y + 600)

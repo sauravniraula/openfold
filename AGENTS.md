@@ -21,6 +21,7 @@ Interface (`src/`):
 | `src/renderer/src/components/` | Code editor and previews, folder sidebar, start screen, MCP settings and approval |
 | `src/renderer/src/canvas/model.ts` | Element types and the board file format |
 | `src/renderer/src/canvas/board.ts` | Board state, history, selection, commands |
+| `src/renderer/src/canvas/select.ts` | What a click and a double-click select: the outermost folder or frame, then one level further in |
 | `src/renderer/src/canvas/follow.ts`, `steps.ts` | What follows from a change (connectors, components, auto layout); the same for one step of a drag, with only the elements it concerns |
 | `src/renderer/src/canvas/geometry.ts` | Hit testing, resizing, rotation, connectors |
 | `src/renderer/src/canvas/{outline,curves,route,pen,fit}.ts` | Shape outlines, curves, elbow connectors, pen paths, freehand strokes |
@@ -28,6 +29,11 @@ Interface (`src/`):
 | `src/renderer/src/canvas/svg.ts` | Element to SVG markup, text wrapping |
 | `src/renderer/src/canvas/text.ts` | Parts of a text with a style of their own |
 | `src/renderer/src/canvas/colors.ts` | Named colours with light and dark values |
+| `src/renderer/src/canvas/values.ts` | Named sizes and fonts, and what follows them |
+| `src/renderer/src/canvas/mains.ts` | Main components on other pages, lent to the page that is worked out |
+| `src/renderer/src/canvas/Pages.tsx`, `Layers.tsx` | The sidebar of a board: its pages, and the layers of the open one |
+| `src/renderer/src/canvas/Variables.tsx` | Lists and editor of the variables: named colours, sizes and fonts |
+| `src/renderer/src/canvas/controls.tsx`, `fields.tsx` | The small controls of the properties panel, and fields that can follow a variable |
 | `src/renderer/src/canvas/variants.ts` | Variants of a component, switching instances |
 | `src/renderer/src/canvas/{mask,images}.ts` | Masks and frames that clip; how pictures fill their box |
 | `src/renderer/src/canvas/svg-shapes.ts`, `svg-import.ts` | SVG markup to elements; reading markup that nobody checked |
@@ -65,6 +71,9 @@ Native core (`src-tauri/src/`):
 - SVG files use an ordinary font instead of the system font, which browsers draw wider inside an SVG image. PNG and PDF use the font on screen.
 - Element DOM order is stable (sorted by id) and stacking uses `z-index`; moving an iframe in the DOM reloads it.
 - The board has no bounds. Do not clamp coordinates.
+- `elements`, `groups` and `background` of a board are those of the open page; the others are in `others`. Ids are unique on the whole board. Work on a page that is not open goes through `board.onPage`, so the person's view stays.
+- An element keeps the plain value of everything that follows a variable, with the id of the variable in `refs`. A link holds only while the two agree, so code that sets a value needs to know nothing about variables.
+- A board with one page is written as it was before there were pages. One with several has file version 2, which older versions refuse instead of dropping pages.
 - The interface is black, white and neutral grey, without tints. Magenta is only for snapping.
 
 ## Checks

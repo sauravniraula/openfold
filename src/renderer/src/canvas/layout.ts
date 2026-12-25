@@ -291,10 +291,16 @@ export function movedBy(a: El, b: El, d: Pt): boolean {
 
 /** Elements that are new or were moved between two states. */
 export function moversOf(prev: El[], next: El[]): Set<string> {
-  const old = new Map(prev.map((e) => [e.id, e])), out = new Set<string>()
+  const old = new Map(prev.map((e) => [e.id, e])), out = new Set<string>(), fresh = new Map(next.flatMap((e) => (old.has(e.id) ? [] : [[e.id, e] as const])))
+  // What is new and was put into a frame by its id, or is in something that was, belongs there wherever it lies until it is arranged.
+  const given = (e: El) => {
+    const seen = new Set<string>()
+    for (let f = fresh.get(e.frameId ?? ''); f && !seen.has(f.id); f = fresh.get(e.frameId ?? '')) { seen.add(f.id); e = f }
+    return !!e.frameId
+  }
   for (const e of next) {
     const p = old.get(e.id)
-    if (p === e) continue
+    if (p === e || (!p && given(e))) continue
     const d = p && shiftOf(p, e)
     if (!d || Math.abs(d.x) > EPS || Math.abs(d.y) > EPS || (e.type === 'frame' && Math.abs(e.rotation - p.rotation) > EPS)) out.add(e.id)
   }

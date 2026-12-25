@@ -4,7 +4,7 @@ Openpleat is a desktop editor for three kinds of document:
 
 - **Markdown** (`.md`, `.markdown`), written beside a live preview.
 - **HTML** (`.html`, `.htm`), edited and run side by side. Pages run in an isolated frame with no access to the app or your files.
-- **Boards** (`.board`), edgeless canvases for shapes, curves, connectors, pen paths, freehand drawing, text, sticky notes, frames and images. Frames can arrange what is on them (auto layout), and components have variants, and instances that follow every change. Colours can be named and have a light and a dark value. Live Markdown and HTML documents can sit on a board too.
+- **Boards** (`.board`), edgeless canvases for shapes, curves, connectors, pen paths, freehand drawing, text, sticky notes, frames and images. Frames can arrange what is on them (auto layout), and components have variants, and instances that follow every change. A board can have several pages. Colours, sizes and fonts can be named, and whatever uses a name follows it on every page; colours also have a light and a dark value. Live Markdown and HTML documents can sit on a board too.
 
 Documents open in tabs. Changes are saved by themselves about a second after you stop; File > Auto Save turns that off. A dot marks changes that are not saved yet, and Openpleat asks before closing anything that has them. It never saves by itself over a file that another app has changed, moved or deleted. Files can be opened from the start screen, the + menu or by dropping them on the window. The window follows the system's light or dark setting; documents and boards keep their own colours.
 
@@ -84,6 +84,8 @@ Once an app is connected, **Connect an app** in the same dialog shows the steps 
 
 To show an AI app what you mean, select it on the board and say "this". Or right-click it, choose **Copy for AI** (⇧⌘C) and paste into the chat: that names the board, the elements and their ids, so it also works later or for several things at once.
 
+The server also teaches AI apps to build boards the way a designer does: a page per subject, a frame per screen, named layers, variables, components and auto layout. They get the short version when they connect and look up the rest with `get_design_guide`. In apps that support MCP prompts, `design_board` starts a design that way.
+
 **Always running** starts Openpleat at login without a window and keeps it in the menu bar when you close the window, so the server is always available.
 
 The server is off until you switch it on, only answers on this computer, and only lets in apps you have allowed, using OAuth. An app you allow can open and save documents anywhere your account can. You can disconnect it in the same dialog. Apps that can only return to their own link type, such as `cursor://`, cannot sign in.
@@ -96,7 +98,7 @@ On Windows and Linux, use Ctrl where macOS uses ⌘ and Alt where it uses ⌥.
 | --- | --- |
 | New canvas, Markdown, HTML | ⌘N, ⇧⌘M, ⇧⌘H |
 | Open | ⌘O |
-| Show or hide the sidebar, layers, properties | ⌘\, ⌥⌘L, ⌥⌘P |
+| Show or hide the sidebar, pages and layers, properties | ⌘\, ⌥⌘L, ⌥⌘P |
 | In the sidebar: rename, trash, cut and paste to move | F2, ⌘⌫, ⌘X and ⌘V |
 | Save, save as | ⌘S, ⇧⌘S |
 | Export as PDF | ⇧⌘E |
@@ -128,6 +130,8 @@ With a tab focused, the arrow keys, Home and End move between tabs and Delete cl
 | Copy while dragging | ⌥ and drag |
 | Skip snapping | Hold ⌘ |
 | Keep proportions, or turn in steps of 15° | Hold ⇧ |
+| Go into a group or frame, and back out | Double-click or Enter, ⇧Enter |
+| Select the element under the pointer, however deep | ⌘ and click |
 | Edit text or a document | Enter or double-click |
 | Edit the points of a path, or of a shape | Double-click a path; Edit points for a shape |
 | Bend a side, add a point | Drag the side, click the side |

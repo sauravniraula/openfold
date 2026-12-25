@@ -1,11 +1,11 @@
 import type { Board } from '../../canvas/board'
-import { canHold, instanceAt, sizedFrame } from '../../canvas/components'
+import { canHold, instanceAt } from '../../canvas/components'
 import { FILL, withSizing } from '../../canvas/layout'
 import { ALIGNS, DIRECTIONS, DISTRIBUTIONS, MAX_SPACE, NEW_LAYOUT, SIZINGS, type AutoLayout, type Override } from '../../canvas/links'
 import type { El, Group } from '../../canvas/model'
 import { variantName, variantsOf } from '../../canvas/variants'
 import { acting, idList, tracked } from './context'
-import { choice, flag, number, object, text, type Schema } from './schema'
+import { choice, flag, number, object, size, text, type Schema } from './schema'
 
 /** Auto layout and components in the fields and actions a client uses. */
 
@@ -13,8 +13,8 @@ export interface LayoutFields extends Partial<Omit<AutoLayout, 'padding'>> { pad
 export interface LinkFields { layout?: LayoutFields | null; in_frame?: string; fill_width?: boolean; fill_height?: boolean }
 
 const settings = object({
-  direction: choice('Which way the children follow each other. vertical when new.', DIRECTIONS), gap: number('Space between children, 10 when new.', 0, MAX_SPACE),
-  padding: { type: ['number', 'array'], description: 'Space inside the edges, 16 when new: one number, or [top, right, bottom, left].', minimum: 0, maximum: MAX_SPACE, items: number('Padding.', 0, MAX_SPACE), minItems: 4, maxItems: 4 },
+  direction: choice('Which way the children follow each other. vertical when new.', DIRECTIONS), gap: size('Space between children, 10 when new.', 0, MAX_SPACE),
+  padding: { ...size('Space inside the edges, 16 when new: one number, or [top, right, bottom, left].', 0, MAX_SPACE), type: ['number', 'array', 'string'], items: number('Padding.', 0, MAX_SPACE), minItems: 4, maxItems: 4 },
   align: choice('Placement across the direction.', ALIGNS), distribute: choice('Placement along the direction. space-between ignores gap and spreads the children over the frame.', DISTRIBUTIONS),
   width: choice('hug makes the frame as wide as its content. fixed keeps its width. Giving the frame a width sets fixed.', SIZINGS), height: choice('The same for the height.', SIZINGS)
 })
@@ -67,7 +67,7 @@ const OWN_SIZE = 'Only an instance of a component that is one frame with layout 
 export function checkPart(board: Board, e: El, f: object, at: string) {
   const fixed = e.source ? Object.keys(f).filter((k) => FIXED.includes(k)) : []
   if (!fixed.length) return
-  const k = sizedFrame(board.get(), [e]) ? fixed.find((k) => !SIZES.includes(k)) : fixed[0]
+  const k = board.sized([e]) ? fixed.find((k) => !SIZES.includes(k)) : fixed[0]
   if (k) throw new Error(`${at}.${k}: "${e.id}" is part of an instance, whose place, size and outline follow the main component. ${SIZES.includes(k) ? `${OWN_SIZE} ` : ''}${HOW}`)
 }
 /** Refuses to turn instances, to scale those that cannot have a size of their own, and to move only some of their parts. */
@@ -76,12 +76,12 @@ export function checkTransform(board: Board, ids: string[], a: { width?: number;
   const touched = new Set(parts.flatMap((e) => (on.has(e.id) ? [instance(e.groupId)?.id] : [])))
   if (!touched.size) return
   const sizes = a.width !== undefined || a.height !== undefined
-  if (a.rotate_by || (sizes && !sizedFrame(board.get(), elements.filter((e) => on.has(e.id))))) throw new Error(`ids: an instance has the size and angle of its main component. ${sizes ? `${OWN_SIZE} ` : ''}${HOW}`)
+  if (a.rotate_by || (sizes && !board.sized(elements.filter((e) => on.has(e.id))))) throw new Error(`ids: an instance has the size and angle of its main component. ${sizes ? `${OWN_SIZE} ` : ''}${HOW}`)
   if (parts.some((e) => !on.has(e.id) && !e.locked && touched.has(instance(e.groupId)?.id))) throw new Error(`ids: this is only a part of an instance. Give the id of the instance, which is a folder. ${HOW}`)
 }
 /** Refuses to put something into an instance, or a component into itself. */
 export function checkFolder(board: Board, ids: string[], folder: string | null) {
-  const { groups } = board.get()
+  const groups = board.allGroups()
   if (!folder || canHold(groups, folder, ids)) return
   throw new Error(instanceAt(groups)(folder) ? `folder: "${folder}" is or is in an instance, which only has what its main component has.` : `folder: "${folder}" belongs to a component, and the moved folders have an instance of it. A component cannot contain itself.`)
 }
@@ -110,7 +110,7 @@ const ACTIONS: Record<string, (b: Board, ids: string[], variant?: string) => obj
   },
   switch_variant: (b, _ids, variant) => {
     if (variant === undefined) throw new Error('variant is required for action switch_variant.')
-    const { groups } = b.get(), instances = b.instances()
+    const groups = b.allGroups(), instances = b.instances()
     if (!instances.length) throw new Error('ids: switch_variant needs an instance.')
     // Looked up for all of them first, so that nothing changes when one does not have it.
     const to = instances.map((g) => {

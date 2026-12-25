@@ -60,7 +60,8 @@ The window, tab bar, layers, properties and workspace are one flat, neutral surf
 | `.row` | Icon actions. `<i>` separates groups, 8 icons fit in a line |
 | `.num` | Filled number field with its label inside |
 | `.color` | Name on the left, `.color-value` on the right, which opens `.color-popup` |
-| `.tree`, `.layers` | Rows with hairlines per level. Set `--depth`. In layers, `.on` is what was picked and `.inside` what comes with it |
+| `.tree`, `.layers` | Rows with hairlines per level. Set `--depth`. In layers, `.on` is what was picked; what is in a selected folder looks as always |
+| `.pages`, `.page-section`, `.page` | Left panel of a board: the pages, and below them the layers of the open one. The open page is lifted like the active tab. Titles fold their section |
 | `.workspace`, `.workspace-head`, `.workspace-state` | Sidebar content, its title row, and its empty and error text |
 | `.kinds`, `.recent` | Start screen: what to make, one row for each kind with its shortcut, then recent files or how to begin. No drawings anywhere on it, also when nothing is there yet: icons and words say it |
 | `.segmented` | View switch. Words disappear in a small document area; the names stay |

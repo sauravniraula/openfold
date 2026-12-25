@@ -448,7 +448,7 @@ fn menu(app: &AppHandle) -> tauri::Result<Menu<Wry>> {
     for (name, label) in [("system", "Use System Theme"), ("light", "Light"), ("dark", "Dark")] {
         themes.push((name, CheckMenuItemBuilder::with_id(format!("theme-{name}"), label).checked(name == "system").build(app)?));
     }
-    let panels = SubmenuBuilder::new(app, "View").items(&[&item("Show or Hide Sidebar", "toggle-sidebar", "CmdOrCtrl+Backslash")?, &item("Show or Hide Layers", "toggle-layers", "CmdOrCtrl+Alt+L")?, &item("Show or Hide Properties", "toggle-properties", "CmdOrCtrl+Alt+P")?]);
+    let panels = SubmenuBuilder::new(app, "View").items(&[&item("Show or Hide Sidebar", "toggle-sidebar", "CmdOrCtrl+Backslash")?, &item("Show or Hide Pages and Layers", "toggle-layers", "CmdOrCtrl+Alt+L")?, &item("Show or Hide Properties", "toggle-properties", "CmdOrCtrl+Alt+P")?]);
     let view = themes.iter().fold(panels.separator(), |menu, (_, item)| menu.item(item)).build()?;
     app.manage(ThemeItems(themes));
     let window = SubmenuBuilder::new(app, "Window").minimize().maximize().fullscreen().build()?;

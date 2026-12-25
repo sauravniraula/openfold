@@ -9,22 +9,23 @@ import { openFile, toast } from '../lib/docs'
 import { copyForAi } from '../lib/selection'
 import { withFrameContents, type Board, type BoardState, type Camera, type Editing } from './board'
 import { bendPoint, bendTo, bounds, boxFromPoints, center, containsPt, corners, distToSegment, hit, intersects, lineWith, nearestAnchor, oddAnchors, onLine, outlines, resizeBox, resizeRotated, rotate, scaleInto, translate, union, withRoute, type Handle } from './geometry'
-import { sizedFrame } from './components'
 import { ContextMenu, isMenuKey, shortcut, type MenuSpot } from './ContextMenu'
 import { ElementView } from './ElementView'
 import { Inspector } from './Inspector'
-import { Layers } from './Layers'
 import { movedBy, shiftOf } from './layout'
 import { masksOf } from './mask'
+import { clicked, entered, inside, outside } from './select'
 import { FRAME_LINE, SHAPES, uid, type Bind, type Box, type DocEl, type El, type LineEl, type PathPt, type Pt, type ShapeKind, type Tool } from './model'
 import { angleStep } from './outline'
 import { Overlay } from './Overlay'
+import { Pages } from './Pages'
 import { createPictures, lookAt } from './pictures'
 import { dragTarget, finishPen, nudgeAt, pullHandles, readTarget, removeAt, toggleAt } from './pen'
 import { pasteSvg, shapeKey } from './ShapeControls'
 import { GRID, snapAngle, snapMove, snapPoint, snapSpot, type Guide, type SnapOpts, type Turned } from './snap'
 import { backdropBlur, LINE_HEIGHT, measureText, refit, textHeight } from './svg'
 import { Toolbar, ZoomBar } from './Toolbar'
+import { VariableEditor } from './Variables'
 
 /** The parts of a pointer event a gesture needs, so it can be replayed when a key or the camera changes. */
 interface Targets { camera: Camera; exclude: Set<string>; elements: El[]; boxes: Box[]; spots: Pt[] }
@@ -193,10 +194,10 @@ const ToolPanel = memo(function ToolPanel({ board }: { board: Board }) {
   const addDoc = (kind: 'markdown' | 'html') => { board.add([makeDoc(kind, viewCenter())]); board.set({ tool: 'select' }) }
   return <Toolbar board={board} state={useQuiet(board)} onDoc={addDoc} onFiles={(f) => void addFiles(board, f, viewCenter())} />
 })
-/** The list waits for a drag to finish; dragging changes neither names nor order. */
+/** The lists wait for a drag to finish; dragging changes neither names nor order. */
 const LayersPanel = memo(function LayersPanel({ board, paused, onMenu }: { board: Board; paused: boolean; onMenu: (spot: MenuSpot) => void }) {
-  useStore(board.store, useShallow((s) => (paused ? null : { elements: s.elements, groups: s.groups, selection: s.selection, background: s.background })))
-  return <Layers board={board} state={board.get()} onMenu={onMenu} />
+  useStore(board.store, useShallow((s) => (paused ? null : { elements: s.elements, groups: s.groups, selection: s.selection, pages: s.pages, page: s.page })))
+  return <Pages board={board} state={board.get()} onMenu={onMenu} />
 })
 
 /**
@@ -260,15 +261,15 @@ function Edge({ of: panel }: { of: Panel }) {
     <span ref={ref} hidden />
     <PanelEdge
       className={`panel-edge ${panel}-edge`} label={layers ? 'Layers width' : 'Properties width'} panel={layers ? 'left' : 'right'} width={width} limits={LIMITS[panel]}
-      measure={() => ref.current!.closest('.canvas-layout')!.querySelector<HTMLElement>(layers ? '.layers' : '.inspector')!.offsetWidth}
+      measure={() => ref.current!.closest('.canvas-layout')!.querySelector<HTMLElement>(layers ? '.pages' : '.inspector')!.offsetWidth}
       onResize={(w) => resizePanel(panel, w)} onFold={(folded) => showPanel(panel, !folded)}
     />
   </>
 }
 
 export const CanvasView = memo(function CanvasView({ board, active }: { board: Board; active: boolean }) {
-  const { elements, groups, tool, editing, background, expanded: expandedId, sized } = useStore(board.store, useShallow((s) => ({
-    elements: s.elements, groups: s.groups, tool: s.tool, editing: s.editing, background: s.background, expanded: s.expanded, sized: s.viewport.w > 0
+  const { page, elements, groups, tool, editing, background, expanded: expandedId, sized } = useStore(board.store, useShallow((s) => ({
+    page: s.page, elements: s.elements, groups: s.groups, tool: s.tool, editing: s.editing, background: s.background, expanded: s.expanded, sized: s.viewport.w > 0
   })))
   const area = useStore(board.store, useShallow(mountedArea))
   const root = useRef<HTMLDivElement>(null)
@@ -318,14 +319,8 @@ export const CanvasView = memo(function CanvasView({ board, active }: { board: B
     const hits = elements.filter((e) => !e.hidden && !!e.locked === locked && masks.shows(e, p) && hit(e, p, e.type === 'line' || e.type === 'draw' || (e.type === 'path' && !e.closed) ? tol : 0)).reverse()
     return hits.find((e) => !isHollow(e) || onOutline(e, p, tol)) ?? hits[0] ?? null
   }
-  /** A click selects the whole group, or just the element once the user is working inside that group. */
-  const clickIds = (e: El): string[] => {
-    if (!e.groupId) return [e.id]
-    const { elements, selection } = board.get(), sel = new Set(selection)
-    const members = elements.filter((x) => x.groupId === e.groupId && !x.locked && !x.hidden)
-    const inside = members.some((m) => sel.has(m.id)) && !members.every((m) => sel.has(m.id))
-    return inside ? [e.id] : board.expandGroups([e.id])
-  }
+  /** A click selects the outermost folder or frame, or something next to what is selected. `deep` goes straight to the element. */
+  const clickIds = (e: El, deep = false): string[] => (deep ? [e.id] : clicked(board.get(), e))
 
   /** Every step rebuilds the board from how it was before the gesture, as one undo step. */
   function write(g: Gesture, fn: (before: El[]) => El[], held?: ReadonlySet<string>) {
@@ -481,7 +476,7 @@ export const CanvasView = memo(function CanvasView({ board, active }: { board: B
     if (tool === 'select') {
       const target = pick(p)
       if (!target) return void begin({ type: 'marquee', start: p, base: e.shiftKey ? s.selection : [], clear: !e.shiftKey })
-      const ids = clickIds(target), already = s.selection.includes(target.id)
+      const ids = clickIds(target, e.metaKey), already = s.selection.includes(target.id)
       if (!already) board.select(e.shiftKey ? [...s.selection, ...ids] : ids)
       // What a press on something already selected means is only known on release: a click or a drag.
       const click = already ? (e.shiftKey ? s.selection.filter((id) => !ids.includes(id)) : ids) : null
@@ -513,7 +508,7 @@ export const CanvasView = memo(function CanvasView({ board, active }: { board: B
 
   function grabHandle(handle: string, p: Pt, begin: (a: Action) => Gesture) {
     // The size and angle of the parts of an instance follow from its main component, except for a frame that holds them all.
-    const free = board.selected().filter((x) => !x.locked), own = sizedFrame(board.get(), free), picked = own ? [own] : free.filter((x) => !x.source), one = picked.length === 1 ? picked[0] : null
+    const free = board.selected().filter((x) => !x.locked), own = board.sized(free), picked = own ? [own] : free.filter((x) => !x.source), one = picked.length === 1 ? picked[0] : null
     if (!picked.length) return
     // Keep the distance between the pointer and the handle, so grabbing its edge does not move it.
     const offset = (to: Pt): Pt => ({ x: to.x - p.x, y: to.y - p.y })
@@ -815,12 +810,10 @@ export const CanvasView = memo(function CanvasView({ board, active }: { board: B
       return
     }
     const p = toWorld(e), target = pick(p)
-    if (target && target.type !== 'frame') {
-      // Inside a group, the first double-click reaches the element, the next one edits it.
-      const sel = new Set(board.get().selection)
-      if (target.groupId && board.get().elements.some((x) => x.id !== target.id && x.groupId === target.groupId && sel.has(x.id))) return board.select([target.id])
-      return startEditing(target)
-    }
+    // One level further in, until it is the element itself, which is edited then.
+    const next = target && entered(board.get(), target)
+    if (next) return board.select(next)
+    if (target && target.type !== 'frame') return startEditing(target)
     if (over?.closest('[data-handle]')) return
     const el = newElement('text', { x: p.x, y: p.y - 13 })!
     board.add([{ ...el, w: 2, h: 27 }])
@@ -952,7 +945,19 @@ export const CanvasView = memo(function CanvasView({ board, active }: { board: B
   // Picking another tool keeps what the pen has drawn so far.
   useEffect(() => { if (tool !== 'pen') finishPen(board) }, [tool, board])
 
-  // Frame existing content the first time a saved board is shown.
+  // Another page is on screen, and what was going on belongs to the one before.
+  const shownPage = useRef(page)
+  useLayoutEffect(() => {
+    if (shownPage.current === page) return
+    shownPage.current = page
+    if (gesture.current) release()
+    penAround.current = {}
+    pinch.current = null
+    setMenu(null)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [page])
+
+  // Frame existing content the first time a saved board is shown. The board frames its other pages when they are opened.
   const framed = useRef(false)
   useEffect(() => {
     if (framed.current || !sized) return
@@ -1018,8 +1023,9 @@ export const CanvasView = memo(function CanvasView({ board, active }: { board: B
       if (e.key === 'Escape') return run(() => board.set({ tool: 'select', selection: board.get().editing ? board.get().selection : [], editing: null }))
       if (e.key === 'Delete' || e.key === 'Backspace') return run(board.remove)
       if (e.key === 'Enter') {
-        const [one, more] = board.selected()
-        if (one && !more) run(() => startEditing(one))
+        const [one, more] = board.selected(), next = e.shiftKey ? outside(board.get()) : inside(board.get())
+        if (next) run(() => board.select(next))
+        else if (one && !more && !e.shiftKey) run(() => startEditing(one))
         return
       }
       const shaped = shapeKey(board, e)
@@ -1140,6 +1146,7 @@ export const CanvasView = memo(function CanvasView({ board, active }: { board: B
         <Overlay board={board} near={near} />
         <ToolPanel board={board} />
         <ZoomPanel board={board} />
+        <VariableEditor board={board} />
       </div>
       <Edge of="properties" />
       <InspectorPanel board={board} />

@@ -299,11 +299,11 @@ test('every panel resizes, folds and stays as it was left', async () => {
   // Pulled almost shut, a panel folds, and it comes back as wide as it was.
   await pull('Layers width', -220)
   await expect(layers).toHaveCount(0)
-  await page.getByRole('button', { name: 'Show layers' }).click()
+  await page.getByRole('button', { name: 'Show pages' }).click()
   await expect.poll(() => width(layers)).toBe(start[0] + 44)
   await menu('toggle-properties')
   await expect(properties).toHaveCount(0)
-  await page.getByRole('button', { name: 'Hide layers' }).click()
+  await page.getByRole('button', { name: 'Hide pages' }).click()
   const main = await box(page.locator('main'))
   await expect.poll(() => width(canvas)).toBeGreaterThan(main.width - 30)
   for (const b of await controls()) await expect(b).toBeInViewport()
@@ -318,13 +318,13 @@ test('every panel resizes, folds and stays as it was left', async () => {
   await expect.poll(() => width(properties)).toBe(start[2])
 
   // A small window has room for one of the two.
-  await page.getByRole('button', { name: 'Show layers' }).click()
+  await page.getByRole('button', { name: 'Show pages' }).click()
   await resize(700, 520)
   await expect(layers).toHaveCount(0)
-  await page.getByRole('button', { name: 'Show layers' }).click()
+  await page.getByRole('button', { name: 'Show pages' }).click()
   await expect(layers).toBeVisible()
   await expect(properties).toHaveCount(0)
-  await page.getByRole('button', { name: 'Hide layers' }).click()
+  await page.getByRole('button', { name: 'Hide pages' }).click()
   await expect(layers.or(properties)).toHaveCount(0)
 })
 
@@ -332,7 +332,7 @@ test('opening and closing panels leaves the drawing where it is on the screen', 
   await menu('new-canvas')
   await drawRectangle()
   const at = async () => { const b = await box(page.locator('[data-element]').first()); return [Math.round(b.x), Math.round(b.y)] }, start = await at()
-  for (const name of ['sidebar', 'layers', 'properties']) for (const what of name === 'sidebar' ? ['Show', 'Hide'] : ['Hide', 'Show']) {
+  for (const name of ['sidebar', 'pages', 'properties']) for (const what of name === 'sidebar' ? ['Show', 'Hide'] : ['Hide', 'Show']) {
     await page.getByRole('button', { name: `${what} ${name}` }).click()
     await expect(page.getByRole('button', { name: `${what === 'Hide' ? 'Show' : 'Hide'} ${name}` })).toBeVisible()
     await expect.poll(at, `${what} ${name}`).toEqual(start)

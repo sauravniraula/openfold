@@ -33,7 +33,7 @@ test('copies what is selected in words an AI app can look up', async ({ app, pag
   await page.locator('[data-element=a]').click({ button: 'right' })
   await choose()
   await expect(page.getByText('Copied. Paste it into a chat with your AI app.')).toBeVisible()
-  expect(await copied(app)).toBe(`Selected on the Openpleat board "shop.board" (${path}):
+  expect(await copied(app)).toBe(`Selected on the page "Page 1" of the Openpleat board "shop.board" (${path}):
 - folder "Form", id o, 3 elements, on frame "Checkout", at 20, 20, 220 x 160
 To look at it, use the Openpleat MCP tools: open_document with the path above, then read_elements with these ids.`)
   // The id leads an AI app to the same elements.
@@ -85,7 +85,7 @@ test('get_status tells what the person means by "this"', async ({ app }) => {
   expect(await app.call('get_status')).not.toHaveProperty('selection')
   await app.call('select_elements', { ids: ['i', 'x'] })
   const { documents, selection } = await app.call('get_status')
-  expect(selection).toEqual({ document: documents[0].id, count: 2, items: [
+  expect(selection).toEqual({ document: documents[0].id, page: { id: 'page-1', name: 'Page 1' }, count: 2, items: [
     { id: 'i', type: 'folder', name: 'Names', elements: 2, folder: 'Form', frame: 'Checkout', x: 20, y: 20, width: 220, height: 60 },
     { id: 'x', type: 'rectangle', name: 'Rectangle', x: 500, y: 0, width: 100, height: 60 }
   ] })

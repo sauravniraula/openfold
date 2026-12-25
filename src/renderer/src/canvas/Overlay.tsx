@@ -1,10 +1,10 @@
 import { memo, useMemo, useRef } from 'react'
 import { useStore } from 'zustand'
 import { openFolder } from './arrange'
-import { sizedFrame } from './components'
 import { bendPoint, bounds, center, corners, rotate, union, ANCHORS, bindPoint, lineSegs, type Handle } from './geometry'
 import { segsPath } from './curves'
 import { EPS, shiftOf } from './layout'
+import { boxOf, thingsOf } from './select'
 import type { Box, El, Pt } from './model'
 import { PathEditor, PenPreview } from './PathEditor'
 import type { Board } from './board'
@@ -45,7 +45,7 @@ export const Overlay = memo(function Overlay({ board, near }: { board: Board; ne
     const ids = new Set(selection), sel = elements.filter((e) => ids.has(e.id) && !e.hidden)
     const single = sel.length === 1 ? sel[0] : null
     // Handles act on what is not locked, so they surround only that.
-    const free = sel.filter((e) => !e.locked), around = union((free.length ? free : sel).map(bounds)), own = sizedFrame({ elements, groups }, elements.filter((e) => ids.has(e.id) && !e.locked)), alone = own ?? single
+    const free = sel.filter((e) => !e.locked), around = union((free.length ? free : sel).map(bounds)), own = board.sized(elements.filter((e) => ids.has(e.id) && !e.locked)), alone = own ?? single
     const box: (Box & { rotation: number }) | null = alone ? { x: alone.x, y: alone.y, w: alone.w, h: alone.h, rotation: alone.rotation } : around && { ...around, rotation: 0 }
     // One path for every outline, relative to a nearby origin so that far away coordinates keep their precision.
     // Panning then only changes its transform, however much is selected.
@@ -53,16 +53,21 @@ export const Overlay = memo(function Overlay({ board, near }: { board: Board; ne
     const near = (p: Pt) => ({ x: p.x - origin.x, y: p.y - origin.y })
     const at = { x: origin.x, y: origin.y }
     if (!single && drawn.current && movedTogether(drawn.current.sel, sel)) return { sel, single, own, box, outline: drawn.current.outline, ends: drawn.current.ends, origin: at }
+    // A folder or a frame is one thing. What is in it gets no outline, and on its own it only has the box with the handles.
+    const things = single ? [{ members: sel }] : thingsOf({ elements, groups, selection }).flatMap(({ members }) => { const seen = members.filter((e) => !e.hidden); return seen.length ? [{ members: seen }] : [] })
+    const alike = things.length > 1 || single ? things : [], lone = alike.flatMap(({ members: [e, more] }) => (more ? [] : [e]))
     // Among others, a line is marked at its ends: an outline would hide its colour.
-    const ends = single ? '' : sel.flatMap((e) => (e.type === 'line' ? [near(e.a), near(e.b)] : [])).map((p) => `M${p.x} ${p.y}h.001`).join('')
-    const outline = sel.map((e) => {
+    const ends = single ? '' : lone.flatMap((e) => (e.type === 'line' ? [near(e.a), near(e.b)] : [])).map((p) => `M${p.x} ${p.y}h.001`).join('')
+    const outline = alike.map(({ members }) => {
+      const [e, more] = members
+      if (more) return `M${corners({ ...boxOf(members), rotation: 0 }).map(near).map((p) => `${p.x} ${p.y}`).join('L')}Z`
       if (e.type === 'line' && !single) return ''
       if (e.type === 'line') return segsPath(lineSegs(e).map((g) => ({ a: near(g.a), b: near(g.b), ...(g.c1 && g.c2 ? { c1: near(g.c1), c2: near(g.c2) } : {}) })), false, String)
       return `M${corners(e).map(near).map((p) => `${p.x} ${p.y}`).join('L')}Z`
     }).join('')
     drawn.current = { sel, outline, ends }
     return { sel, single, own, box, outline, ends, origin: at }
-  }, [elements, groups, selection])
+  }, [board, elements, groups, selection])
 
   const select = tool === 'select', points = editing?.mode === 'points' && single?.type === 'path' ? single : null
   const at = (nx: number, ny: number) => box && s(rotate({ x: box.x + nx * box.w, y: box.y + ny * box.h }, center(box), box.rotation))

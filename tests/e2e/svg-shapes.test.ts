@@ -209,13 +209,13 @@ test('AI apps can add SVG and convert images', async ({ app, page }) => {
 
 test('ends and corners can be chosen, copied, exported and set by AI apps', async ({ app, page }) => {
   await app.openBoard([{ id: 'p', type: 'path', x: 0, y: 0, w: 200, h: 100, points: [{ x: 0, y: 1 }, { x: 0.5, y: 0 }, { x: 1, y: 1 }], closed: false, fill: 'none', stroke: '#000000', strokeWidth: 20, dash: 'solid', rotation: 0, opacity: 1 }])
-  const el = page.locator('[data-element=p] path'), props = page.getByRole('complementary', { name: 'Properties' })
+  const el = page.locator('[data-element=p] path'), props = page.getByRole('complementary', { name: 'Properties' }), ends = props.getByRole('radiogroup', { name: 'Line ends' })
   await expect(el).toHaveAttribute('stroke-linecap', 'round')
   const p = await app.at(50, 50)
   await page.mouse.click(p.x, p.y)
-  await expect(props.getByLabel('Line ends')).toHaveValue('round')
-  await props.getByLabel('Line ends').selectOption('butt')
-  await props.getByLabel('Line corners').selectOption('miter')
+  await expect(ends.getByRole('radio', { name: 'Round' })).toBeChecked()
+  await ends.getByRole('radio', { name: 'Flat' }).click()
+  await props.getByRole('radiogroup', { name: 'Line corners' }).getByRole('radio', { name: 'Pointed' }).click()
   await expect(el).toHaveAttribute('stroke-linecap', 'butt')
   await expect(el).toHaveAttribute('stroke-linejoin', 'miter')
   const text = (await app.copy())!

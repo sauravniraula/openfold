@@ -37,9 +37,11 @@ test('a component and its instance show as such, and the instance follows every 
   const { main, one } = await component()
   await expect(row(main).getByRole('img', { name: 'Main component' })).toBeVisible()
   await expect(row(one).getByRole('img', { name: 'Instance' })).toBeVisible()
-  await expect(panel()).toContainText('Instance of Button')
+  await expect(panel().getByRole('img', { name: 'Instance' })).toBeVisible()
+  await expect(panel()).toContainText('Button')
   await row(main).click()
-  await expect(panel()).toContainText('Main component1 instance')
+  await expect(panel().getByRole('img', { name: 'Main component' })).toBeVisible()
+  await expect(panel().getByTitle('Used once')).toHaveText('1')
   // A change of colour, and text that makes the frame wider.
   await row('i').click()
   await pick('Fill', '#ffe58a')
@@ -118,7 +120,8 @@ test('the menu creates, resets, detaches and leads to the main component', async
   let copy = (await read()).elements.find((e) => e.source)
   expect(copy).toMatchObject({ x: 20, y: 50, fill: '#dbe7ff' })
   await menu('Go to main component')
-  await expect(page.locator('[data-layer=a]')).toHaveAttribute('aria-selected', 'true')
+  // The folder of the component, as one thing.
+  await expect(page.locator('[role=treeitem][aria-expanded]', { has: page.getByRole('img', { name: 'Main component' }) })).toHaveAttribute('aria-selected', 'true')
   await page.getByLabel('Zoom to fit').click()
   await menu('Detach instance')
   copy = (await read()).elements.find((e) => e.source)

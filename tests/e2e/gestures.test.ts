@@ -34,8 +34,9 @@ const undoButton = () => page.getByRole('button', { name: 'Undo', exact: true })
 const redoButton = () => page.getByRole('button', { name: 'Redo', exact: true })
 const copy = (type: 'copy' | 'cut' = 'copy') => app[type]()
 const paste = ({ text, svg }: { text?: string; svg?: string }) => app.paste(svg ? { file: { name: 'image.svg', type: 'image/svg+xml', content: svg } } : { text })
-/** Selected elements. Folder rows, the ones that expand, are selected along with their content. */
-const selectedCount = () => page.locator('section:not([hidden]) [role=treeitem][aria-selected=true]:not([aria-expanded])').count()
+/** Rows that show as selected. A folder is one, whatever is in it. */
+const selectedRows = () => page.locator('section:not([hidden]) [role=treeitem][aria-selected=true]').evaluateAll((all) => all.map((e) => (e as HTMLElement).dataset.layer))
+const selectedCount = async () => (await selectedRows()).length
 
 const saved = async (): Promise<Any[]> => (await app.saveAs()).elements
 const byId = async () => Object.fromEntries((await saved()).map((e) => [e.id, e]))
@@ -327,17 +328,17 @@ test.describe('selecting', () => {
   test('marquee and shift-click treat groups as one', async () => {
     await open([rect('a', 0, 0, { groupId: 'g' }), rect('b', 150, 0, { groupId: 'g' }), rect('c', 300, 0), rect('d', 450, 0, { locked: true })])
     await drag(-30, -30, 40, 40)
-    expect(await selectedCount()).toBe(2)
+    expect(await selectedRows()).toEqual(['g'])
     await page.keyboard.down('Shift')
     await click(350, 40)
-    expect(await selectedCount()).toBe(3)
+    expect(await selectedRows()).toEqual(['c', 'g'])
     await click(200, 40)
-    expect(await selectedCount()).toBe(1)
+    expect(await selectedRows()).toEqual(['c'])
     await drag(-30, 120, 190, 60)
-    expect(await selectedCount()).toBe(3)
+    expect(await selectedRows()).toEqual(['c', 'g'])
     await page.keyboard.up('Shift')
     await drag(-30, 150, 600, -30)
-    expect(await selectedCount()).toBe(3)
+    expect(await selectedRows()).toEqual(['c', 'g'])
     // A plain click on empty space clears, and so does a click on something locked.
     await click(500, 40)
     expect(await selectedCount()).toBe(0)
@@ -369,7 +370,7 @@ test.describe('selecting', () => {
     // Leaving the group makes it one thing again.
     await click(50, 240)
     await click(50, 40)
-    expect(await selectedCount()).toBe(2)
+    expect(await selectedRows()).toEqual(['g'])
   })
 
   test('an unfilled shape can be picked by its border without covering what is inside it', async () => {
@@ -601,13 +602,14 @@ test.describe('keyboard', () => {
     await expect(page.locator('section[hidden] [data-element=a]')).toHaveCount(1)
   })
 
-  test('shortcuts work again right after using a slider', async () => {
+  test('shortcuts work again right after using the properties', async () => {
     await open([rect('a', 0, 0)])
     await click(50, 40)
-    await page.getByLabel('Opacity').scrollIntoViewIfNeeded()
-    const s = (await page.getByLabel('Opacity').boundingBox())!
-    await page.mouse.click(s.x + s.width / 2, s.y + s.height / 2)
-    expect((await byId()).a.opacity).toBeLessThan(0.7)
+    await page.getByLabel('Opacity').fill('60')
+    await page.keyboard.press('Enter')
+    await page.getByRole('radio', { name: 'Dashed' }).click()
+    expect((await byId()).a).toMatchObject({ opacity: 0.6, dash: 'dashed' })
+    await page.keyboard.press('ControlOrMeta+z')
     await page.keyboard.press('ControlOrMeta+z')
     await expect(undoButton()).toBeDisabled()
     await page.keyboard.press('Delete')
