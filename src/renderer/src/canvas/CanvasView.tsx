@@ -922,9 +922,12 @@ export const CanvasView = memo(function CanvasView({ board, active }: { board: B
       const { camera: c } = s
       paintDots(dots.current!, s)
       world.current!.style.transform = `scale(${c.z}) translate(${-c.x}px, ${-c.y}px)`
+      // Zoomed out, the scene is one layer. Without it WebKit gives nearly every element a layer of its own while a large
+      // board moves, which takes gigabytes. From 100% on few elements are mounted, and WebKit would enlarge the layer
+      // instead of drawing it again, which blurs text; a fast, long pan is also slower with it.
+      world.current!.style.willChange = c.z < 1 ? 'transform' : ''
     }
     paint(board.get())
-    // No `will-change`: promoting the scene to its own layer made panning a large board slower, not faster.
     return board.store.subscribe((s, was) => { if (s.camera !== was.camera || s.viewport !== was.viewport) paint(s) })
   }, [board])
 

@@ -85,6 +85,23 @@ async function centreOf(selector: string) {
   }, selector)
 }
 
+test('the scene is one layer while zoomed out, and none of its own from 100% on', async () => {
+  const world = page.locator('.world'), zoom = page.getByLabel('Reset zoom')
+  // Without it WebKit takes gigabytes for thousands of layers.
+  await expect(world).toHaveCSS('will-change', 'transform')
+  // With it text is blurred when zoomed in.
+  await zoom.click()
+  await expect(zoom).toHaveText('100%')
+  await expect(world).toHaveCSS('will-change', 'auto')
+  await page.keyboard.press('ControlOrMeta+=')
+  await expect(zoom).toHaveText('125%')
+  await expect(world).toHaveCSS('will-change', 'auto')
+  await zoom.click()
+  await page.keyboard.press('ControlOrMeta+-')
+  await expect(zoom).toHaveText('80%')
+  await expect(world).toHaveCSS('will-change', 'transform')
+})
+
 test('stays responsive with 3,000 mixed elements', async () => {
   test.setTimeout(180_000)
   const rows: Record<string, Awaited<ReturnType<typeof run>>> = {}, presses: Record<string, string> = {}
