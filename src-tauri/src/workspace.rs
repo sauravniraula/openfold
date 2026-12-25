@@ -1,8 +1,8 @@
-//! The library: the one folder all documents are kept in, shown in the sidebar. Its place is fixed.
+//! The library: the one folder all documents are kept in, shown in the sidebar. `library.rs` decides where it is.
 //! Every operation is confined to it after resolving symlinks.
 
 use crate::files::{self, file_name, OpenedFile};
-use crate::{AppState, Reply};
+use crate::{library, AppState, Reply};
 use notify_debouncer_mini::notify::{Error as WatchError, RecommendedWatcher, RecursiveMode};
 use notify_debouncer_mini::{new_debouncer, DebouncedEventBatch, Debouncer};
 use serde::Serialize;
@@ -24,9 +24,12 @@ const OUTSIDE: &str = "That is outside your library.";
 const WATCH_EACH: bool = cfg!(not(any(target_os = "macos", windows)));
 
 #[derive(Serialize, Clone, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
 pub struct Workspace {
     path: String,
     name: String,
+    /// Whether it is the app's own folder and not one the person chose.
+    is_default: bool,
 }
 
 #[derive(Serialize, Clone, Debug, PartialEq)]
@@ -90,7 +93,7 @@ fn check_name(name: &str) -> Reply<()> {
 
 /// Renames without ever replacing what is already at `to`.
 #[cfg(not(windows))]
-fn rename_new(from: &Path, to: &Path) -> io::Result<()> {
+pub fn rename_new(from: &Path, to: &Path) -> io::Result<()> {
     use rustix::{fs::{renameat_with, RenameFlags, CWD}, io::Errno};
     match renameat_with(CWD, from, CWD, to, RenameFlags::NOREPLACE) {
         // Some network and FAT volumes can't do it in one step, so look first.
@@ -102,7 +105,7 @@ fn rename_new(from: &Path, to: &Path) -> io::Result<()> {
 }
 
 #[cfg(windows)]
-fn rename_new(from: &Path, to: &Path) -> io::Result<()> {
+pub fn rename_new(from: &Path, to: &Path) -> io::Result<()> {
     use std::os::windows::ffi::OsStrExt;
     let wide = |p: &Path| p.as_os_str().encode_wide().chain([0]).collect::<Vec<u16>>();
     // `fs::rename` replaces an existing file, and this does not. SAFETY: both strings end in NUL.
@@ -166,7 +169,7 @@ impl Folder {
 
     fn info(&self) -> Workspace {
         let name = file_name(&self.shown);
-        Workspace { path: text(&self.shown), name: if name.is_empty() { text(&self.shown) } else { name } }
+        Workspace { is_default: true, path: text(&self.shown), name: if name.is_empty() { text(&self.shown) } else { name } }
     }
 
     /// Turns a path from the page into (shown, real). The last part may itself be a link and is not followed.
@@ -344,7 +347,7 @@ impl Folder {
 
 impl AppState {
     /// Lets open documents keep saving after their file moved, and only to the new place.
-    fn follow(&self, from: &Path, to: Option<&Path>) {
+    pub fn follow(&self, from: &Path, to: Option<&Path>) {
         let mut approved = self.approved.lock().unwrap();
         let moved: Vec<PathBuf> = approved.iter().filter(|p| p.starts_with(from)).cloned().collect();
         for old in moved {
@@ -361,22 +364,10 @@ fn current(app: &AppHandle) -> Reply<Arc<Folder>> {
     app.state::<Workspaces>().0.lock().unwrap().clone().ok_or_else(|| "Your library is not available.".into())
 }
 
-/// Where the library is: a folder named after the app in the user's documents. There is no setting for it.
-fn place(app: &AppHandle) -> Reply<PathBuf> {
-    let name = &app.package_info().name;
-    #[cfg(debug_assertions)]
-    if std::env::var_os("OPENFOLD_DATA_DIR").is_some() {
-        return Ok(crate::data_dir(app)?.join(name));
-    }
-    // Linux only knows the documents folder once a desktop has set it up. Without that, it is where it usually is.
-    let documents = app.path().document_dir().or_else(|_| app.path().home_dir().map(|home| home.join("Documents")));
-    documents.map(|d| d.join(name)).map_err(|e| e.to_string())
-}
-
-fn open(app: &AppHandle, path: &Path) -> Reply<Workspace> {
+pub fn open(app: &AppHandle, path: &Path, is_default: bool) -> Reply<Workspace> {
     let handle = app.clone();
     let folder = Folder::open(path, WATCH_EACH, move |dirs| { let _ = handle.emit_to("main", "workspace-change", dirs); })?;
-    let info = folder.info();
+    let info = Workspace { is_default, ..folder.info() };
     *app.state::<Workspaces>().0.lock().unwrap() = Some(Arc::new(folder));
     Ok(info)
 }
@@ -388,13 +379,12 @@ pub fn keep(app: &AppHandle, name: &str, kind: &str, data: &[u8]) -> Option<Path
     Some(entry.path.into())
 }
 
-/// Opens the library, and makes its folder when it is missing.
+/// Opens the library.
 #[tauri::command]
 pub async fn library(app: AppHandle) -> Reply<Workspace> {
-    let path = place(&app)?;
-    fs::create_dir_all(&path).map_err(|e| explain(e, &file_name(&path)))?;
+    let (path, is_default) = library::place(&app).inspect_err(|_| *app.state::<Workspaces>().0.lock().unwrap() = None)?;
     // The same spelling as file dialogs and saving use, so a document is never open twice.
-    open(&app, &files::resolve(&path))
+    open(&app, &files::resolve(&path), is_default)
 }
 
 #[tauri::command]

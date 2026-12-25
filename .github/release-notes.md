@@ -3,6 +3,7 @@ Openfold is an editor for Markdown, HTML and edgeless boards, with a built-in MC
 **New**
 
 - Fonts for text on boards: every font installed on your computer, your own `.ttf` and `.otf` files, and Google Fonts. Google fonts are downloaded once and then work offline. Exported files keep the fonts you added.
+- Your documents now live in the app's own data folder, and you can choose another one: File > Change Library Folder…. Files that version 0.1.0 kept in Documents/Openfold move over the first time you open this version.
 - Linux builds, for x86_64 and ARM64.
 
 **Which file**

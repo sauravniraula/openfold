@@ -90,7 +90,6 @@ native('keeps documents in one folder of its own', {}, async (app) => {
   const library = join(app.data, NAME), rows = () => app.eval(`[...document.querySelectorAll('.workspace-row')].map((r) => r.getAttribute('aria-label'))`)
   const shows = (want) => until(`rows ${want}`, async () => JSON.stringify(await rows()) === JSON.stringify(want))
   assert.ok(existsSync(library), 'made at the first start')
-  assert.ok((await app.menu('Open Folder…', true)).error, 'its place cannot be changed')
   await app.menu('New Markdown Document'); await tabs(app, ['Untitled note.md']); await shows(['Untitled note.md'])
   await sleep(400); await app.type('kept '); await app.menu('Save'); await tabs(app, ['Untitled note.md'])
   assert.match(read(join(library, 'Untitled note.md')), /^kept #/)
@@ -116,6 +115,37 @@ native('keeps documents in one folder of its own', {}, async (app) => {
   await app.type('moved '); await app.menu('Save'); await tabs(app, ['Untitled note.md'])
   assert.match(read(join(library, 'Ideas/Untitled note.md')), /moved/)
   assert.ok(!existsSync(join(library, 'Untitled note.md')))
+
+  // To another folder, files and open tab included, and there again after a restart.
+  const other = join(app.data, 'Elsewhere')
+  mkdirSync(other)
+  await app.menu('Change Library Folder…'); await app.choose(other); await app.answer('Cancel')
+  assert.ok(existsSync(join(library, 'Ideas')), 'cancelled')
+  await app.menu('Change Library Folder…'); await app.choose(other); await app.answer('Move Files')
+  await until('the files', () => existsSync(join(other, 'Ideas/Untitled note.md')) && !existsSync(join(library, 'Ideas')))
+  await app.type('again '); await app.menu('Save'); await tabs(app, ['Untitled note.md'])
+  assert.match(read(join(other, 'Ideas/Untitled note.md')), /again/)
+  await app.stop()
+  const next = await App.start({ data: app.data })
+  try {
+    assert.equal((await next.run('return window.api.library()')).path, other)
+    // A folder that is gone is not made again.
+    rmSync(other, { recursive: true })
+    assert.match(await next.run('return window.api.library().then(() => "", String)'), /can’t be found/)
+    assert.ok(!existsSync(other))
+  } finally { await next.stop() }
+})
+
+native('files of the first version move into the app’s own folder', (dir) => {
+  mkdirSync(join(dir, 'Documents', NAME), { recursive: true })
+  const plan = put(join(dir, 'Documents', NAME), 'plan.md', '# Plan')
+  put(dir, 'recent.json', JSON.stringify([{ path: plan, opened: Date.now() }]))
+  return { data: dir }
+}, async (app) => {
+  await until('the file', () => app.eval(`!!document.querySelector('.workspace-row[aria-label="plan.md"]')`))
+  assert.equal(read(join(app.data, NAME, 'plan.md')), '# Plan')
+  assert.ok(!existsSync(join(app.data, 'Documents', NAME)))
+  assert.deepEqual((await app.run('return window.api.recentFiles()')).map((r) => r.path), [join(app.data, NAME, 'plan.md')])
 })
 
 native('saves without losing anyone’s changes', (dir) => ({ args: ['a.md', 'dos.md', 'locked.md'], cwd: (put(dir, 'a.md', 'one\n'), put(dir, 'dos.md', 'x\r\ny\r\n'), chmodSync(put(dir, 'locked.md', 'keep\n'), 0o444), dir) }), async (app, dir) => {

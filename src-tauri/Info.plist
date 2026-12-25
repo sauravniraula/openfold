@@ -3,6 +3,6 @@
 <plist version="1.0">
 <dict>
   <key>NSDocumentsFolderUsageDescription</key>
-  <string>Openfold keeps your documents in a folder named Openfold inside Documents.</string>
+  <string>Openfold opens and saves the files you keep there.</string>
 </dict>
 </plist>

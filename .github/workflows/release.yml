@@ -91,8 +91,8 @@ jobs:
           EOF
           xvfb-run -a -s '-screen 0 1360x860x24' dbus-run-session -- bash open.sh || { cat app.log; exit 1; }
           cat app.log
-          # The app makes its library on first start, also where no documents folder was set up.
-          test -d "$HOME/Documents/Openfold"
+          # The app makes its library on first start.
+          test -d "$HOME/.local/share/com.sauravniraula.openfold/Openfold"
           # An empty window has next to no colours.
           test "$(identify -format %k screen.png)" -gt 100
 

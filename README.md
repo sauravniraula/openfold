@@ -8,7 +8,9 @@ Openfold is a desktop editor for three kinds of document:
 
 Documents open in tabs. Changes are saved by themselves about a second after you stop; File > Auto Save turns that off. A dot marks changes that are not saved yet, and Openfold asks before closing anything that has them. It never saves by itself over a file that another app has changed, moved or deleted. Files can be opened from the start screen, the + menu or by dropping them on the window. The window follows the system's light or dark setting; documents and boards keep their own colours.
 
-Everything you make is kept in one folder, `Openfold` in your Documents, which the app creates on first start. Its place is fixed. The sidebar on the left shows what is in it: make documents and folders there, rename them, drag them from one folder to another, drag them onto a board, or move them to the trash. New documents go into the selected folder. It is an ordinary folder, so Finder and other apps can use it too. Save As… and Open… reach files anywhere else.
+Everything you make is kept in one folder, the library. It starts out in the app's own data: `~/Library/Application Support/com.sauravniraula.openfold/Openfold` on a Mac, `~/.local/share/com.sauravniraula.openfold/Openfold` on Linux. **Change Folder…** in the sidebar menu, or File > Change Library Folder…, puts it anywhere else, such as a folder that is synced or backed up, and takes your files along if you want. Programs that remove apps completely may delete the app's data too, so choose a folder of your own if you use one.
+
+The sidebar on the left shows what is in the library: make documents and folders there, rename them, drag them from one folder to another, drag them onto a board, or move them to the trash. New documents go into the selected folder. It is an ordinary folder, so Finder and other apps can use it too; Reveal in Finder in the sidebar menu opens it. Save As… and Open… reach files anywhere else.
 
 ## Download
 

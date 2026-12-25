@@ -1,5 +1,5 @@
 import { showPanel, usePanels, visible } from '../panels'
-import { createEntry, moveEntry, renameEntry, toggleSidebar, trashEntry, useWorkspace } from '../workspace'
+import { createEntry, moveEntry, renameEntry, setLibrary, toggleSidebar, trashEntry, useWorkspace } from '../workspace'
 import { absolutePath, choice, command, flag, integer, object, text, type Command } from './schema'
 
 const NEEDS: Record<string, ('name' | 'to')[]> = { create_file: ['name'], create_folder: ['name'], rename: ['name'], move: ['to'], trash: [], reveal: [] }
@@ -21,6 +21,10 @@ export const fileCommands: Command[] = [
       for (const k of ['layers', 'properties'] as const) if (a[k] !== undefined) showPanel(k, a[k]!)
       return panels()
     }),
+
+  command<{ path?: string; move_files: boolean }>('set_library', 'Changes the folder the library is in, for everything the person makes from now on. Do this only when the person asked for it. Nothing is ever replaced: moving fails when the new folder has something of the same name.',
+    object({ path: absolutePath('The new folder, which is made when it is missing. Leave out for the default folder of the app.'), move_files: flag('Whether the files move along. Otherwise they stay in the old folder, and the library shows what is in the new one.') }, ['move_files']),
+    async (a) => ({ library: await setLibrary(a.path ?? null, a.move_files) })),
 
   command<{ path?: string; offset?: number; limit?: number }>('list_folder', 'Lists the files and folders directly inside the library, the one folder the person keeps documents in, or inside a folder of it. kind is folder, markdown, html, canvas (a board) or other.',
     object({ path: absolutePath('Folder inside the library. Leave out for the library itself.'), offset: integer('Entries to skip; use next_offset from the last page.', 0, 1e9), limit: integer('Page size, default 200.', 1, 1000) }),

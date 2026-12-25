@@ -30,7 +30,7 @@ export type MenuCommand =
   | 'new-canvas' | 'new-markdown' | 'new-html' | 'open' | 'save' | 'save-as' | 'auto-save' | 'close-tab'
   | 'export-pdf' | 'export-png' | 'export-svg' | 'export-html' | 'undo' | 'redo'
   | 'theme-system' | 'theme-light' | 'theme-dark'
-  | 'toggle-sidebar' | 'toggle-layers' | 'toggle-properties' | 'mcp-settings'
+  | 'toggle-sidebar' | 'toggle-layers' | 'toggle-properties' | 'change-library' | 'mcp-settings'
 
 export interface RecentFile {
   path: string; name: string; kind: DocKind
@@ -40,7 +40,14 @@ export interface RecentFile {
   opened: number
 }
 
-export interface Workspace { path: string; name: string }
+export interface Workspace {
+  path: string
+  name: string
+  /** Whether it is the app's own folder and not one the person chose. */
+  isDefault: boolean
+}
+/** `moved` is where the library was, when its files moved along to the new place. */
+export interface LibraryChange { moved: string | null; library: Workspace }
 export interface Entry { path: string; name: string; kind: 'folder' | DocKind | 'other' }
 
 export interface McpTool { name: string; description: string; inputSchema: object; readOnly?: boolean }
@@ -127,8 +134,10 @@ export interface Api {
   /** Shows the main window and brings it to the front. */
   showWindow(): Promise<void>
 
-  /** Opens the one folder documents are kept in, and makes it when it is missing. The calls below only work inside it. */
+  /** Opens the one folder documents are kept in. The calls below only work inside it. */
   library(): Promise<Workspace>
+  /** Asks for another folder, or goes back to the app's own, and asks whether to move the files. Null when cancelled. */
+  libraryChange(toDefault: boolean): Promise<LibraryChange | null>
   /** Direct children only, in no particular order. */
   listDir(path: string): Promise<Entry[]>
   createEntry(parent: string, name: string, folder: boolean): Promise<Entry>
@@ -163,6 +172,8 @@ export interface Api {
   mcpApprovalReply(reply: { id: number; allow: boolean }): Promise<void>
   /** These take any full path and work only while an MCP call is running. */
   mcpOpenPath(path: string): Promise<OpenedFile>
+  /** Changes the folder of the library without asking. Null is the app's own folder. */
+  mcpSetLibrary(path: string | null, moveFiles: boolean): Promise<LibraryChange>
   /** Adds a font file. */
   mcpAddFont(path: string): Promise<string[]>
   /** Images only. */

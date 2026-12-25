@@ -129,6 +129,19 @@ impl App {
     async fn mcp(&self, request: Request<Incoming>) -> Reply {
         let bearer = single(request.headers(), header::AUTHORIZATION).and_then(|v| v.split_once(' ')).filter(|(scheme, _)| scheme.eq_ignore_ascii_case("bearer"));
         if bearer.is_some_and(|(_, token)| self.auth.accepts(token.trim(), now())) {
+            let size = single(request.headers(), header::CONTENT_LENGTH).and_then(|v| v.parse::<usize>().ok());
+            if size.is_some_and(|size| size > MAX_MESSAGE) {
+                // Hanging up while the client still sends would reset the connection, and it would never see the answer.
+                let mut body = request.into_body();
+                let mut left = 4 * MAX_MESSAGE;
+                let _ = tokio::time::timeout(Duration::from_secs(10), async {
+                    while let Some(Ok(frame)) = body.frame().await {
+                        left = left.saturating_sub(frame.data_ref().map_or(0, Bytes::len));
+                        if left == 0 { break }
+                    }
+                }).await;
+                return text(StatusCode::PAYLOAD_TOO_LARGE, "The message is too large");
+            }
             return self.mcp.handle(request).await;
         }
         let problem = if request.headers().contains_key(header::AUTHORIZATION) { r#"error="invalid_token", "# } else { "" };

@@ -33,6 +33,10 @@ export class Harness {
   readonly mcpAnswers: { id: number; allow: boolean }[] = []
   /** The library. Without one the sidebar starts hidden and new documents stay in their tab, so most tests need no files. */
   library: string | null = null
+  /** The next answer to changing the library: the folder picked, and whether to move the files. Null cancels. */
+  nextLibrary: { path: string; move: boolean } | null = null
+  /** The app's own folder, when the library was changed to another one. */
+  defaultLibrary: string | null = null
   /** Every folder listing the page asked for, newest last. */
   readonly listed: string[] = []
   /** Milliseconds each listing takes, to see the loading states. */
@@ -84,6 +88,17 @@ export class Harness {
       this.addedFonts = [...this.addedFonts.filter((f) => f.family !== family), { family, source, faces }]
       return family
     }
+    const info = () => ({ path: this.library!, name: basename(this.library!), isDefault: !this.defaultLibrary })
+    const change = (path: string | null, move: boolean) => {
+      const from = this.library!, to = path ?? this.defaultLibrary!
+      mkdirSync(to, { recursive: true })
+      const names = move ? readdirSync(from) : [], taken = names.find((n) => existsSync(join(to, n)))
+      if (taken) throw new Error(`The new folder already has something named “${taken}”, so nothing was moved.`)
+      names.forEach((n) => renameSync(join(from, n), join(to, n)))
+      this.defaultLibrary = path ? (this.defaultLibrary ?? from) : null
+      this.library = to
+      return { moved: move ? from : null, library: info() }
+    }
     const calls: Record<string, (...a: never[]) => unknown> = {
       fontList: () => ({ system: this.systemFonts, added: this.addedFonts }),
       fontFile: () => readFileSync('src/renderer/src/fonts/schibsted-grotesk-latin-wght-normal.woff2').toString('base64'),
@@ -114,8 +129,13 @@ export class Harness {
       library: () => {
         if (!this.library) throw new Error('This test has no library.')
         mkdirSync(this.library, { recursive: true })
-        return { path: this.library, name: basename(this.library) }
+        return info()
       },
+      libraryChange: (toDefault: boolean) => {
+        const next = this.nextLibrary
+        return next && change(toDefault ? null : next.path, next.move)
+      },
+      mcpSetLibrary: (path: string | null, move: boolean) => change(path, move),
       createDocument: (parent: string, name: string, kind: DocKind, content: string) => entry(add(parent, name, kind, content)),
       listDir: async (path: string) => {
         this.listed.push(path)
@@ -224,7 +244,7 @@ export class Harness {
           openExternal: (u: string) => void native('openExternal', u),
           setDirty: () => {}, setTheme: () => {}, setAutoSave: () => {}, finishClose: () => {}, closeWindow: () => {},
           onCommand: on('command'), onOpenFile: on('open-file'), onCloseRequest: on('close-request'),
-          ...Object.fromEntries(['fontList', 'fontImport', 'fontRemove', 'fontCatalog', 'fontGoogle', 'mcpAddFont', 'library', 'listDir', 'createEntry', 'createDocument', 'renameEntry', 'moveEntry', 'trashEntry', 'confirmTrash', 'openPath', 'revealEntry', 'mcpRegister', 'mcpOpenPath', 'showWindow', 'recentFiles', 'noteRecent', 'openRecent']
+          ...Object.fromEntries(['fontList', 'fontImport', 'fontRemove', 'fontCatalog', 'fontGoogle', 'mcpAddFont', 'library', 'libraryChange', 'mcpSetLibrary', 'listDir', 'createEntry', 'createDocument', 'renameEntry', 'moveEntry', 'trashEntry', 'confirmTrash', 'openPath', 'revealEntry', 'mcpRegister', 'mcpOpenPath', 'showWindow', 'recentFiles', 'noteRecent', 'openRecent']
             .map((name) => [name, (...a: unknown[]) => native(name, ...a)])),
           dropEntry: async (path: string, clientX: number, clientY: number) => {
             const name = path.split('/').pop()!, bytes = Uint8Array.from(atob(await native('readEntry', path)), (c) => c.charCodeAt(0))

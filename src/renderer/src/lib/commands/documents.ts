@@ -115,7 +115,7 @@ const OVERWRITE = flag('Replace a file that already exists. Without it, an exist
 const ELEMENT = text('Id of a markdown or html card, when the document is a board.')
 
 export const documentCommands: Command[] = [
-  command('get_status', 'Lists the open documents (tabs) with their ids, kind, path and unsaved state, the library (the fixed folder the person keeps documents in), which panels show, the theme, and whether auto save is on. Call this first. Documents are boards (.board, a drawing canvas without edges), markdown (.md) or html (.html).',
+  command('get_status', 'Lists the open documents (tabs) with their ids, kind, path and unsaved state, the library (the folder the person keeps documents in), which panels show, the theme, and whether auto save is on. Call this first. Documents are boards (.board, a drawing canvas without edges), markdown (.md) or html (.html).',
     object({}), async () => ({ documents: useDocs.getState().docs.map(summary), library: useWorkspace.getState().root, panels: panels(), theme: useTheme.getState().theme, auto_save: useDocs.getState().autoSave }), true),
 
   command<{ theme: Theme }>('set_theme', 'Sets the look of the interface. It does not change documents.',

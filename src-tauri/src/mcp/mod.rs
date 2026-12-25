@@ -203,8 +203,15 @@ fn changed(app: &AppHandle) -> Reply<Status> {
     Ok(status)
 }
 
-/// The two commands below take any path, so they only work while an agent waits for an answer.
-fn agent_path(mcp: &Mcp, path: &str) -> Reply<PathBuf> {
+impl Mcp {
+    /// Whether an agent waits for an answer.
+    pub fn busy(&self) -> bool {
+        self.hub.busy()
+    }
+}
+
+/// The commands below take any path, so they only work while an agent waits for an answer.
+pub fn agent_path(mcp: &Mcp, path: &str) -> Reply<PathBuf> {
     if !mcp.hub.busy() {
         return Err("Only a connected agent can name a path.".into());
     }

@@ -1,5 +1,5 @@
 import { create } from 'zustand'
-import type { DocKind, Entry, Workspace } from '../../../shared/api'
+import type { DocKind, Entry, LibraryChange, Workspace } from '../../../shared/api'
 import { activate, detach, newDoc, openFile, relocate, STARTER, toast, UNTITLED, useDocs } from './docs'
 
 /** The library, the one folder documents are kept in: listings, selection and every file operation. The sidebar only draws this. */
@@ -92,7 +92,22 @@ async function show(root: Workspace) {
   await Promise.all([root.path, ...get().expanded].map(load))
 }
 
-/** Shows the library. Its folder is made again when it is gone. */
+/** Shows the library in its new place. Open tabs and unfolded folders follow files that moved along. */
+async function adopt({ moved, library }: LibraryChange) {
+  if (moved) relocate(moved, library.path)
+  const { expanded } = get()
+  set({ ...EMPTY, root: library, expanded: new Set(moved ? [...expanded].map((d) => rebase(d, moved, library.path) ?? d) : []) })
+  await Promise.all([library.path, ...get().expanded].map(load))
+  return library
+}
+/** Asks for another folder for the library, or goes back to the app's own. */
+export async function changeLibrary(toDefault = false) {
+  const change = await window.api.libraryChange(toDefault)
+  if (change) await adopt(change)
+}
+export const setLibrary = async (path: string | null, moveFiles: boolean) => adopt(await window.api.mcpSetLibrary(path, moveFiles))
+
+/** Shows the library. */
 export async function openLibrary() {
   try { await show(await window.api.library()) } catch (e) { set({ error: reason(e) }) }
 }

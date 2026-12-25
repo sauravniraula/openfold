@@ -40,12 +40,13 @@ test('shows the library lazily and opens documents from it', async ({ app, page 
   expect(await names(page)).toEqual(['assets', 'docs', 'data.csv', 'note 2.md', 'note 10.md', 'page.html', 'photo.png', 'plan.board'])
   await expect(row(page, 'data.csv')).toHaveClass(/is-unsupported/)
   await expect(row(page, 'note 2.md')).not.toHaveClass(/is-unsupported/)
-  expect(app.listed).toEqual([root])
+  // Listed again whenever the window gets the focus, but only what shows.
+  expect(new Set(app.listed)).toEqual(new Set([root]))
 
   await row(page, 'docs').click()
   await row(page, 'deep').click()
   await expect(row(page, 'end.md')).toHaveAttribute('aria-level', '3')
-  expect(app.listed).toEqual([root, join(root, 'docs'), join(root, 'docs/deep')])
+  expect([...new Set(app.listed)]).toEqual([root, join(root, 'docs'), join(root, 'docs/deep')])
 
   await row(page, 'guide.md').click()
   await expect(page.getByRole('tab', { name: 'guide.md' })).toHaveAttribute('aria-selected', 'true')
@@ -292,7 +293,7 @@ test('follows changes made outside the app and survives losing the library', asy
   await expect(page.getByText('Nothing here yet')).toBeVisible()
 })
 
-test('remembers what was expanded and whether it was hidden, and offers no other folder', async ({ app, page }) => {
+test('remembers what was expanded and whether it was hidden', async ({ app, page }) => {
   await openFolder(app, page)
   await row(page, 'docs').click()
   await row(page, 'deep').click()
@@ -314,11 +315,55 @@ test('remembers what was expanded and whether it was hidden, and offers no other
   await page.reload()
   await page.getByRole('button', { name: 'Show sidebar' }).click()
   await expect(row(page, 'end.md')).toBeVisible()
+})
 
-  // Its place is fixed.
+test('moves to another folder and back, with or without the files', async ({ app, page }) => {
+  const root = await openFolder(app, page), other = join(app.dir, 'Synced')
+  const menu = async (name: string) => { await page.getByRole('button', { name: 'Library actions' }).click(); await page.getByRole('menuitem', { name }).click() }
+  await row(page, 'docs').click()
+  await row(page, 'deep').click()
+  await row(page, 'end.md').click()
+  await expect(page.getByRole('tab', { name: 'end.md' })).toBeVisible()
+
+  // Cancelled: nothing changes.
+  await menu('Change folder…')
+  await expect(row(page, 'end.md')).toBeVisible()
   await page.getByRole('button', { name: 'Library actions' }).click()
-  await expect(page.getByRole('menuitem', { name: 'Refresh' })).toBeVisible()
-  await expect(page.getByRole('menuitem', { name: /open|close/i })).toHaveCount(0)
+  await expect(page.getByRole('menuitem', { name: 'Use default folder' })).toHaveCount(0)
+  await page.keyboard.press('Escape')
+
+  // With the files: what was unfolded stays so, and the open tab saves to the new place.
+  app.nextLibrary = { path: other, move: true }
+  await menu('Change folder…')
+  await expect(tree(page)).toHaveAccessibleName('Synced')
+  await expect(row(page, 'end.md')).toBeVisible()
+  await page.locator('section:not([hidden]) .cm-content').click()
+  await page.keyboard.type('moved ')
+  await app.menu('save')
+  await expect.poll(() => readFileSync(join(other, 'docs/deep/end.md'), 'utf8')).toContain('moved')
+  expect(existsSync(join(root, 'docs'))).toBe(false)
+  await page.reload()
+  await expect(row(page, 'end.md')).toBeVisible()
+
+  // Back without them.
+  app.nextLibrary = { path: '', move: false }
+  await menu('Use default folder')
+  await expect(page.getByText('Nothing here yet')).toBeVisible()
+  expect(existsSync(join(other, 'docs/deep/end.md'))).toBe(true)
+
+  // From the File menu, and refused where it would replace something.
+  writeFileSync(join(root, 'docs'), '')
+  await app.emit('workspace-change', [root])
+  await expect(row(page, 'docs')).toBeVisible()
+  app.nextLibrary = { path: other, move: true }
+  await app.menu('change-library')
+  await expect(page.getByText('nothing was moved')).toBeVisible()
+  await expect(row(page, 'docs')).toBeVisible()
+
+  // AI apps can do it too.
+  expect(await app.call('set_library', { path: join(app.dir, 'By agent'), move_files: true })).toMatchObject({ library: { name: 'By agent', isDefault: false } })
+  await expect(row(page, 'docs')).toBeVisible()
+  expect((await app.call('get_status')).library.name).toBe('By agent')
 })
 
 test('new documents are files in the selected folder at once', async ({ app, page }) => {
