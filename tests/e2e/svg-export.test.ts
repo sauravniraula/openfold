@@ -205,7 +205,7 @@ function expectPlain(svg: Buffer) {
   const tags = new Set([...s.matchAll(/<([a-zA-Z][\w:]*)/g)].map((m) => m[1])), attrs = new Set([...s.matchAll(/ ([a-zA-Z][\w:-]*)="/g)].map((m) => m[1]))
   const okTags = 'svg g rect circle ellipse line path polygon polyline text tspan image clipPath'.split(' ')
   const okAttrs = ('xmlns width height viewBox x y x1 y1 x2 y2 cx cy r rx ry d points id href transform opacity clip-path preserveAspectRatio fill fill-opacity stroke stroke-opacity stroke-width ' +
-    'stroke-linecap stroke-linejoin stroke-dasharray font-family font-size font-weight font-style letter-spacing text-anchor text-decoration text-rendering textLength xml:space version encoding').split(' ')
+    'stroke-linecap stroke-linejoin stroke-dasharray font-family font-size font-weight font-style letter-spacing text-anchor text-decoration text-rendering textLength unicode-bidi xml:space version encoding').split(' ')
   expect([...tags].filter((t) => !okTags.includes(t))).toEqual([])
   expect([...attrs].filter((a) => !okAttrs.includes(a))).toEqual([])
   expect([...s.matchAll(/ href="(.{0,22})/g)].map((m) => m[1]).filter((h) => !/^data:image\/(png|jpeg|gif)/.test(h))).toEqual([])

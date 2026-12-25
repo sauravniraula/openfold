@@ -1,4 +1,5 @@
 import { expect, test, type Harness } from './harness'
+import { WRAPPED, wrongLines } from '../wrapping'
 
 const LONG = 'The quick brown fox jumps over the lazy dog'
 const words = (id: string, x: number, more: object = {}) => ({ id, type: 'text', x, y: 0, w: 420, h: 27, text: LONG, fontSize: 20, align: 'left', color: '#1f2430', rotation: 0, opacity: 1, ...more })
@@ -207,4 +208,16 @@ test('parts of a main component find their words in an instance with other words
   await app.call('update_elements', { updates: [{ ids: ['b'], text_runs: [{ text: 'One', underline: true }, { text: ' and two' }] }] })
   await app.call('update_elements', { updates: [{ ids: ['a'], text_runs: [{ text: 'One two' }] }] })
   expect((await b())!.spans).toEqual([{ from: 0, to: 3, underline: true }])
+})
+
+test('text wraps on the canvas and in files where it does in the editor', async ({ app, page }) => {
+  await app.openBoard(WRAPPED)
+  await expect(page.locator('[data-element] text')).toHaveCount(WRAPPED.length)
+  const svg = (await app.exportAs('svg')).toString()
+  await app.exportAs('png')
+  const converted = app.converted.at(-1)!.svg
+  for (const file of [svg, converted]) {
+    expect(await page.evaluate((s) => new DOMParser().parseFromString(s, 'image/svg+xml').querySelector('parsererror')?.textContent ?? null, file)).toBeNull()
+    expect(await wrongLines((js) => page.evaluate(js), file)).toEqual([])
+  }
 })

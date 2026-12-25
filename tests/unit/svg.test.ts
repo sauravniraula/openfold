@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { DrawEl, El, LineEl, ShapeEl } from '../../src/renderer/src/canvas/model'
-import { elementSvg, esc } from '../../src/renderer/src/canvas/svg'
+import { around, elementSvg, esc } from '../../src/renderer/src/canvas/svg'
 
 const base = { id: 'a', x: 0, y: 0, w: 100, h: 60, rotation: 0, opacity: 1 }
 const shape = (extra: object = {}) => ({ ...base, type: 'shape', shape: 'rect', fill: '#fff', stroke: '#000', strokeWidth: 2, dash: 'solid', radius: 0, text: '', fontSize: 16, color: '#000', align: 'center', ...extra }) as ShapeEl
@@ -83,6 +83,22 @@ describe('strokes', () => {
       return took
     }))
     expect(again).toBeLessThan(first / 5)
+  })
+})
+
+describe('wrapped text', () => {
+  const box = (left: number, top: number, width: number) => ({ left, right: left + width, top, height: 16 })
+  it('is measured without the empty box that WebKit adds at the end of the line before', () => {
+    // As macOS 26.6 reports the first letter of a second line, and the whole line.
+    expect(around([box(246, 0, 0), box(0, 17, 10)])).toEqual(box(0, 17, 10))
+    expect(around([box(250, 0, 0), box(2, 17, 238)])).toEqual(box(2, 17, 238))
+    expect(around([box(231, 0, 0), box(223, 17, 7.2)])).toEqual(box(223, 17, 7.2))
+  })
+  it('keeps the place of characters that have no width, and joins the boxes of one line', () => {
+    expect(around([box(40, 17, 0)])).toEqual(box(40, 17, 0))
+    expect(around([box(246, 0, 0), box(0, 17, 0)])).toEqual(box(0, 17, 0))
+    expect(around([box(30, 17, 10), box(0, 17, 20)])).toEqual(box(0, 17, 40))
+    expect(around([])).toEqual({ left: 0, right: 0, top: 0, height: 0 })
   })
 })
 
