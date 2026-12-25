@@ -56,10 +56,10 @@ describe('markup', () => {
     expect(elementSvg(shape())).toBe('<rect width="200" height="100" rx="0" fill="#ffffff" stroke="#000000" stroke-width="4" stroke-linejoin="round"/>')
     expect(elementSvg(shape({ effects: [{ type: 'background-blur', blur: 9 }] }))).not.toContain('filter')
   })
-  it('refers only to ids that are in it, which start with the key', () => {
-    const e = shape({ rotation: 30, effects: [shadow({ spread: 2 }), shadow({ type: 'inner-shadow', spread: -2 }), { type: 'layer-blur', blur: 4 }], gradient: { type: 'linear', angle: 90, stops: [{ at: 0, color: '#ff0000' }, { at: 1, color: '#0000ff' }] }, strokeAlign: 'outside' })
+  it.each([[[]], [[{ type: 'layer-blur', blur: 4 }]]])('refers only to ids that are in it, which start with the key', (more) => {
+    const e = shape({ rotation: 30, effects: [shadow({ spread: 2 }), shadow({ type: 'inner-shadow', spread: -2 }), ...more], gradient: { type: 'linear', angle: 90, stops: [{ at: 0, color: '#ff0000' }, { at: 1, color: '#0000ff' }] }, strokeAlign: 'outside' })
     const svg = elementSvg(e, false, 'k7'), ids = [...svg.matchAll(/ id="([^"]+)"/g)].map((m) => m[1]), used = [...svg.matchAll(/url\(#([^)]+)\)/g)].map((m) => m[1])
-    expect(ids).toHaveLength(3)
+    expect(new Set(ids).size).toBe(ids.length)
     expect(ids.every((id) => id.startsWith('k7-'))).toBe(true)
     expect(new Set(used)).toEqual(new Set(ids))
     expect(svg).not.toMatch(/NaN|undefined|Infinity/)
@@ -71,9 +71,34 @@ describe('markup', () => {
     for (const fill of ['#ffffff66', '#fff6', 'rgba(255, 255, 255, 0.4)', 'rgb(255 255 255 / 40%)']) expect(svg(fill), fill).toContain('operator="out"')
     for (const fill of ['#ffffff', '#fff', 'none', 'white', 'rgb(255, 255, 255)']) expect(svg(fill), fill).not.toContain('operator="out"')
   })
+  describe('of a shadow with spread', () => {
+    const path = (e: ShapeEl) => elementSvg(e, false, 'k').match(/<path d="([^"]+)" fill="#000000"/)?.[1]
+    it('is a box of another size, because the filter for it takes seconds', () => {
+      // The stroke reaches 2 past the box, the shadow 6 further, and it is moved by 3 and 4.
+      expect(path(shape({ effects: [shadow({ spread: 6 })] }))).toBe('M-3 -4H209A2 2 0 0 1 211 -2V110A2 2 0 0 1 209 112H-3A2 2 0 0 1 -5 110V-2A2 2 0 0 1 -3 -4Z')
+      expect(path(shape({ strokeWidth: 0, radii: [10, 0, 0, 0], effects: [shadow({ spread: -5 })] }))).toBe('M18 9H198V99H8V19A10 10 0 0 1 18 9Z')
+      for (const type of ['drop-shadow', 'inner-shadow']) for (const kind of ['rect', 'ellipse'] as const) expect(elementSvg(shape({ effects: [shadow({ type, spread: 3 })] }, kind)), `${type} ${kind}`).not.toContain('feMorphology')
+    })
+    it('leaves out a faint hairline around the element, which nobody sees in it', () => {
+      expect(path(shape({ stroke: '#1818181a', strokeWidth: 1, strokeAlign: 'outside', effects: [shadow({ spread: 1 })] }))).toBe('M2 3H204V105H2V3Z')
+    })
+    it('falls the same way when the element is turned', () => {
+      expect(path(shape({ rotation: 90, strokeWidth: 0, effects: [shadow({ spread: 1 })] }))).toBe('M3 -4H205V98H3V-4Z')
+    })
+    it('is gone when nothing is left of it', () => {
+      expect(path(shape({ effects: [shadow({ spread: -60 })] }))).toBeUndefined()
+    })
+    it('still comes from the filter where the outline is not that of a solid box', () => {
+      const gradient = { type: 'linear', angle: 0, stops: [{ at: 0, color: '#ffffff' }, { at: 1, color: '#ffffff00' }] }
+      for (const more of [{ fill: 'none' }, { fill: '#ffffff80' }, { gradient }, { dash: 'dashed', strokeWidth: 6 }, { stroke: '#00000080', strokeWidth: 6 }, { strokeWidths: [1, 2, 3, 4] }]) expect(elementSvg(shape({ ...more, effects: [shadow({ spread: 3 })] })), JSON.stringify(more)).toContain('feMorphology')
+      expect(elementSvg(shape({ effects: [shadow({ type: 'inner-shadow', spread: 3 }), { type: 'layer-blur', blur: 4 }] }))).toContain('feMorphology')
+      expect(elementSvg(shape({ effects: [shadow({ spread: 3 })] }, 'star'))).toContain('feMorphology')
+    })
+  })
   it('escapes colours', () => {
     const e = shape({ effects: [shadow({ color: '"><script>' })], gradient: { type: 'linear', angle: 0, stops: [{ at: 0, color: '"><b>' }, { at: 1, color: '#fff' }] } })
     expect(elementSvg(e as El)).not.toMatch(/<script|<b>/)
+    expect(elementSvg(shape({ effects: [shadow({ color: '"><script>', spread: 2 })] }))).not.toContain('<script')
   })
   it('knows how far effects reach', () => {
     expect(effectReach(shape())).toBe(0)

@@ -363,6 +363,11 @@ function band(e: El, s: Stroke, id: string, length: () => number, body: (attrs: 
   const kept = s.align === 'inside' ? body('') : `<path clip-rule="evenodd" d="M${n(-m)} ${n(-m)}H${n(e.w + m)}V${n(e.h + m)}H${n(-m)}Z${d()}"/>`
   return `<clipPath id="${id}">${kept}</clipPath><g clip-path="url(#${id})">${line(s.width * 2)}</g>`
 }
+/** A box as path data, with the two radii of each corner from the top left one clockwise. */
+function roundBox(x0: number, y0: number, x1: number, y1: number, [tl, tr, br, bl]: [number, number][]): string {
+  const arc = ([rx, ry]: [number, number], x: number, y: number) => (rx ? `A${fine(rx)} ${fine(ry)} 0 0 1 ${fine(x)} ${fine(y)}` : '')
+  return `M${fine(x0 + tl[0])} ${fine(y0)}H${fine(x1 - tr[0])}${arc(tr, x1, y0 + tr[1])}V${fine(y1 - br[1])}${arc(br, x1 - br[0], y1)}H${fine(x0 + bl[0])}${arc(bl, x0, y1 - bl[1])}V${fine(y0 + tl[1])}${arc(tl, x0 + tl[0], y0)}Z`
+}
 /** A stroke with another width on each side, as CSS draws borders: what is between an outer and an inner box. */
 function sidesSvg(e: ShapeEl | FrameEl, widths: Sides): string {
   const out = widths.map((w) => (e.strokeAlign === 'outside' ? w : e.strokeAlign ? 0 : w / 2)), into = widths.map((w, i) => w - out[i]), radii = cornerRadii(e)
@@ -380,8 +385,7 @@ function sidesSvg(e: ShapeEl | FrameEl, widths: Sides): string {
     if (t + b < 0) { t *= ky; b *= ky }
     const x0 = -l, y0 = -t, x1 = e.w + r, y1 = e.h + b
     const round = (i: number, x: number, y: number): [number, number] => (radii[i] > 0 && radii[i] + x > 0 && radii[i] + y > 0 ? [radii[i] + x, radii[i] + y] : [0, 0])
-    const [tl, tr, br, bl] = [round(0, l, t), round(1, r, t), round(2, r, b), round(3, l, b)], arc = ([rx, ry]: [number, number], x: number, y: number) => (rx ? `A${fine(rx)} ${fine(ry)} 0 0 1 ${fine(x)} ${fine(y)}` : '')
-    return `M${fine(x0 + tl[0])} ${fine(y0)}H${fine(x1 - tr[0])}${arc(tr, x1, y0 + tr[1])}V${fine(y1 - br[1])}${arc(br, x1 - br[0], y1)}H${fine(x0 + bl[0])}${arc(bl, x0, y1 - bl[1])}V${fine(y0 + tl[1])}${arc(tl, x0 + tl[0], y0)}Z`
+    return roundBox(x0, y0, x1, y1, [round(0, l, t), round(1, r, t), round(2, r, b), round(3, l, b)])
   }
   return `<path fill-rule="evenodd" d="${box(out, 1)}${box(into, -1)}" fill="${esc(e.stroke)}"/>`
 }
@@ -474,13 +478,72 @@ export const effectReach = (e: El): number => {
   return far + soft
 }
 
+const translucent = (color: string) => /^#([0-9a-f]{4}|[0-9a-f]{8})$|^(rgb|hsl)a?\(.*[,/]/i.test(color) && !/^(rgb|hsl)\([^,]*,[^,]*,[^,]*\)$/i.test(color)
 /** Whether something under the fill would show through it. */
-const seeThrough = (e: El): boolean => 'fill' in e && !('gradient' in e && e.gradient) && /^#([0-9a-f]{4}|[0-9a-f]{8})$|^(rgb|hsl)a?\(.*[,/]/i.test(e.fill) && !/^(rgb|hsl)\([^,]*,[^,]*,[^,]*\)$/i.test(e.fill)
+const seeThrough = (e: El): boolean => 'fill' in e && !('gradient' in e && e.gradient) && translucent(e.fill)
+/** Whether a colour is sure to hide what is under it. */
+const solid = (color: string) => /^(#|(rgb|hsl)a?\(|[a-z]+$)/i.test(color) && !/^(none|transparent|currentcolor)$/i.test(color) && !translucent(color)
+
+/** What an element covers completely: its box with the stroke around it, and the two radii of each corner. */
+interface Cover { x0: number; y0: number; x1: number; y1: number; round: [number, number][] }
+/** A faint or dashed line around an element that is no wider than this makes no difference to its shadow. */
+const HAIRLINE = 2
+/** Null for anything that is not one solid box or ellipse. */
+function coverOf(e: El): Cover | null {
+  if (e.type !== 'sticky' && e.type !== 'frame' && !(e.type === 'shape' && (e.shape === 'rect' || e.shape === 'ellipse'))) return null
+  if ('text' in e && e.text && textBox(e).height > e.h) return null
+  let radii: number[] = [4, 4, 4, 4], reach = 0
+  if (e.type === 'sticky') { if (!solid(e.fill)) return null }
+  else {
+    if (!(e.gradient ? e.gradient.stops.every((s) => solid(s.color)) : solid(e.fill)) || e.strokeWidths || (e.type === 'shape' && e.radii && (e.flipX || e.flipY))) return null
+    for (const s of [{ color: e.stroke, width: e.strokeWidth, dash: e.dash, align: e.strokeAlign }, ...(e.strokes ?? [])]) {
+      const out = s.align === 'outside' ? s.width : s.align ? 0 : s.width / 2
+      if (s.dash === 'solid' && solid(s.color)) reach = Math.max(reach, out)
+      else if (out > HAIRLINE) return null
+    }
+    radii = e.type === 'frame' ? frameRadii(e) : cornerRadii(e)
+  }
+  const oval = e.type === 'shape' && e.shape === 'ellipse'
+  return { x0: -reach, y0: -reach, x1: e.w + reach, y1: e.h + reach, round: radii.map((r) => (oval ? [e.w / 2 + reach, e.h / 2 + reach] : [r + reach, r + reach])) }
+}
+/** The outline grown by a distance, or shrunk when that is negative, and moved. Its corners keep their radii, as they do with `feMorphology`. Empty when nothing is left. */
+function grown({ x0, y0, x1, y1, round }: Cover, by: number, at: Pt): string {
+  const w = x1 - x0 + by * 2, h = y1 - y0 + by * 2
+  return w > 0 && h > 0 ? roundBox(x0 - by + at.x, y0 - by + at.y, x1 + by + at.x, y1 + by + at.y, round.map(([rx, ry]) => [Math.min(rx, w / 2), Math.min(ry, h / 2)])) : ''
+}
+/**
+ * Shadows of something with a plain outline, drawn as shapes of their own: beneath it and above it. Filters work out the
+ * spread of a shadow on the processor, for every pixel around every pixel, which takes seconds for a large one.
+ */
+function castSvg(e: El, cover: Cover, shadows: Shadow[], key: string): { under: string; over: string } {
+  let under = '', over = ''
+  shadows.forEach((f, i) => {
+    // Shadows fall the same way however the element is turned.
+    const at = rotate({ x: f.x, y: f.y }, { x: 0, y: 0 }, -e.rotation), id = `${key}-c${i}`, inner = f.type === 'inner-shadow', soft = f.blur * 1.5 + 1
+    const far = soft + Math.abs(f.spread) + Math.max(Math.abs(at.x), Math.abs(at.y)), box = { x: cover.x0 - far, y: cover.y0 - far, w: cover.x1 - cover.x0 + far * 2, h: cover.y1 - cover.y0 + far * 2 }
+    // An inner shadow is that of everything around the element, kept only inside it.
+    const d = inner ? `M${fine(box.x)} ${fine(box.y)}h${fine(box.w)}v${fine(box.h)}h${fine(-box.w)}Z${grown(cover, -f.spread, at)}` : grown(cover, f.spread, at)
+    if (!d) return
+    const blur = f.blur ? `<filter id="${id}" filterUnits="userSpaceOnUse" x="${n(box.x)}" y="${n(box.y)}" width="${n(box.w)}" height="${n(box.h)}" color-interpolation-filters="sRGB"><feGaussianBlur stdDeviation="${n(f.blur / 2)}"/></filter>` : ''
+    const body = `${blur}<path d="${d}" fill="${esc(f.color)}" fill-opacity="${n(f.opacity)}"${inner ? ' fill-rule="evenodd"' : ''}${blur && ` filter="url(#${id})"`}/>`
+    if (inner) over += `<clipPath id="${id}-in"><path d="${grown(cover, 0, { x: 0, y: 0 })}"/></clipPath><g clip-path="url(#${id}-in)">${body}</g>`
+    else under += body
+  })
+  return { under, over }
+}
 
 /** Shadows and blurs around an element's markup. */
 export function withEffects(e: El, svg: string, key: string): string {
-  const effects = (e.effects ?? []).filter((f) => f.type !== 'background-blur')
+  let effects = (e.effects ?? []).filter((f) => f.type !== 'background-blur')
   if (!effects.length || !svg) return svg
+  const shadows = effects.filter((f): f is Shadow => f.type !== 'layer-blur' && f.type !== 'background-blur'), soft = shadows.length < effects.length
+  // WebKit draws an inner shadow too light when a filter around it blurs it again.
+  const cover = shadows.some((f) => f.spread) && !(soft && shadows.some((f) => f.type === 'inner-shadow')) ? coverOf(e) : null
+  if (cover) {
+    const { under, over } = castSvg(e, cover, shadows, key)
+    svg = under + svg + over
+    effects = effects.filter((f) => f.type === 'layer-blur')
+  }
   const steps: string[] = [], under: string[] = [], over: string[] = []
   const flood = (f: Shadow, more: string) => `<feFlood flood-color="${esc(f.color)}" flood-opacity="${n(f.opacity)}"${more}/>`
   const spread = (by: number, from: string, to: string) => `<feMorphology in="${from}" operator="${by > 0 ? 'dilate' : 'erode'}" radius="${n(Math.abs(by))}" result="${to}"/>`
@@ -513,9 +576,10 @@ export function withEffects(e: El, svg: string, key: string): string {
     turn(-e.rotation, `<g filter="url(#${key}-fx)">${turn(e.rotation, svg)}</g>`)
 }
 
+/** Corners that nobody rounded look a little soft, unless each side is drawn for itself. */
+const frameRadii = (e: FrameEl) => cornerRadii(e.radius || e.radii || e.strokeWidths ? e : { ...e, radius: 2 })
 function frameSvg(e: FrameEl, key: string): string {
-  // Corners that nobody rounded look a little soft, unless each side is drawn for itself.
-  const radii = cornerRadii(e.radius || e.radii || e.strokeWidths ? e : { ...e, radius: 2 }), segs = boxSegs(e.w, e.h, radii), d = segsPath(segs, true, fine)
+  const radii = frameRadii(e), segs = boxSegs(e.w, e.h, radii), d = segsPath(segs, true, fine)
   return painted(e, key, () => pathLength(flatten(segs)), (a) => (e.radii ? `<path d="${d}" ${a}/>` : `<rect width="${n(e.w)}" height="${n(e.h)}" rx="${n(radii[0])}" ${a}/>`), () => d)
 }
 function imageSvg(e: ImageEl, key: string): string {
