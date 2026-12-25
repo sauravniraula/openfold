@@ -312,9 +312,9 @@ export class Harness {
   /** The tab on screen. */
   tab = () => this.page.getByRole('tab', { selected: true })
   /** Opens a board made of these elements from a new file. */
-  async openBoard(elements: object[], groups: object[] = []) {
+  async openBoard(elements: object[], groups: object[] = [], more: object = {}) {
     const path = join(this.dir, `in-${++this.files}.board`)
-    writeFileSync(path, JSON.stringify({ type: 'canvas-board', version: 1, background: '#f6f7f9', groups, elements }))
+    writeFileSync(path, JSON.stringify({ type: 'canvas-board', version: 1, background: '#f6f7f9', groups, elements, ...more }))
     await this.openFile(path)
     await expect(this.tab()).toContainText(basename(path), { timeout: 30_000 })
     return path

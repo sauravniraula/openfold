@@ -1,4 +1,5 @@
 import { Plus, Scan, X } from 'lucide-react'
+import { colored } from './colors'
 import { Color, Num, same } from './fields'
 import { BLENDS, type Blend, type Corners as Radii, type Effect, type El, type FrameEl, type Gradient, type ImageEl, type PathEl, type ShapeEl } from './model'
 import { cornerRadii, hasCorners } from './outline'
@@ -41,14 +42,14 @@ export function FillType({ items, change, onPick }: Props & { items: Fillable[] 
       const type = ev.target.value as 'solid' | Gradient['type']
       change('fill-type', (e) => {
         if (!canBlend(e)) return e
-        if (type === 'solid') return { ...e, gradient: undefined, fill: e.gradient?.stops[0].color ?? e.fill }
-        return { ...e, gradient: e.gradient ? { ...e.gradient, type } : { type, angle: 180, stops: [{ at: 0, color: hexOf(e.fill) }, { at: 1, color: hexOf(e.fill) === '#2f5bea' ? '#ead9ff' : '#2f5bea' }] } }
+        if (type === 'solid') { const s = e.gradient?.stops[0]; return s ? colored({ ...e, gradient: undefined }, 'fill', s.color, s.ref) : e }
+        return { ...e, gradient: e.gradient ? { ...e.gradient, type } : { type, angle: 180, stops: [{ at: 0, color: hexOf(e.fill), ...(e.refs?.fill ? { ref: e.refs.fill } : {}) }, { at: 1, color: hexOf(e.fill) === '#2f5bea' ? '#ead9ff' : '#2f5bea' }] } }
       })
       done(ev)
     }}><option value="" hidden disabled>Mixed</option><option value="solid">Solid</option><option value="linear">Linear gradient</option><option value="radial">Radial gradient</option></select></label>
     {g && <>
       {g.stops.map((s, i) => <div className="stop" key={i}>
-        <Color label={`Color ${i + 1}`} value={s.color} onPick={onPick ?? (() => {})} onChange={(color, live) => stops(`color-${i}`, (all) => all.map((x, k) => (k === i ? { ...x, color } : x)), live)} />
+        <Color label={`Color ${i + 1}`} value={s.color} link={s.ref} onPick={onPick ?? (() => {})} onChange={(color, live, ref) => stops(`color-${i}`, (all) => all.map((x, k) => (k === i ? { ...x, color, ref } : x)), live)} />
         <Num label="%" name={`Color ${i + 1} position`} value={Math.round(s.at * 100)} min={0} onChange={(v) => stops(`at-${i}`, (all) => all.map((x, k) => (k === i ? { ...x, at: Math.max(all[i - 1]?.at ?? 0, Math.min(all[i + 1]?.at ?? 1, v / 100)) } : x)))} />
         {g.stops.length > 2 && <button aria-label={`Remove color ${i + 1}`} title="Remove" onClick={() => stops('remove', (all) => all.filter((_, k) => k !== i))}><X size={13} /></button>}
       </div>)}
@@ -98,7 +99,7 @@ export function Effects({ items: all, change, onPick }: Props) {
           {'x' in f && <><Num label="Spread" name={`${name} spread`} value={f.spread} onChange={(spread) => set(i, 'spread', { spread: Math.max(-500, Math.min(500, spread)) })} />
             <Num label="Opacity" name={`${name} opacity`} value={Math.round(f.opacity * 100)} min={0} onChange={(v) => set(i, 'opacity', { opacity: Math.min(1, v / 100) })} /></>}
         </div>
-        {'x' in f && <Color label="Color" value={f.color} onPick={onPick ?? (() => {})} onChange={(color, live) => set(i, 'color', { color }, live)} />}
+        {'x' in f && <Color label="Color" value={f.color} link={f.ref} onPick={onPick ?? (() => {})} onChange={(color, live, ref) => set(i, 'color', { color, ref }, live)} />}
       </div>
     })}
   </section>

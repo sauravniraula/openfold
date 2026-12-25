@@ -1,6 +1,6 @@
-import { inFrame, moveWith, withFrameContents } from './board'
+import { moveWith, withFrameContents } from './board'
 import { canHold, instanceAt } from './components'
-import { bounds, center, containsPt, lineWith, rotate, union } from './geometry'
+import { bounds, center, containsPt, inFrame, lineWith, rotate, union } from './geometry'
 import { NEW_LAYOUT, type AutoLayout, type Layers } from './links'
 import { groupPaths, uid, type Box, type El, type FrameEl, type Group, type Pt } from './model'
 

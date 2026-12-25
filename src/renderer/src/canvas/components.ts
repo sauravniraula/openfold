@@ -1,3 +1,4 @@
+import { SLOTS, type Slot } from './colors'
 import { rotate, center, translate } from './geometry'
 import { inFlow, isGlued, roots, shiftOf } from './layout'
 import { alike, OVERRIDABLE, type Layers, type Override } from './links'
@@ -79,6 +80,8 @@ export const roleOf = (groups: Group[], g: Group): 'component' | 'instance' | un
 function dress(e: El, own: El | undefined, over: Override[]): El {
   if (!own || !over.length) return { ...e, overrides: undefined }
   const from = own as unknown as Record<string, unknown>, next = { ...e, ...Object.fromEntries(over.map((k) => [k, from[k]])), overrides: over } as El
+  // Which named colour a field is comes with the field.
+  if (e.refs || own.refs) next.refs = Object.fromEntries(SLOTS.map((k) => [k, (over.includes(k) ? own : e).refs?.[k]]))
   // Parts of a text belong to its words. When only one of the two is its own, the parts move to where they are in the other words.
   if ('text' in e && 'text' in next && e.text !== next.text && !over.includes('spans')) next.spans = shiftSpans(e.spans, e.text, next.text)
   if ('text' in own && 'text' in next && over.includes('spans') && !over.includes('text')) next.spans = shiftSpans(own.spans, own.text, next.text)
@@ -223,7 +226,7 @@ export function sync(prev: Layers, next: Layers, live = false, checked = checkLi
         const i = now.get(m.id), o = was?.get(m.id), mine = i ?? (o && !live ? { ...o, hidden: true, overrides: [...(o.overrides ?? []), 'hidden' as const] } : o)
         const over = new Set(mine?.overrides)
         if (i && o && i !== o) for (const k of OVERRIDABLE) {
-          const get = (e: El) => (e as unknown as Record<string, unknown>)[k]
+          const get = (e: El) => [(e as unknown as Record<string, unknown>)[k], e.refs?.[k as Slot]]
           if ((k === 'hidden' && allHidden) || alike(get(i), get(o))) continue
           if (alike(get(i), get(m))) over.delete(k)
           else over.add(k)

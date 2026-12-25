@@ -1,5 +1,5 @@
 import { flatten, pathLength, pathSegs, segsBox, type Seg } from './curves'
-import type { Bind, Box, El, LineEl, PathEl, PathPt, Pt, ShapeEl } from './model'
+import type { Bind, Box, El, FrameEl, LineEl, PathEl, PathPt, Pt, ShapeEl } from './model'
 import { cornerRadii, outlineSegs, roundSegs, shapePoints } from './outline'
 import { elbowRoute, type Exit } from './route'
 
@@ -394,4 +394,12 @@ export function scaleInto(e: El, from: Box, to: Box): El {
   if (e.rotation) return { ...e, x: c.x - w / 2, y: c.y - h / 2, w, h }
   const p = map(e)
   return { ...e, x: p.x, y: p.y, w, h }
+}
+
+/** Runs for every frame and element pair, so the usual unrotated case avoids allocating. What an auto layout frame arranges is in it wherever it ends up. */
+export function inFrame(f: FrameEl, e: El): boolean {
+  if (e.frameId) return e.frameId === f.id
+  if (f.rotation) return containsPt(f, rotate(center(e), center(f), -f.rotation))
+  const x = e.x + e.w / 2 - f.x, y = e.y + e.h / 2 - f.y
+  return x >= 0 && x <= f.w && y >= 0 && y <= f.h
 }
