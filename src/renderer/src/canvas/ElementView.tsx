@@ -4,7 +4,9 @@ import { CodeEditor, HtmlPreview, MarkdownPreview } from '../components/Document
 import { KindIcon } from '../components/icons'
 import { useFonts } from '../lib/fonts'
 import type { Board, Editing } from './board'
-import { uid, type DocEl, type El } from './model'
+import { EPS, shiftOf } from './layout'
+import { alike } from './links'
+import { uid, type DocEl, type El, type Pt } from './model'
 import { backdropBlur, elementSvg, outlinePath } from './svg'
 import { TextEditor } from './TextEditor'
 
@@ -63,7 +65,23 @@ function DocCard({ e, board, editing, clip }: { e: DocEl; board: Board; editing:
 
 const PLACEMENT = new Set(['x', 'y', 'rotation', 'opacity', 'locked', 'hidden', 'groupId'])
 /** Whether two versions of an element draw the same. Lines are drawn relative to their moving endpoints. */
-const looksSame = (a: El, b: El) => a === b || (a.type !== 'line' && (a.rotation === b.rotation || !a.effects) && Object.keys({ ...a, ...b }).every((k) => PLACEMENT.has(k) || a[k as keyof El] === b[k as keyof El]))
+function looksSame(a: El, b: El): boolean {
+  if (a === b) return true
+  if (a.type === 'line' || (a.rotation !== b.rotation && a.effects)) return false
+  for (const k in a) if (!PLACEMENT.has(k) && a[k as keyof El] !== b[k as keyof El]) return false
+  for (const k in b) if (!(k in a) && !PLACEMENT.has(k) && b[k as keyof El] !== undefined) return false
+  return true
+}
+const PLACE = new Set(['x', 'y']), PLACE_OF_LINE = new Set(['x', 'y', 'w', 'h', 'a', 'b', 'via'])
+/** Whether the only difference is that an element was moved by a distance. */
+export function movedBy(a: El, b: El, d: Pt): boolean {
+  const s = shiftOf(a, b), place = a.type === 'line' ? PLACE_OF_LINE : PLACE
+  if (Math.abs(s.x - d.x) > EPS || Math.abs(s.y - d.y) > EPS) return false
+  // Parts of an instance are made anew when it is moved, so their fields are the same by value only.
+  for (const k in a) if (!place.has(k) && !alike(a[k as keyof El], b[k as keyof El])) return false
+  for (const k in b) if (!(k in a) && !place.has(k) && b[k as keyof El] !== undefined) return false
+  return true
+}
 
 function Drawing({ e, hideText, clip }: { e: El; hideText: boolean; clip?: string }) {
   // Moving an element must not rebuild its markup, which can be megabytes for an image.
@@ -82,8 +100,8 @@ function Backdrop({ path, blur }: { path: string; blur: number }) {
   return <div className="backdrop" style={{ clipPath: `path('${path}')`, backdropFilter: filter, WebkitBackdropFilter: filter }} />
 }
 
-/** `clip` is what a mask leaves of the element, as path data in its box, and `behind` where the background shows blurred. */
-export const ElementView = memo(function ElementView({ e, z, board, editing, clip, behind }: { e: El; z: number; board: Board; editing: Editing; clip?: string; behind?: string }) {
+/** `clip` is what a mask leaves of the element, as path data in its box, and `behind` where the background shows blurred. The scene is drawn moved by `shift`. */
+export const ElementView = memo(function ElementView({ e, z, shift, board, editing, clip, behind }: { e: El; z: number; shift: Pt; board: Board; editing: Editing; clip?: string; behind?: string }) {
   const ref = useRef<HTMLDivElement>(null)
   const active = !!editing, blur = backdropBlur(e), cut = clip && `path('${clip}')`
   useLayoutEffect(() => {
@@ -104,7 +122,7 @@ export const ElementView = memo(function ElementView({ e, z, board, editing, cli
   return (
     <div
       ref={ref} className="element" data-element={e.id} data-type={e.type} data-cut={cut && ''}
-      style={{ transform: `translate(${e.x}px, ${e.y}px) rotate(${e.rotation}deg)`, width: e.w, height: e.h, zIndex: z, opacity: e.opacity, mixBlendMode: e.blend }}
+      style={{ transform: `translate(${e.x - shift.x}px, ${e.y - shift.y}px) rotate(${e.rotation}deg)`, width: e.w, height: e.h, zIndex: z, opacity: e.opacity, mixBlendMode: e.blend }}
     >
       {/* The parts are cut, not the whole: that would hide what is beneath from the blur. Text being written shows in full. */}
       {blur > 0 && <Backdrop path={behind ?? outlinePath(e)} blur={blur} />}

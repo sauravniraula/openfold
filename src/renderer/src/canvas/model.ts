@@ -181,8 +181,11 @@ function withoutLine(e: El): El {
 export const serializeBoard = (elements: El[], background: string, groups: Group[] = [], colors: BoardColor[] = []) =>
   JSON.stringify({ type: 'canvas-board', version: 1, background, ...(colors.length ? { colors } : {}), ...(groups.length ? { groups } : {}), elements: elements.map((e) => withBold(withoutLine(e))) } satisfies BoardFile, null, 1)
 
+/** Only for the latest folders: undo keeps many versions of them. */
+let latest: { groups: Group[]; path: (id?: string) => string[] } | null = null
 /** Folder ids from the outermost to the given one. Repeated lookups return the same array. */
 export function groupPaths(groups: Group[]): (id?: string) => string[] {
+  if (latest?.groups === groups) return latest.path
   const parents = new Map(groups.map((g) => [g.id, g.parentId])), known = new Map<string, string[]>(), none: string[] = []
   const path = (id?: string): string[] => {
     if (!id) return none
@@ -190,6 +193,7 @@ export function groupPaths(groups: Group[]): (id?: string) => string[] {
     if (!p) known.set(id, (p = [...path(parents.get(id)), id]))
     return p
   }
+  latest = { groups, path }
   return path
 }
 

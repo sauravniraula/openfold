@@ -102,6 +102,54 @@ test('the scene is one layer while zoomed out, and none of its own from 100% on'
   await expect(world).toHaveCSS('will-change', 'transform')
 })
 
+test('dragging everything moves the scene, and each element is where it should be afterwards', async () => {
+  test.setTimeout(120_000)
+  const places = () => page.evaluate(() => Object.fromEntries([...document.querySelectorAll<HTMLElement>('[data-element]')].map((e) => { const r = e.getBoundingClientRect(); return [e.dataset.element!, [r.x, r.y]] })))
+  /** How far each element is from where it was, rounded, with the elements that are. */
+  const shifts = (was: Record<string, number[]>, now: Record<string, number[]>) => {
+    const out: Record<string, string[]> = {}
+    for (const id in was) { const k = [0, 1].map((i) => Math.round((now[id][i] - was[id][i]) * 10) / 10 + 0).join(); (out[k] ??= []).push(id) }
+    return out
+  }
+  const start = await places(), p = await centreOf('[data-type=sticky]')
+  await page.keyboard.press('ControlOrMeta+a')
+  await page.mouse.move(p.x, p.y)
+  await page.mouse.down()
+  await page.mouse.move(p.x + 6, p.y + 6)
+  const { elements } = await run('drag', p)
+  await page.mouse.up()
+  expect(elements).toBe(0)
+  const all = await places(), [by, ...others] = Object.keys(shifts(start, all))
+  expect(others).toEqual([])
+  expect(by).not.toBe('0,0')
+  // One element on its own, in the scene that was moved.
+  await page.keyboard.press('Escape')
+  const [dx, dy] = by.split(',').map(Number), at = { x: p.x + dx, y: p.y + dy }
+  await page.mouse.move(at.x, at.y)
+  await page.mouse.down()
+  await page.mouse.move(at.x + 20, at.y + 15, { steps: 4 })
+  await page.mouse.up()
+  const single = shifts(all, await places())
+  expect(Object.values(single).map((ids) => ids.length).sort((a, b) => a - b)).toEqual([1, COUNT - 1])
+  expect(single['0,0']).toHaveLength(COUNT - 1)
+  await page.keyboard.press('ControlOrMeta+z')
+  expect(Object.keys(shifts(all, await places()))).toEqual(['0,0'])
+  await page.keyboard.press('ControlOrMeta+z')
+  expect(Object.keys(shifts(start, await places()))).toEqual(['0,0'])
+  // Each element keeps its own place in the scene while that moves. Close up, where few are there, the scene goes back and they get the new one.
+  const own = () => page.evaluate(() => Object.fromEntries([...document.querySelectorAll<HTMLElement>('[data-element]')].map((e) => [e.dataset.element!, e.style.transform])))
+  const first = await own()
+  await page.keyboard.press('ControlOrMeta+a')
+  await page.mouse.move(p.x, p.y)
+  await page.mouse.down()
+  await page.mouse.move(p.x + 6, p.y + 6)
+  await run('drag', p)
+  await page.mouse.up()
+  expect(await own()).toEqual(first)
+  await page.getByLabel('Reset zoom').click()
+  await expect.poll(async () => { const now = Object.entries(await own()); return now.length > 0 && now.every(([id, at]) => at !== first[id]) }).toBe(true)
+})
+
 test('stays responsive with 3,000 mixed elements', async () => {
   test.setTimeout(180_000)
   const rows: Record<string, Awaited<ReturnType<typeof run>>> = {}, presses: Record<string, string> = {}

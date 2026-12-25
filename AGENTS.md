@@ -20,6 +20,7 @@ Interface (`src/`):
 | `src/renderer/src/components/` | Code editor and previews, folder sidebar, start screen, MCP settings and approval |
 | `src/renderer/src/canvas/model.ts` | Element types and the board file format |
 | `src/renderer/src/canvas/board.ts` | Board state, history, selection, commands |
+| `src/renderer/src/canvas/follow.ts`, `steps.ts` | What follows from a change (connectors, components, auto layout); the same for one step of a drag, with only the elements it concerns |
 | `src/renderer/src/canvas/geometry.ts` | Hit testing, resizing, rotation, connectors |
 | `src/renderer/src/canvas/{outline,curves,route,pen,fit}.ts` | Shape outlines, curves, elbow connectors, pen paths, freehand strokes |
 | `src/renderer/src/canvas/{arrange,snap}.ts` | Flip, rotate and match size; snapping |

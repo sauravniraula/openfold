@@ -104,8 +104,10 @@ export function openFolder(elements: El[], groups: Group[], selection: string[])
 
 /** Whether the ids are exactly what one folder holds. Grouping them again would only wrap it in another. */
 export function isFolder(elements: El[], groups: Group[], ids: string[]): boolean {
-  const chosen = new Set(ids), path = groupPaths(groups), left = new Map<string, number>()
-  for (const e of elements) for (const g of path(e.groupId)) left.set(g, (left.get(g) ?? 0) + 1)
-  const first = elements.find((e) => chosen.has(e.id))
-  return path(first?.groupId).some((g) => left.get(g) === chosen.size && elements.every((e) => !chosen.has(e.id) || path(e.groupId).includes(g)))
+  const chosen = new Set(ids), path = groupPaths(groups), first = elements.find((e) => chosen.has(e.id))
+  return path(first?.groupId).some((g) => {
+    let count = 0
+    for (const e of elements) if (path(e.groupId).includes(g)) count++; else if (chosen.has(e.id)) return false
+    return count === chosen.size
+  })
 }

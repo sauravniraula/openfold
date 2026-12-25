@@ -92,12 +92,21 @@ export function masksOf(elements: El[], groups: Group[]): Masks {
   const was = known.get(elements)
   if (was?.groups === groups) return was.masks
   const path = groupPaths(groups), open = new Map<string, El[]>(), over = new Map<string, El[]>(), ids = new Set<string>(), frames = clips ? clipsOf(elements) : null
+  // Members of a folder are next to each other, so what is over one of them mostly is over the next one too.
+  let folder: string | undefined, above: El[] = []
   for (const e of elements) {
-    const list = path(e.groupId).flatMap((g) => open.get(g) ?? [])
-    for (const m of list) ids.add(m.id)
+    if (e.groupId !== folder) {
+      folder = e.groupId
+      above = open.size ? path(folder).flatMap((g) => open.get(g) ?? []) : []
+    }
+    const list = above
+    if (list.length) for (const m of list) ids.add(m.id)
     const cut = frames?.get(e.id)?.filter((f) => !fits(f, e)) ?? []
     if (list.length || cut.length) over.set(e.id, [...list, ...cut])
-    if (isMask(e)) open.set(e.groupId!, [...(open.get(e.groupId!) ?? []), e])
+    if (isMask(e)) {
+      open.set(e.groupId!, [...(open.get(e.groupId!) ?? []), e])
+      above = path(folder).flatMap((g) => open.get(g) ?? [])
+    }
   }
   const paths = new WeakMap<El, string>()
   const masks: Masks = {

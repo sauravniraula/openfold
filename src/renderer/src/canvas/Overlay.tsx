@@ -1,10 +1,11 @@
-import { memo, useMemo } from 'react'
+import { memo, useMemo, useRef } from 'react'
 import { useStore } from 'zustand'
 import { openFolder } from './arrange'
 import { sizedFrame } from './components'
 import { bendPoint, bounds, center, corners, rotate, union, ANCHORS, bindPoint, lineSegs, type Handle } from './geometry'
 import { segsPath } from './curves'
-import type { Box, Pt } from './model'
+import { EPS, shiftOf } from './layout'
+import type { Box, El, Pt } from './model'
 import { PathEditor, PenPreview } from './PathEditor'
 import type { Board } from './board'
 
@@ -24,6 +25,13 @@ function Dot({ name, p, r, grip = 8, cursor, turn = 0, square, on, title }: { na
   )
 }
 
+/** Whether elements were only moved, all by the same distance. */
+function movedTogether(was: El[], now: El[]): boolean {
+  if (was.length !== now.length || !now.length) return false
+  const by = shiftOf(was[0], now[0])
+  return now.every((e, i) => { const o = was[i], d = shiftOf(o, e); return o.type === e.type && o.rotation === e.rotation && Math.abs(o.w - e.w) < EPS && Math.abs(o.h - e.h) < EPS && Math.abs(d.x - by.x) < EPS && Math.abs(d.y - by.y) < EPS })
+}
+
 /** Selection chrome, snapping guides and marquee, drawn in screen space so they stay crisp at any zoom. */
 export const Overlay = memo(function Overlay({ board, near }: { board: Board; near: string | null }) {
   const { camera: c, elements, groups, selection, guides, marquee, editing, tool, pen, penCurved, style, viewport } = useStore(board.store)
@@ -31,6 +39,8 @@ export const Overlay = memo(function Overlay({ board, near }: { board: Board; ne
   const poly = (pts: Pt[]) => pts.map(s).map((p) => `${p.x},${p.y}`).join(' ')
 
   const folder = useMemo(() => union(openFolder(elements, groups, selection).map(bounds)), [elements, groups, selection])
+  /** The outlines are long for a large selection, and moving it does not change them. */
+  const drawn = useRef<{ sel: El[]; outline: string; ends: string }>(null)
   const { sel, single, own, box, outline, ends, origin } = useMemo(() => {
     const ids = new Set(selection), sel = elements.filter((e) => ids.has(e.id) && !e.hidden)
     const single = sel.length === 1 ? sel[0] : null
@@ -41,6 +51,8 @@ export const Overlay = memo(function Overlay({ board, near }: { board: Board; ne
     // Panning then only changes its transform, however much is selected.
     const origin = sel[0] ?? { x: 0, y: 0 }
     const near = (p: Pt) => ({ x: p.x - origin.x, y: p.y - origin.y })
+    const at = { x: origin.x, y: origin.y }
+    if (!single && drawn.current && movedTogether(drawn.current.sel, sel)) return { sel, single, own, box, outline: drawn.current.outline, ends: drawn.current.ends, origin: at }
     // Among others, a line is marked at its ends: an outline would hide its colour.
     const ends = single ? '' : sel.flatMap((e) => (e.type === 'line' ? [near(e.a), near(e.b)] : [])).map((p) => `M${p.x} ${p.y}h.001`).join('')
     const outline = sel.map((e) => {
@@ -48,7 +60,8 @@ export const Overlay = memo(function Overlay({ board, near }: { board: Board; ne
       if (e.type === 'line') return segsPath(lineSegs(e).map((g) => ({ a: near(g.a), b: near(g.b), ...(g.c1 && g.c2 ? { c1: near(g.c1), c2: near(g.c2) } : {}) })), false, String)
       return `M${corners(e).map(near).map((p) => `${p.x} ${p.y}`).join('L')}Z`
     }).join('')
-    return { sel, single, own, box, outline, ends, origin: { x: origin.x, y: origin.y } }
+    drawn.current = { sel, outline, ends }
+    return { sel, single, own, box, outline, ends, origin: at }
   }, [elements, groups, selection])
 
   const select = tool === 'select', points = editing?.mode === 'points' && single?.type === 'path' ? single : null

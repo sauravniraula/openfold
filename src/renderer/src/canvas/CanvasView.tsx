@@ -10,9 +10,10 @@ import { withFrameContents, type Board, type BoardState, type Camera, type Editi
 import { bendPoint, bendTo, bounds, boxFromPoints, center, containsPt, corners, distToSegment, hit, intersects, lineWith, nearestAnchor, oddAnchors, onLine, outlines, resizeBox, resizeRotated, rotate, scaleInto, translate, union, withRoute, type Handle } from './geometry'
 import { sizedFrame } from './components'
 import { ContextMenu, isMenuKey, shortcut, type MenuSpot } from './ContextMenu'
-import { ElementView } from './ElementView'
+import { ElementView, movedBy } from './ElementView'
 import { Inspector } from './Inspector'
 import { Layers } from './Layers'
+import { shiftOf } from './layout'
 import { masksOf } from './mask'
 import { FRAME_LINE, SHAPES, uid, type Bind, type Box, type DocEl, type El, type LineEl, type PathPt, type Pt, type ShapeKind, type Tool } from './model'
 import { angleStep } from './outline'
@@ -205,6 +206,8 @@ function mountedArea({ camera: c, viewport: v }: BoardState): Box {
   return { x: (Math.floor(c.x / step) - 1) * step, y: (Math.floor(c.y / step) - 1) * step, w: v.w / q + step * 3, h: v.h / q + step * 3 }
 }
 
+/** With fewer elements, drawing each of them again is quick enough. */
+const MANY = 500
 /** Dots closer than this are too busy, so every fifth one takes over. */
 const DOT_GAP = 12
 /**
@@ -916,12 +919,15 @@ export const CanvasView = memo(function CanvasView({ board, active }: { board: B
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [board])
 
+  // On a large board most elements are the same as in the last render, so their order and nodes are kept. `shift` is how far the scene is moved.
+  const kept = useRef({ elements: [] as El[], order: [] as number[], shift: { x: 0, y: 0 } as Pt, nodes: new Map<string, { e: El; z: number; editing: Editing; clip?: string; node: React.ReactNode }>() })
+  const placeWorld = ({ x, y, z }: Camera) => { const { shift } = kept.current; world.current!.style.transform = `scale(${z}) translate(${shift.x - x}px, ${shift.y - y}px)` }
   // The camera is written straight to the DOM: rendering React for every frame of a pan costs more than the pan.
   useLayoutEffect(() => {
     const paint = (s: BoardState) => {
       const { camera: c } = s
       paintDots(dots.current!, s)
-      world.current!.style.transform = `scale(${c.z}) translate(${-c.x}px, ${-c.y}px)`
+      placeWorld(c)
       // Zoomed out, the scene is one layer. Without it WebKit gives nearly every element a layer of its own while a large
       // board moves, which takes gigabytes. From 100% on few elements are mounted, and WebKit would enlarge the layer
       // instead of drawing it again, which blurs text; a fast, long pan is also slower with it.
@@ -1067,24 +1073,31 @@ export const CanvasView = memo(function CanvasView({ board, active }: { board: B
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [active, board])
 
-  // On a large board most elements are the same as in the last render, so their order and nodes are kept.
-  const kept = useRef({ elements: [] as El[], order: [] as number[], nodes: new Map<string, { e: El; z: number; editing: Editing; clip?: string; node: React.ReactNode }>() })
   const layer = useMemo(() => {
     const k = kept.current, nodes: typeof k.nodes = new Map(), masks = masksOf(elements, groups)
     // Stable DOM order: stacking uses z-index, because moving an iframe in the DOM reloads it.
     if (elements.length !== k.elements.length || elements.some((e, i) => e.id !== k.elements[i].id))
       k.order = elements.map((_, i) => i).sort((a, b) => (elements[a].id < elements[b].id ? -1 : 1))
     k.elements = elements
-    for (const i of k.order) {
-      const e = elements[i], z = i + 1, own = editing?.id === e.id ? editing : null
-      // Documents stay mounted so embedded pages keep their state.
-      if (e.hidden || masks.ids.has(e.id) || !(e.type === 'doc' || own || intersects(bounds(e), area))) continue
-      const old = k.nodes.get(e.id), clip = masks.clip(e)
-      nodes.set(e.id, old && old.e === e && old.z === z && old.editing === own && old.clip === clip ? old : { e, z, editing: own, clip, node: <ElementView key={e.id} e={e} z={z} board={board} editing={own} clip={clip} behind={clip && backdropBlur(e) ? masks.backdrop(e) : undefined} /> })
+    // Documents stay mounted so embedded pages keep their state.
+    const shown = k.order.filter((i) => { const e = elements[i]; return !(e.hidden || masks.ids.has(e.id) || !(e.type === 'doc' || editing?.id === e.id || intersects(bounds(e), area))) })
+    // When everything there is moves together, the scene is moved instead: drawing thousands of elements again takes many times longer.
+    const known = shown.length > MANY ? shown.filter((i) => k.nodes.has(elements[i].id)) : [], [first] = known
+    const by = known.length > MANY ? shiftOf(k.nodes.get(elements[first].id)!.e, elements[first]) : null
+    const together = !!by && !!(by.x || by.y) && known.every((i) => movedBy(k.nodes.get(elements[i].id)!.e, elements[i], by))
+    if (together) k.shift = { x: k.shift.x + by.x, y: k.shift.y + by.y }
+    // It goes back when most of them are drawn again anyway, or only few are there.
+    const anew = !together && !!(k.shift.x || k.shift.y) && (known.length <= MANY || known.filter((i) => k.nodes.get(elements[i].id)!.e !== elements[i]).length > known.length / 2)
+    if (anew) k.shift = { x: 0, y: 0 }
+    for (const i of shown) {
+      const e = elements[i], z = i + 1, own = editing?.id === e.id ? editing : null, old = k.nodes.get(e.id), clip = masks.clip(e)
+      const same = !anew && old && (together || old.e === e) && old.z === z && old.editing === own && old.clip === clip
+      nodes.set(e.id, same ? (together ? { ...old, e } : old) : { e, z, editing: own, clip, node: <ElementView key={e.id} e={e} z={z} shift={k.shift} board={board} editing={own} clip={clip} behind={clip && backdropBlur(e) ? masks.backdrop(e) : undefined} /> })
     }
     k.nodes = nodes
     return [...nodes.values()].map((n) => n.node)
   }, [elements, groups, area, board, editing])
+  useLayoutEffect(() => placeWorld(board.get().camera), [layer, board])
 
   const expanded = expandedId ? (elements.find((e) => e.id === expandedId) as DocEl | undefined) : undefined
   const cursor = panning ? 'grabbing' : space || tool === 'hand' ? 'grab' : tool === 'select' ? 'default' : tool === 'text' ? 'text' : 'crosshair'
