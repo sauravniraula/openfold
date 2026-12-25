@@ -2,9 +2,18 @@ Openpleat is an editor for Markdown, HTML and edgeless boards, with a built-in M
 
 **New**
 
-- Openfold is now called Openpleat, because other software already had that name. The first time you open Openpleat, it takes over your documents, settings, fonts and connected AI apps. Quit Openfold before that; afterwards you can delete it.
+- **Pages.** A board can have several, each with its own layers and background. Move elements between them, and use a component from one page on another.
+- **Variables.** Name colours, sizes and fonts. Change one, and everything that uses it changes on every page. Colours can have a light and a dark value.
+- **Selecting.** A group or frame is selected as one thing, with one box around it. Double-click to go one level further in, or ⌘-click to pick the element itself.
+- **Properties panel.** Rebuilt with icons, and with names that show when you point at them.
+- **Text and looks.** Text weights and spacing, different looks within one text, strokes per side, frames that clip what is on them, and variants of components.
+- **SVG.** Paste SVG markup, or convert an SVG image, to get shapes you can edit.
+- **AI apps.** Clear steps for connecting Claude Code, Cursor and others. AI apps now get a guide for building well-structured boards. Copy for AI puts what you have selected into words you can paste into a chat.
+- **Large boards** stay smooth when you zoom out or drag.
 
-Version 0.2.0 added fonts, a library folder of your choice and the Linux builds.
+Boards with one page still open in older versions of Openpleat. Once a board has several pages, it needs 0.4.0 or later.
+
+Coming from Openfold? That was the name until 0.3.0. The first time you open Openpleat, it takes over your documents, settings, fonts and connected AI apps. Quit Openfold before that; afterwards you can delete it.
 
 **Which file**
 
