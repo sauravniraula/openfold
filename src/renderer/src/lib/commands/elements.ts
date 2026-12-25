@@ -8,6 +8,7 @@ import { penStyle, togglePoint } from '../../canvas/pen'
 import { GRID, snapMove } from '../../canvas/snap'
 import { fitText, LINE_HEIGHT, refit, REFLOWS, restyle, TEXT_PAD, textBox } from '../../canvas/svg'
 import { colored, type BoardColor, type Refs } from '../../canvas/colors'
+import { cropFor, fitOf, onPicture, type Fit } from '../../canvas/images'
 import { MAX_SPANS, pieces, shiftSpans, type Span } from '../../canvas/text'
 import { base64 } from '../export'
 import { knownFont, useFonts } from '../fonts'
@@ -36,7 +37,7 @@ type Point = number[] | { x: number; y: number; in?: Pt; out?: Pt; smooth?: bool
 type Route = 'straight' | 'curve' | 'elbow'
 interface TextRun { text: string; font_weight?: number; text_color?: string; ref?: string; underline?: boolean; strikethrough?: boolean }
 export interface Fields extends LinkFields {
-  theme?: 'light' | 'dark' | 'inherit'; /** Which named colours were given, once `withColors` has looked them up. */ refs?: Refs
+  clip_content?: boolean; image_fit?: Fit; crop?: { x: number; y: number; width: number; height: number }; theme?: 'light' | 'dark' | 'inherit'; /** Which named colours were given, once `withColors` has looked them up. */ refs?: Refs
   name?: string; x?: number; y?: number; width?: number; height?: number; rotation?: number; opacity?: number; locked?: boolean; hidden?: boolean
   text?: string; text_runs?: TextRun[]; font_size?: number; text_color?: string; text_align?: 'left' | 'center' | 'right'; bold?: boolean; font_weight?: number; line_height?: number; letter_spacing?: number; font?: string
   fill?: string; stroke?: string; stroke_width?: number; stroke_widths?: number[]; strokes?: { color: string; ref?: string; width: number; dash?: 'solid' | 'dashed' | 'dotted'; align?: 'inside' | 'center' | 'outside' }[]; dash?: Dash; radius?: number; corner_radii?: number[]; stroke_align?: 'inside' | 'center' | 'outside'
@@ -112,6 +113,9 @@ export const FIELDS: Record<string, Schema> = {
   content: text('Source of a markdown or html card.'),
   src: text('Image as a data URL, such as "data:image/png;base64,...".', { pattern: '^data:image/[a-zA-Z0-9.+-]+[;,]' }),
   path: absolutePath('File to copy in: an image, or the content of a markdown or html card.'),
+  clip_content: flag('Whether a frame shows what is on it only inside its outline.'),
+  image_fit: choice('How a picture lies in its box. stretch (when new) ignores its proportions. fill keeps them and cuts off what sticks out, fit keeps them and leaves space. crop shows one part; without crop it starts with the same as fill, and read_elements then gives you the numbers to change.', ['stretch', 'fill', 'fit', 'crop']),
+  crop: object({ x: number('Left.', 0, 1), y: number('Top.', 0, 1), width: number('Width.', 0.001, 1), height: number('Height.', 0.001, 1) }, ['x', 'y', 'width', 'height'], 'The part of a picture that fills its box, as shares of the size of the picture from 0 to 1. The stored picture stays whole. Keep width and height in the same ratio to move or zoom without distorting.'),
   theme: choice('Which values board colors have on a frame: light, dark, or inherit (when new) for those of the frame around it.', ['light', 'dark', 'inherit']),
   ...LINK_FIELDS
 }
@@ -121,8 +125,8 @@ const TEXT = ['text', 'text_runs', 'font_size', 'text_color', 'text_align', 'bol
 const SHAPE = [...BOX, ...TEXT, 'fill', 'gradient', ...PAINT, 'stroke_align', 'strokes', 'dash', 'flip', 'effects'], LINE = ['from', 'to', 'arrows', 'route', 'bend', ...PAINT, 'dash', 'effects'], CARD = [...BOX, 'content', 'path']
 const ACCEPTS: Record<string, string[]> = {
   ...Object.fromEntries(Object.keys(SHAPE_OF).map((name) => [name, hasCorners(SHAPE_OF[name]) ? [...SHAPE, 'radius'] : SHAPE])), rectangle: [...SHAPE, 'stroke_widths', 'radius', 'corner_radii'],
-  sticky: [...BOX, ...TEXT, 'fill', 'effects'], text: [...BOX, ...TEXT, 'effects'], frame: [...BOX, 'layout', 'theme', 'fill', 'gradient', ...PAINT, 'stroke_align', 'stroke_widths', 'strokes', 'dash', 'radius', 'corner_radii', 'effects'], drawing: [...BOX, 'points', ...PAINT, 'effects'],
-  path: [...BOX, 'points', 'subpaths', 'closed', 'fill', 'gradient', ...PAINT, 'stroke_align', 'strokes', 'dash', 'radius', 'effects'], line: LINE, arrow: LINE, image: [...BOX, 'src', 'path', 'flip', 'radius', 'corner_radii', 'effects'], markdown: CARD, html: CARD
+  sticky: [...BOX, ...TEXT, 'fill', 'effects'], text: [...BOX, ...TEXT, 'effects'], frame: [...BOX, 'layout', 'theme', 'clip_content', 'fill', 'gradient', ...PAINT, 'stroke_align', 'stroke_widths', 'strokes', 'dash', 'radius', 'corner_radii', 'effects'], drawing: [...BOX, 'points', ...PAINT, 'effects'],
+  path: [...BOX, 'points', 'subpaths', 'closed', 'fill', 'gradient', ...PAINT, 'stroke_align', 'strokes', 'dash', 'radius', 'effects'], line: LINE, arrow: LINE, image: [...BOX, 'src', 'path', 'image_fit', 'crop', 'flip', 'radius', 'corner_radii', 'effects'], markdown: CARD, html: CARD
 }
 
 const at2 = (at: string, field: string) => (at ? `${at}.${field}` : field)
@@ -140,6 +144,8 @@ export function checkFields(type: string, f: Fields, at: string) {
   f.gradient?.stops.forEach((s, i) => checkColor(s.color, `${at2(at, 'gradient')}.stops[${i}].color`))
   f.strokes?.forEach((s, i) => checkColor(s.color, `${at2(at, 'strokes')}[${i}].color`))
   f.effects?.forEach((e, i) => { if (e.color !== undefined) checkColor(e.color, `${at2(at, 'effects')}[${i}].color`) })
+  if (f.crop && f.image_fit && f.image_fit !== 'crop') throw new Error(`${at2(at, 'crop')} needs image_fit "crop", not "${f.image_fit}".`)
+  if (f.crop && (f.crop.x + f.crop.width > 1.0001 || f.crop.y + f.crop.height > 1.0001)) throw new Error(`${at2(at, 'crop')} reaches past the picture: x + width and y + height are at most 1.`)
   if (f.src !== undefined && f.path !== undefined) throw new Error(`${at}: give either src or path, not both.`)
   if (f.content !== undefined && f.path !== undefined) throw new Error(`${at}: give either content or path, not both.`)
   const path = type === 'path', corner = (p: Point) => !Array.isArray(p) && !p.in && !p.out
@@ -295,6 +301,9 @@ export function change(e: El, f: Fields, at: string, find: Find): El {
   if (f.font !== undefined) n.font = fontFor(f.font, at)
   put('fill', f.fill); put('stroke', f.stroke); put('dash', f.dash); put('radius', f.radius)
   for (const [k, given] of [['fill', f.fill], ['stroke', f.stroke], ['color', f.text_color]] as const) if (given !== undefined) n.refs = colored(n as unknown as El, k, given, f.refs?.[k]).refs
+  if (f.clip_content !== undefined) n.clip = f.clip_content || undefined
+  if (f.image_fit && f.image_fit !== 'crop') Object.assign(n, { fit: f.image_fit === 'stretch' ? undefined : f.image_fit, crop: undefined })
+  if (f.crop) Object.assign(n, { fit: undefined, crop: onPicture({ x: f.crop.x, y: f.crop.y, w: f.crop.width, h: f.crop.height }) })
   if (f.theme) n.theme = f.theme === 'inherit' ? undefined : f.theme
   if (f.radius !== undefined && n.radii) n.radii = undefined
   if (f.corner_radii) n.radii = f.corner_radii as Corners
@@ -421,11 +430,12 @@ export function build(f: NewElement, got: Loaded, style: Style, at: string, find
     default: el = { ...base, ...style, ...words, type: 'shape', shape: SHAPE_OF[f.type], radius: f.type === 'rectangle' ? 6 : 0, align: 'center', w: 140, h: 100 }
   }
   el = change(el, fields, at, find)
+  if (el.type === 'image' && f.image_fit === 'crop' && !f.crop && got.size) el = { ...el, crop: cropFor(el, got.size) }
   const room = f.height === undefined ? textRoom(el) : null
   return room ? { ...el, h: Math.max(el.h, Math.ceil(room * (el.type === 'shape' ? SPARE[el.shape] : 1))) } : el
 }
 
-const r = (v: number) => Math.round(v * 100) / 100
+const r = (v: number) => Math.round(v * 100) / 100, share = (v: number) => Math.round(v * 1e5) / 1e5
 export const roundBox = (b: Box) => ({ x: r(b.x), y: r(b.y), width: r(b.w), height: r(b.h) })
 
 /** Where an element ended up, and whether its text still fits, which a caller without a screen cannot see. */
@@ -456,7 +466,8 @@ export function describe(e: El, z: number, full: boolean, alone = false, colors:
   if (full) {
     out.opacity = e.opacity
     if ('fontSize' in e) Object.assign(out, { font_size: e.fontSize, text_color: name(e.color, e.refs?.color), text_align: e.align, bold: isBold(e), font_weight: weightOf(e), line_height: e.lineHeight ?? LINE_HEIGHT, letter_spacing: e.letterSpacing ?? 0, ...(e.font ? { font: e.font } : {}) })
-    if (e.type === 'frame') out.theme = e.theme
+    if (e.type === 'frame') Object.assign(out, { theme: e.theme, clip_content: e.clip })
+    if (e.type === 'image') Object.assign(out, { image_fit: fitOf(e), crop: e.crop && { x: share(e.crop.x), y: share(e.crop.y), width: share(e.crop.w), height: share(e.crop.h) } })
     if ('fill' in e) out.fill = name(e.fill, e.refs?.fill)
     if ('stroke' in e) Object.assign(out, { stroke: name(e.stroke, e.refs?.stroke), stroke_width: e.strokeWidth })
     if ('dash' in e) out.dash = e.dash

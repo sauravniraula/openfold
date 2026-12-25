@@ -15,6 +15,7 @@ import { colored } from './colors'
 import { Color, Num, same } from './fields'
 import { FontPicker } from './FontPicker'
 import { BlendControl, Corners, Effects, FillType, hasRadius, Strokes, StrokeSide } from './LookControls'
+import { ClipControl, ImageControls } from './ImageControls'
 import { ShapeActions } from './ShapeControls'
 import { looks } from './text'
 import { painted, rangeIn, toggleText } from './TextEditor'
@@ -162,7 +163,8 @@ export const Inspector = memo(function Inspector({ board, state }: { board: Boar
           // New shapes are outlines, unless a fill was picked for them. Only shapes can go without one.
           if (drawing) setDefault({ fill })
           change('fill', (e) => ('fill' in e && (fill !== 'none' || isArea(e)) ? colored(e, 'fill', fill, ref) : e), live)
-        }} />}<ThemeControl items={items} change={change} /></section>}
+        }} />}<ThemeControl items={items} change={change} /><ClipControl items={items} change={change} /></section>}
+        <ImageControls board={board} items={items} change={change} />
         {(drawing || strokes.length > 0) && <section>
           <Color label="Stroke" value={drawing ? style.stroke : same(strokes.map((e) => e.stroke))} link={drawing ? undefined : same(strokes.map((e) => e.refs?.stroke))} onPick={endDrag} onChange={(stroke, live, ref) => {
             if (!framed) setDefault({ stroke })

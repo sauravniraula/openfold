@@ -2,6 +2,7 @@ import { MAX_ZOOM, MIN_ZOOM, moveWith, withFrameContents, type Board } from '../
 import { bounds, center, intersects, lineWith, rotate, scaleInto, union } from '../../canvas/geometry'
 import { masksOf } from '../../canvas/mask'
 import { MAX_COLORS } from '../../canvas/colors'
+import { cropFor, pictureSize } from '../../canvas/images'
 import { groupPaths, MAX_ELEMENTS, uid, type Box, type El, type Tool } from '../../canvas/model'
 import { refit } from '../../canvas/svg'
 import { boardSvg } from '../export'
@@ -94,7 +95,7 @@ export const boardCommands: Command[] = [
       })
       const page = matches.slice(offset, offset + limit).map(([e, z]) => ({
         ...describe(e, z, full, matches.length === 1, board.get().colors),
-        ...(masks.over(e).length ? { masked_by: masks.over(e).map((m) => m.id) } : {}),
+        ...(masks.over(e).some((m) => m.mask) ? { masked_by: masks.over(e).flatMap((m) => (m.mask ? [m.id] : [])) } : {}),
         ...(full && e.type === 'frame' ? { contents: idList([...withFrameContents(all, [e.id])].filter((id) => id !== e.id)) } : {})
       }))
       return { total: matches.length, elements: page, next_offset: offset + limit < matches.length ? offset + limit : null }
@@ -166,6 +167,9 @@ export const boardCommands: Command[] = [
         if (!Object.keys(f).length) throw new Error(`${at(i)} has no fields to change besides ids.`)
         return u.path === undefined && u.src === undefined ? {} : load(typeOf(elementOf(board, ids[0], `${at(i)}.ids`)), f, at(i))
       }))
+      // A crop starts from the proportions of the picture, which take time to read.
+      const wanted = new Set(a.updates.flatMap((u) => (u.image_fit === 'crop' && !u.crop ? u.ids : []))), sizes = new Map(await Promise.all(boardOf(a.document).board.get().elements
+        .flatMap((e) => (e.type === 'image' && !e.crop && wanted.has(e.id) ? [pictureSize(e.src).then((size) => [e.id, size] as const)] : []))))
       const { board } = boardOf(a.document), next = new Map(board.get().elements.map((e) => [e.id, e]))
       a.updates.forEach(({ ids, path: _path, ...f }, i) => {
         const fields: Fields = { ...withColors(board.get().colors, f, at(i)), ...(got[i].src ? { src: got[i].src } : {}), ...(got[i].content !== undefined ? { content: got[i].content } : {}) }
@@ -173,7 +177,9 @@ export const boardCommands: Command[] = [
           const e = next.get(id) ?? elementOf(board, id, `${at(i)}.ids`)
           if (e.locked && f.locked !== false && Object.keys(f).some((k) => !['name', 'locked', 'hidden'].includes(k))) throw new Error(`${at(i)}.ids: "${id}" is locked. Set locked to false in the same update to change it.`)
           checkPart(e, fields, at(i))
-          const n = change(e, fields, at(i), (x) => next.get(x))
+          let n = change(e, fields, at(i), (x) => next.get(x))
+          const size = f.image_fit === 'crop' && !f.crop ? (got[i].size ?? sizes.get(id)) : undefined
+          if (size && n.type === 'image' && !n.crop) n = { ...n, fit: undefined, crop: cropFor(n, size) }
           if (!same(e, n)) next.set(id, n)
         }
       })

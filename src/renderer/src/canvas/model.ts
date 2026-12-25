@@ -1,6 +1,7 @@
 import { freeName, lit, MAX_COLORS, shaded, SLOTS, type BoardColor, type Refs } from './colors'
 import { readLayout, readOverrides, type AutoLayout, type Override } from './links'
 import { fitPath, lineWith, pathPoints, resolveBindings } from './geometry'
+import { onPicture } from './images'
 import { MAX_SPANS, paintSpans, type Span } from './text'
 
 export type ShapeKind =
@@ -96,7 +97,7 @@ export function readFont(v: unknown): string | undefined {
 export interface ShapeEl extends Base, Paint, Sided, TextStyle, Flip { type: 'shape'; shape: ShapeKind; radius: number; radii?: Corners }
 export interface StickyEl extends Base, TextStyle { type: 'sticky'; fill: string }
 export interface TextEl extends Base, TextStyle { type: 'text' }
-export interface FrameEl extends Base, Paint, Sided, Rounded { type: 'frame'; layout?: AutoLayout; /** Which values named colours have on it. That of the frame around it when absent. */ theme?: 'light' | 'dark' }
+export interface FrameEl extends Base, Paint, Sided, Rounded { type: 'frame'; layout?: AutoLayout; /** Which values named colours have on it. That of the frame around it when absent. */ theme?: 'light' | 'dark'; /** Shows what is on it only inside its outline. See mask.ts. */ clip?: true }
 /** The outline of a new frame. Files of version 0.3 and older do not have one, because it could not be changed. */
 export const FRAME_LINE = { stroke: '#c9ced8', strokeWidth: 1, dash: 'solid' } as const
 /** Points are relative to x/y and normalized to the box, so resizing just scales them. */
@@ -120,7 +121,13 @@ export interface PathEl extends Base, Paint {
   /** More outlines, such as holes and separate parts, in the same space as `points`. A hole runs the other way round than what is around it. */
   subpaths?: PathPt[][]
 }
-export interface ImageEl extends Base, Flip, Rounded { type: 'image'; src: string }
+export interface ImageEl extends Base, Flip, Rounded {
+  type: 'image'; src: string
+  /** Keeps the proportions of the picture, filling the box or fitting into it. It is stretched when absent. */
+  fit?: 'fill' | 'fit'
+  /** The part of the picture that fills the box, as shares of its size. See images.ts. */
+  crop?: Box
+}
 export interface DocEl extends Base { type: 'doc'; kind: 'markdown' | 'html'; title: string; content: string }
 
 export type El = ShapeEl | StickyEl | TextEl | FrameEl | DrawEl | LineEl | PathEl | ImageEl | DocEl
@@ -297,6 +304,11 @@ function strokesOf(v: unknown): Stroke[] | undefined {
 }
 const paintOf = (e: Raw) => ({ gradient: gradientOf(e.gradient), strokeAlign: alignOf(e.strokeAlign), strokes: strokesOf(e.strokes) })
 const sidesOf = (e: Raw) => (Array.isArray(e.strokeWidths) && e.strokeWidths.length === 4 && e.strokeWidths.every(isNum) ? (e.strokeWidths.map((w: number) => between(w, 0, MAX_STROKE, 0)) as Sides) : undefined)
+function cropOf(e: Raw): Pick<ImageEl, 'fit' | 'crop'> {
+  const c = e.crop
+  if (isObj(c) && [c.x, c.y, c.w, c.h].every(isNum) && (c.w as number) > 0 && (c.h as number) > 0) return { crop: onPicture(c as unknown as Box) }
+  return { fit: e.fit === 'fill' || e.fit === 'fit' ? e.fit : undefined }
+}
 const radiusOf = (e: Raw) => (isNum(e.radius) && e.radius > 0 ? e.radius : undefined)
 const radiiOf = (e: Raw) => (Array.isArray(e.radii) && e.radii.length === 4 && e.radii.every(isNum) ? (e.radii.map((r: number) => Math.max(0, r)) as Corners) : undefined)
 /** Files of version 0.3 and older have `bold` instead of a weight. */
@@ -325,7 +337,7 @@ const bindOf = (v: unknown): Bind | undefined =>
 const TYPE_FIELDS = new Set([
   'shape', 'radius', 'fill', 'stroke', 'strokeWidth', 'dash', 'text', 'fontSize', 'color', 'align', 'bold', 'weight', 'lineHeight', 'letterSpacing', 'spans', 'font', 'points',
   'a', 'b', 'aBind', 'bBind', 'startArrow', 'endArrow', 'route', 'bend', 'via', 'closed', 'src', 'kind', 'title', 'content', 'flipX', 'flipY',
-  'radii', 'gradient', 'strokeAlign', 'strokeWidths', 'strokes', 'subpaths', 'mask', 'layout', 'theme'
+  'radii', 'gradient', 'strokeAlign', 'strokeWidths', 'strokes', 'subpaths', 'mask', 'layout', 'theme', 'clip', 'fit', 'crop'
 ])
 
 /**
@@ -352,7 +364,7 @@ function readElement(e: unknown): El | null {
       return { ...base, type: 'shape', shape: oneOf(e.shape, SHAPES, 'rect'), fill: color(e.fill, '#ffffff'), ...strokeOf(e), dash: dashOf(e), radius: atLeast(e.radius, 0, 0), radii: radiiOf(e), ...paintOf(e), ...(e.shape === 'rect' ? { strokeWidths: sidesOf(e) } : {}), ...textOf(e, 'center'), ...flipOf(e) }
     case 'sticky': return { ...base, type: 'sticky', fill: color(e.fill, '#ffe58a'), ...textOf(e, 'left') }
     case 'text': return { ...base, type: 'text', ...textOf(e, 'left') }
-    case 'frame': return { ...base, type: 'frame', fill: color(e.fill, '#ffffff'), stroke: color(e.stroke, FRAME_LINE.stroke), strokeWidth: atLeast(e.strokeWidth, 0, FRAME_LINE.strokeWidth), dash: dashOf(e), ...paintOf(e), strokeWidths: sidesOf(e), radius: radiusOf(e), radii: radiiOf(e), layout: readLayout(e.layout), theme: e.theme === 'light' || e.theme === 'dark' ? e.theme : undefined }
+    case 'frame': return { ...base, type: 'frame', fill: color(e.fill, '#ffffff'), stroke: color(e.stroke, FRAME_LINE.stroke), strokeWidth: atLeast(e.strokeWidth, 0, FRAME_LINE.strokeWidth), dash: dashOf(e), ...paintOf(e), strokeWidths: sidesOf(e), radius: radiusOf(e), radii: radiiOf(e), layout: readLayout(e.layout), theme: e.theme === 'light' || e.theme === 'dark' ? e.theme : undefined, clip: e.clip === true || undefined }
     case 'draw': {
       const all: unknown = e.points
       if (!Array.isArray(all) || !all.length || !all.every((p) => Array.isArray(p) && isNum(p[0]) && isNum(p[1]))) return null
@@ -384,7 +396,7 @@ function readElement(e: unknown): El | null {
       const fit = fitPath(path, pathPoints(path)), off = (p: number, q: number, size: number) => Math.abs(p - q) > Math.max(0.02, size * 1e-3)
       return off(fit.x, path.x, path.w) || off(fit.y, path.y, path.h) || off(fit.w, path.w, path.w) || off(fit.h, path.h, path.h) ? fit : path
     }
-    case 'image': return typeof e.src === 'string' ? { ...base, type: 'image', src: e.src, radius: radiusOf(e), radii: radiiOf(e), ...flipOf(e) } : null
+    case 'image': return typeof e.src === 'string' ? { ...base, type: 'image', src: e.src, ...cropOf(e), radius: radiusOf(e), radii: radiiOf(e), ...flipOf(e) } : null
     case 'doc':
       return typeof e.content === 'string' && (e.kind === 'markdown' || e.kind === 'html') ? { ...base, type: 'doc', kind: e.kind, title: str(e.title), content: e.content } : null
     default: return null

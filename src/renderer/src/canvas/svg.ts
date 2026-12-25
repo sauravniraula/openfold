@@ -480,8 +480,9 @@ function frameSvg(e: FrameEl, key: string): string {
 }
 function imageSvg(e: ImageEl, key: string): string {
   if (!/^data:image\//i.test(e.src)) return ''
-  const image = flipped(e, `<image href="${esc(e.src)}" width="${n(e.w)}" height="${n(e.h)}" preserveAspectRatio="none"/>`)
-  return e.radius || e.radii ? `<clipPath id="${key}-box"><path d="${segsPath(boxSegs(e.w, e.h, cornerRadii(e)), true, fine)}"/></clipPath><g clip-path="url(#${key}-box)">${image}</g>` : image
+  const c = e.crop, w = c ? e.w / c.w : e.w, h = c ? e.h / c.h : e.h, at = c ? ` x="${n(-c.x * w)}" y="${n(-c.y * h)}"` : ''
+  const image = flipped(e, `<image href="${esc(e.src)}"${at} width="${n(w)}" height="${n(h)}" preserveAspectRatio="${c || !e.fit ? 'none' : e.fit === 'fill' ? 'xMidYMid slice' : 'xMidYMid meet'}"/>`)
+  return e.radius || e.radii || c ? `<clipPath id="${key}-box"><path d="${segsPath(boxSegs(e.w, e.h, cornerRadii(e)), true, fine)}"/></clipPath><g clip-path="url(#${key}-box)">${image}</g>` : image
 }
 
 /** SVG markup in the element's local space. The screen and every exporter use this. `key` starts the ids in it, which must differ between everything in one document. */

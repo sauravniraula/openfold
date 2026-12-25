@@ -4,7 +4,7 @@ Openpleat is a desktop editor for three kinds of document:
 
 - **Markdown** (`.md`, `.markdown`), written beside a live preview.
 - **HTML** (`.html`, `.htm`), edited and run side by side. Pages run in an isolated frame with no access to the app or your files.
-- **Boards** (`.board`), edgeless canvases for shapes, curves, connectors, pen paths, freehand drawing, text, sticky notes, frames and images. Frames can arrange what is on them (auto layout), and components have instances that follow every change. Live Markdown and HTML documents can sit on a board too.
+- **Boards** (`.board`), edgeless canvases for shapes, curves, connectors, pen paths, freehand drawing, text, sticky notes, frames and images. Frames can arrange what is on them (auto layout), and components have variants, and instances that follow every change. Colours can be named and have a light and a dark value. Live Markdown and HTML documents can sit on a board too.
 
 Documents open in tabs. Changes are saved by themselves about a second after you stop; File > Auto Save turns that off. A dot marks changes that are not saved yet, and Openpleat asks before closing anything that has them. It never saves by itself over a file that another app has changed, moved or deleted. Files can be opened from the start screen, the + menu or by dropping them on the window. The window follows the system's light or dark setting; documents and boards keep their own colours.
 

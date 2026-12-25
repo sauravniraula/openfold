@@ -24,6 +24,10 @@ Interface (`src/`):
 | `src/renderer/src/canvas/{outline,curves,route,pen,fit}.ts` | Shape outlines, curves, elbow connectors, pen paths, freehand strokes |
 | `src/renderer/src/canvas/{arrange,snap}.ts` | Flip, rotate and match size; snapping |
 | `src/renderer/src/canvas/svg.ts` | Element to SVG markup, text wrapping |
+| `src/renderer/src/canvas/text.ts` | Parts of a text with a style of their own |
+| `src/renderer/src/canvas/colors.ts` | Named colours with light and dark values |
+| `src/renderer/src/canvas/variants.ts` | Variants of a component, switching instances |
+| `src/renderer/src/canvas/{mask,images}.ts` | Masks and frames that clip; how pictures fill their box |
 | `src/renderer/src/canvas/CanvasView.tsx` | Pointer gestures, keyboard, clipboard, culling |
 | `src/renderer/src/canvas/*.tsx` | The rest of the canvas UI: toolbar, inspector, layers, overlay, menus |
 

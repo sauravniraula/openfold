@@ -105,7 +105,7 @@ test('every element type offers the controls that work on it', async () => {
     text: [[arrange, 'Text'], ['X', 'Y', 'Width', 'Rotation', ...letters]],
     line: [[arrange, 'Stroke', 'Line route'], ['Stroke width']],
     draw: [[arrange, 'Stroke'], [...at, 'Stroke width']],
-    image: [[arrange], [...at, 'Radius']],
+    image: [[arrange, 'Image'], [...at, 'Radius']],
     doc: [[arrange], at]
   }
   for (const [id, [g, f]] of Object.entries(expected)) {
