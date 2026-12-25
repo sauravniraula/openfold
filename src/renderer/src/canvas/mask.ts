@@ -1,19 +1,22 @@
 import type { Board } from './board'
 import { combine, mapRings, ringsOf, type Rings } from './boolean'
 import { segsBox, segsPath } from './curves'
-import { bounds, center, inOutline, intersects, rotate } from './geometry'
-import { groupPaths, type Box, type El, type Group, type Pt } from './model'
-import { outlinePath } from './svg'
+import { bounds, center, inFrame, inOutline, intersects, rotate, strokeReach } from './geometry'
+import { groupPaths, type Box, type El, type FrameEl, type Group, type Pt } from './model'
+import { cornerRadii } from './outline'
+import { effectReach, outlinePath } from './svg'
 
 /**
  * A mask is an ordinary element with a mark, inside a folder. It shows whatever is above it in that folder, folders in
  * there included, only within its own outline, and is not drawn itself. Several masks over one element all count.
  * Nothing is nested for this: each element is cut on its own, so documents keep their place in the page.
+ *
+ * A frame that clips its content does the same to everything on it, but is drawn like any other frame.
  */
 export interface Masks {
   /** Masks at work. They are not drawn. One with nothing above it is, or it could not be found again. */
   ids: Set<string>
-  /** The masks over an element, the outermost first. */
+  /** The masks over an element, the outermost first, and then the frames that clip it. */
   over(e: El): El[]
   /** What is left of an element, as path data in its own box, or undefined when nothing cuts it. */
   clip(e: El): string | undefined
@@ -53,16 +56,47 @@ const localPath = (e: El, rings: Rings) => {
   return mapRings(rings, (p) => { const q = rotate(p, c, -e.rotation); return { x: q.x - e.x, y: q.y - e.y } }).map((r) => segsPath(r, true, fine)).join('') || 'M0 0Z'
 }
 
+/** Whether all that is drawn of an element is certainly inside a frame. Then it need not be cut. */
+function fits(f: FrameEl, e: El): boolean {
+  // Text can run out of a shape, and measuring it for this would cost more than cutting it.
+  if (f.rotation || ('text' in e && e.type !== 'text' && e.text)) return false
+  const b = bounds(e), reach = strokeReach(e) + effectReach(e) + (e.type === 'line' ? 7 + e.strokeWidth * 3 : e.type === 'frame' ? 20 : e.type === 'text' ? e.fontSize / 2 : 0), in2 = reach + Math.max(...cornerRadii(f)) * 0.3
+  return b.x - in2 >= f.x && b.y - in2 >= f.y && b.x + b.w + in2 <= f.x + f.w && b.y + b.h + in2 <= f.y + f.h
+}
+/** The frames that clip each element: those it is on, and those which these are on. */
+function clipsOf(elements: El[]): Map<string, FrameEl[]> {
+  const all = new Map<string, FrameEl[]>(), frames: { f: FrameEl; under: FrameEl[] }[] = [], lines: El[] = []
+  const add = (e: El) => {
+    const under = [...new Set(frames.flatMap(({ f, under }) => (inFrame(f, e) ? (f.clip && !f.hidden ? [...under, f] : under) : [])))]
+    if (under.length) all.set(e.id, under)
+    return under
+  }
+  for (const e of elements) {
+    if (e.type === 'line' && (e.aBind || e.bBind)) { lines.push(e); continue }
+    const under = add(e)
+    if (e.type === 'frame' && (under.length || (e.clip && !e.hidden))) frames.push({ f: e, under })
+  }
+  // A connector to something outside a frame belongs to neither side, so it is not cut there.
+  for (const e of lines) if (e.type === 'line') {
+    const under = add(e).filter((f) => [e.aBind, e.bBind].every((b) => !b || b.id === f.id || all.get(b.id)?.includes(f)))
+    if (under.length) all.set(e.id, under); else all.delete(e.id)
+  }
+  return all
+}
+
 const known = new WeakMap<El[], { groups: Group[]; masks: Masks }>()
 /** The masks on a board. Always give it all elements, also to draw only some of them. */
 export function masksOf(elements: El[], groups: Group[]): Masks {
-  if (!elements.some((e) => e.mask)) return NO_MASKS
+  const clips = elements.some((e) => e.type === 'frame' && e.clip && !e.hidden)
+  if (!clips && !elements.some((e) => e.mask)) return NO_MASKS
   const was = known.get(elements)
   if (was?.groups === groups) return was.masks
-  const path = groupPaths(groups), open = new Map<string, El[]>(), over = new Map<string, El[]>(), ids = new Set<string>()
+  const path = groupPaths(groups), open = new Map<string, El[]>(), over = new Map<string, El[]>(), ids = new Set<string>(), frames = clips ? clipsOf(elements) : null
   for (const e of elements) {
     const list = path(e.groupId).flatMap((g) => open.get(g) ?? [])
-    if (list.length) { over.set(e.id, list); for (const m of list) ids.add(m.id) }
+    for (const m of list) ids.add(m.id)
+    const cut = frames?.get(e.id)?.filter((f) => !fits(f, e)) ?? []
+    if (list.length || cut.length) over.set(e.id, [...list, ...cut])
     if (isMask(e)) open.set(e.groupId!, [...(open.get(e.groupId!) ?? []), e])
   }
   const paths = new WeakMap<El, string>()
@@ -104,7 +138,7 @@ export function maskFor(selected: El[]): El | null {
 }
 /** Masks that are selected, or directly over something selected. */
 export function masksIn(board: Board): El[] {
-  const { elements, groups } = board.get(), masks = masksOf(elements, groups), found = new Set(board.selected().map((e) => (e.mask ? e.id : masks.over(e).at(-1)?.id)))
+  const { elements, groups } = board.get(), masks = masksOf(elements, groups), found = new Set(board.selected().map((e) => (e.mask ? e.id : masks.over(e).findLast((m) => m.mask)?.id)))
   return elements.filter((e) => found.has(e.id) && !e.locked && !e.source)
 }
 

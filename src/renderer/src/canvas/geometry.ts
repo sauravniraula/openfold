@@ -1,5 +1,5 @@
 import { flatten, pathLength, pathSegs, segsBox, type Seg } from './curves'
-import type { Bind, Box, El, LineEl, PathEl, PathPt, Pt, ShapeEl } from './model'
+import type { Bind, Box, El, FrameEl, LineEl, PathEl, PathPt, Pt, ShapeEl } from './model'
 import { cornerRadii, outlineSegs, roundSegs, shapePoints } from './outline'
 import { elbowRoute, type Exit } from './route'
 
@@ -92,7 +92,14 @@ export function distToSegment(p: Pt, a: Pt, b: Pt): number {
 }
 
 /** How far a stroke reaches past the outline it is on. */
-export const strokeReach = (e: El): number => (!('strokeWidth' in e) || e.type === 'draw' ? 0 : 'strokeAlign' in e && e.strokeAlign ? (e.strokeAlign === 'outside' ? e.strokeWidth : 0) : e.strokeWidth / 2)
+export function strokeReach(e: El): number {
+  if (!('strokeWidth' in e) || e.type === 'draw') return 0
+  if (e.type === 'line') return e.strokeWidth / 2
+  const reach = (width: number, align?: string) => (align === 'outside' ? width : align ? 0 : width / 2)
+  // The hairline around a frame lies on its edge and is not worth a margin in a picture of it.
+  const own = e.type === 'frame' && !e.strokeAlign && e.strokeWidth <= 1 ? 0 : reach(e.strokeWidth, e.strokeAlign)
+  return Math.max(own, ...(e.strokes ?? []).map((s) => reach(s.width, s.align)))
+}
 
 /** Absorbs rounding, so points exactly on an outline count as touching it. */
 const EPS = 1e-6
@@ -394,4 +401,12 @@ export function scaleInto(e: El, from: Box, to: Box): El {
   if (e.rotation) return { ...e, x: c.x - w / 2, y: c.y - h / 2, w, h }
   const p = map(e)
   return { ...e, x: p.x, y: p.y, w, h }
+}
+
+/** Runs for every frame and element pair, so the usual unrotated case avoids allocating. What an auto layout frame arranges is in it wherever it ends up. */
+export function inFrame(f: FrameEl, e: El): boolean {
+  if (e.frameId) return e.frameId === f.id
+  if (f.rotation) return containsPt(f, rotate(center(e), center(f), -f.rotation))
+  const x = e.x + e.w / 2 - f.x, y = e.y + e.h / 2 - f.y
+  return x >= 0 && x <= f.w && y >= 0 && y <= f.h
 }

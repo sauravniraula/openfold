@@ -1,11 +1,13 @@
 import { MAX_ZOOM, MIN_ZOOM, moveWith, withFrameContents, type Board } from '../../canvas/board'
 import { bounds, center, intersects, lineWith, rotate, scaleInto, union } from '../../canvas/geometry'
 import { masksOf } from '../../canvas/mask'
-import { groupPaths, MAX_ELEMENTS, type Box, type El, type Tool } from '../../canvas/model'
+import { MAX_COLORS } from '../../canvas/colors'
+import { cropFor, pictureSize } from '../../canvas/images'
+import { groupPaths, MAX_ELEMENTS, uid, type Box, type El, type Tool } from '../../canvas/model'
 import { refit } from '../../canvas/svg'
 import { boardSvg } from '../export'
 import { acting, boardOf, DOCUMENT, editable, elementOf, expand, idList, IDS, known, tracked } from './context'
-import { build, change, checkColor, color, describe, FIELDS, load, placed, roundBox, same, SHAPE_OF, SNAP, snapTo, TYPES, typeOf, type Fields, type Loaded, type NewElement, type Snap } from './elements'
+import { build, change, checkColor, color, describe, FIELDS, load, namedColor, placed, roundBox, same, SHAPE_OF, SNAP, snapTo, TYPES, typeOf, withColors, type Fields, type Loaded, type NewElement, type Snap } from './elements'
 import { checkFolder, checkPart, checkTransform, describeFolder, LINK_ACTIONS, LINK_HELP, runLink } from './links'
 import { choice, command, flag, integer, list, number, object, text, type Command } from './schema'
 
@@ -43,6 +45,7 @@ function boardState(id?: string) {
     document, name, elements: s.elements.length, types, content_bounds: box && roundBox(box),
     folders: s.groups.slice(0, 500).map((g) => ({ id: g.id, name: g.name, ...(g.parentId ? { parent: g.parentId } : {}), ...describeFolder(g), elements: sizes.get(g.id) ?? 0 })),
     ...(s.groups.length > 500 ? { folders_not_listed: s.groups.length - 500 } : {}),
+    colors: s.colors.map(({ name, light, dark }) => ({ name, light, ...(dark ? { dark } : {}) })),
     selection: idList(s.selection), background: s.background,
     view: { ...(seen ? roundBox(seen) : {}), zoom: s.camera.z, never_shown: !seen || undefined }, open_card: s.expanded,
     tool: toolName(s.tool), snap_to_objects: s.snapObjects, snap_to_grid: s.snapGrid, pen_curved: s.penCurved,
@@ -65,7 +68,7 @@ const ARRANGE: Record<string, (b: Board) => void> = {
 const GAP = 40
 
 export const boardCommands: Command[] = [
-  command<OnBoard>('get_board', 'Overview of a board: element counts by type, content bounds, folders (layer groups, which can nest), selection, camera, background, active tool, snapping and default style. Start here, then use read_elements.',
+  command<OnBoard>('get_board', 'Overview of a board: element counts by type, content bounds, folders (layer groups, which can nest), selection, camera, background, board colors, active tool, snapping and default style. Start here, then use read_elements.',
     object({ document: DOCUMENT }), (a) => boardState(a.document), true),
 
   command<OnBoard & { ids?: string[]; types?: string[]; search?: string; folder?: string; region?: Region; visible_only?: boolean; detail?: string; offset?: number; limit?: number }>(
@@ -91,15 +94,15 @@ export const boardCommands: Command[] = [
         matches.push([e, z])
       })
       const page = matches.slice(offset, offset + limit).map(([e, z]) => ({
-        ...describe(e, z, full, matches.length === 1),
-        ...(masks.over(e).length ? { masked_by: masks.over(e).map((m) => m.id) } : {}),
+        ...describe(e, z, full, matches.length === 1, board.get().colors),
+        ...(masks.over(e).some((m) => m.mask) ? { masked_by: masks.over(e).flatMap((m) => (m.mask ? [m.id] : [])) } : {}),
         ...(full && e.type === 'frame' ? { contents: idList([...withFrameContents(all, [e.id])].filter((id) => id !== e.id)) } : {})
       }))
       return { total: matches.length, elements: page, next_offset: offset + limit < matches.length ? offset + limit : null }
     }, true),
 
   command<OnBoard & { elements: NewElement[]; snap?: Snap }>(
-    'create_elements', 'Adds up to 1000 elements in one undo step and returns their ids, sizes and positions in the same order. Later elements stack above earlier ones; frames go beneath what they surround. Only type is required, plus: text for text, points for drawing and path, from and to for line and arrow, src or path for image. Besides the shapes, path draws any outline of straight and curved pieces, and route makes a line or arrow curved or an elbow connector. Without x and y an element is placed to the right of everything else. Shapes and stickies without a height grow to fit their text; text is always measured; an image keeps its proportions if you give one dimension. Unset styling uses the board default style.',
+    'create_elements', 'Adds up to 1000 elements in one undo step and returns their ids, sizes and positions in the same order. Later elements stack above earlier ones; frames go beneath what they surround. Only type is required, plus: text for text, points for drawing and path, from and to for line and arrow, src or path for image. Besides the shapes, path draws any outline of straight and curved pieces, and route makes a line or arrow curved or an elbow connector. Without x and y an element is placed to the right of everything else. Shapes and stickies without a height grow to fit their text; text is always measured; an image keeps its proportions if you give one dimension. Unset styling uses the board default style. A color can also be "$Name", a board color, and then follows it.',
     object({
       document: DOCUMENT, snap: SNAP,
       elements: list('Elements to add, bottom to top.', object({ type: choice('Kind of element. markdown and html are live document cards.', TYPES), ref: text('A name of your choice that from and to in this call can use as the element id.', { minLength: 1 }), ...FIELDS }, ['type']))
@@ -114,7 +117,7 @@ export const boardCommands: Command[] = [
       })
       const got = await Promise.all(a.elements.map((f, i) => load(f.type, f, at(i))))
       // Files take time to read, so the board is looked up again only now. Nothing below waits.
-      const { board } = boardOf(a.document), { elements: old, style } = board.get()
+      const { board } = boardOf(a.document), { elements: old, style, colors } = board.get(), fields = a.elements.map((f, i) => withColors(colors, f, at(i)))
       if (old.length + a.elements.length > MAX_ELEMENTS) throw new Error(`elements: a board can hold ${MAX_ELEMENTS} elements and this one has ${old.length}.`)
 
       const made: (El | undefined)[] = a.elements.map(() => undefined), wire = (f: NewElement) => f.type === 'line' || f.type === 'arrow'
@@ -126,7 +129,7 @@ export const boardCommands: Command[] = [
         // The frame an element goes into may be further on in the list.
         const host = refs.get(a.elements[i].in_frame ?? '')
         if (host !== undefined) make(host)
-        made[i] = build(a.elements[i], got[i], style, at(i), find)
+        made[i] = build(fields[i], got[i], style, at(i), find)
       }
       a.elements.forEach((f, i) => { if (!wire(f)) make(i) })
 
@@ -155,7 +158,7 @@ export const boardCommands: Command[] = [
     }),
 
   command<OnBoard & { updates: (Fields & { ids: string[] })[] }>(
-    'update_elements', 'Sets fields on existing elements in one undo step: position, size, rotation, mirroring, text, styling, connector ends and route, points and closing of a path, card content, name, locked, hidden. Each update applies its fields to all of its ids. Fields you leave out stay as they are, except that a shape or sticky without a new height grows when its new text needs room. x and y on a frame move only the frame; use transform_elements to take its contents along. Use edit_text to change part of a card.',
+    'update_elements', 'Sets fields on existing elements in one undo step: position, size, rotation, mirroring, text, styling, connector ends and route, points and closing of a path, card content, name, locked, hidden. Each update applies its fields to all of its ids. A color can also be "$Name", a board color, and then follows it. Fields you leave out stay as they are, except that a shape or sticky without a new height grows when its new text needs room. x and y on a frame move only the frame; use transform_elements to take its contents along. Use edit_text to change part of a card.',
     object({ document: DOCUMENT, updates: list('Changes, applied in order.', object({ ids: list('Element ids (not folders).', { type: 'string' }, 1, 10_000), ...FIELDS }, ['ids'])) }, ['updates']),
     async (a) => {
       const at = (i: number) => `updates[${i}]`
@@ -164,14 +167,19 @@ export const boardCommands: Command[] = [
         if (!Object.keys(f).length) throw new Error(`${at(i)} has no fields to change besides ids.`)
         return u.path === undefined && u.src === undefined ? {} : load(typeOf(elementOf(board, ids[0], `${at(i)}.ids`)), f, at(i))
       }))
+      // A crop starts from the proportions of the picture, which take time to read.
+      const wanted = new Set(a.updates.flatMap((u) => (u.image_fit === 'crop' && !u.crop ? u.ids : []))), sizes = new Map(await Promise.all(boardOf(a.document).board.get().elements
+        .flatMap((e) => (e.type === 'image' && !e.crop && wanted.has(e.id) ? [pictureSize(e.src).then((size) => [e.id, size] as const)] : []))))
       const { board } = boardOf(a.document), next = new Map(board.get().elements.map((e) => [e.id, e]))
       a.updates.forEach(({ ids, path: _path, ...f }, i) => {
-        const fields: Fields = { ...f, ...(got[i].src ? { src: got[i].src } : {}), ...(got[i].content !== undefined ? { content: got[i].content } : {}) }
+        const fields: Fields = { ...withColors(board.get().colors, f, at(i)), ...(got[i].src ? { src: got[i].src } : {}), ...(got[i].content !== undefined ? { content: got[i].content } : {}) }
         for (const id of ids) {
           const e = next.get(id) ?? elementOf(board, id, `${at(i)}.ids`)
-          if (e.locked && f.locked !== false && Object.keys(fields).some((k) => !['name', 'locked', 'hidden'].includes(k))) throw new Error(`${at(i)}.ids: "${id}" is locked. Set locked to false in the same update to change it.`)
+          if (e.locked && f.locked !== false && Object.keys(f).some((k) => !['name', 'locked', 'hidden'].includes(k))) throw new Error(`${at(i)}.ids: "${id}" is locked. Set locked to false in the same update to change it.`)
           checkPart(e, fields, at(i))
-          const n = change(e, fields, at(i), (x) => next.get(x))
+          let n = change(e, fields, at(i), (x) => next.get(x))
+          const size = f.image_fit === 'crop' && !f.crop ? (got[i].size ?? sizes.get(id)) : undefined
+          if (size && n.type === 'image' && !n.crop) n = { ...n, fit: undefined, crop: cropFor(n, size) }
           if (!same(e, n)) next.set(id, n)
         }
       })
@@ -228,12 +236,13 @@ export const boardCommands: Command[] = [
       return { changed: idList(changed), bounds: roundBox(union(board.get().elements.filter((e) => core.has(e.id)).map(bounds))!), ...(snapped ? { snapped } : {}) }
     }),
 
-  command<OnBoard & { ids: string[]; action: string }>(
+  command<OnBoard & { ids: string[]; action: string; variant?: string }>(
     'arrange_elements', 'Aligns, evenly spaces, mirrors, turns, matches the size of, or restacks elements in one undo step. A folder, or a frame with its contents, counts as one item. Aligning and matching sizes need 2 items, distributing needs 3. Restacking happens within each folder.',
-    object({ document: DOCUMENT, ids: IDS, action: choice('align_center_x puts centres on one vertical line, align_center_y on one horizontal line. distribute_x makes horizontal gaps equal. flip_horizontal swaps left and right of the whole block, flip_vertical top and bottom; text stays readable. rotate_90 turns the block clockwise. ' + LINK_HELP + ' same_width and same_height match the largest item. close_shape turns drawings into closed paths that can be filled, keeping their ids. shape_to_path turns shapes into paths, keeping their ids, so that update_elements can bend their sides through points; text on a shape becomes a text element grouped with it. curve_path makes paths flow smoothly through their points, straighten_path makes them straight between them.', [...Object.keys(ARRANGE), ...LINK_ACTIONS]) }, ['ids', 'action']),
+    object({ document: DOCUMENT, ids: IDS, action: choice('align_center_x puts centres on one vertical line, align_center_y on one horizontal line. distribute_x makes horizontal gaps equal. flip_horizontal swaps left and right of the whole block, flip_vertical top and bottom; text stays readable. rotate_90 turns the block clockwise. ' + LINK_HELP + ' same_width and same_height match the largest item. close_shape turns drawings into closed paths that can be filled, keeping their ids. shape_to_path turns shapes into paths, keeping their ids, so that update_elements can bend their sides through points; text on a shape becomes a text element grouped with it. curve_path makes paths flow smoothly through their points, straighten_path makes them straight between them.', [...Object.keys(ARRANGE), ...LINK_ACTIONS]), variant: text('For switch_variant: name or id of the variant, such as "Hover".') }, ['ids', 'action']),
     (a) => {
       const { board } = boardOf(a.document), ids = editable(board, a.ids), before = board.get().elements
-      if (LINK_ACTIONS.includes(a.action)) return runLink(board, ids, a.action)
+      if (a.variant !== undefined && a.action !== 'switch_variant') throw new Error(`variant does not apply to action ${a.action}.`)
+      if (LINK_ACTIONS.includes(a.action)) return runLink(board, ids, a.action, a.variant)
       const close = a.action === 'close_shape', inks = close ? before.filter((e) => e.type === 'draw' && ids.includes(e.id)).map((e) => e.id) : []
       if (close && !inks.length) throw new Error('ids: close_shape needs at least one drawing.')
       const needs = a.action === 'shape_to_path' ? 'shape' : a.action === 'curve_path' || a.action === 'straighten_path' ? 'path' : null
@@ -332,6 +341,38 @@ export const boardCommands: Command[] = [
       }
     }),
 
+  command<OnBoard & { set?: { name: string; light?: string; dark?: string | null; new_name?: string }[]; remove?: string[] }>(
+    'change_colors', 'Adds, changes and removes the named colors of a board, in one undo step. Use one as "$Name" wherever an element takes a color: changing it here then changes everything that uses it. The dark value shows on frames whose theme is dark. get_board lists the colors.',
+    object({
+      document: DOCUMENT,
+      set: list('Colors to add, or to change when there is one with the name.', object({ name: text('Name, such as "Text" or "Accent / Hover". Case does not matter.', { minLength: 1 }), light: color('Value, needed for a new color.'), dark: { type: ['string', 'null'], description: 'Value on dark frames. null uses the light one there too.' }, new_name: text('Renames it.', { minLength: 1 }) }, ['name']), 1, MAX_COLORS),
+      remove: list('Names of colors to remove. Elements that use one keep the color they show.', { type: 'string' }, 1, MAX_COLORS)
+    }),
+    (a) => {
+      const { board } = boardOf(a.document)
+      if (!a.set && !a.remove) throw new Error('Give set, remove, or both.')
+      let next = board.get().colors
+      const find = (name: string) => next.find((c) => c.name.toLowerCase() === name.trim().toLowerCase())
+      const value = (v: string, at: string) => { if (v.startsWith('$')) throw new Error(`${at} must be a plain color.`); checkColor(v, at); return v }
+      for (const [i, name] of (a.remove ?? []).entries()) {
+        const c = find(name)
+        if (!c) throw new Error(`remove[${i}]: there is no color named "${name}".`)
+        next = next.filter((x) => x !== c)
+      }
+      for (const [i, s] of (a.set ?? []).entries()) {
+        const at = `set[${i}]`, c = find(s.name), taken = s.new_name !== undefined && find(s.new_name)
+        if (!s.name.trim() || s.new_name?.trim() === '') throw new Error(`${at}: a name must not be empty.`)
+        if (taken && taken !== c) throw new Error(`${at}.new_name: there already is a color named "${taken.name}".`)
+        if (!c && s.light === undefined) throw new Error(`${at}.light is required for the new color "${s.name}".`)
+        const values = { ...(s.light !== undefined ? { light: value(s.light, `${at}.light`) } : {}), ...(s.dark !== undefined ? { dark: s.dark === null ? undefined : value(s.dark, `${at}.dark`) } : {}), ...(s.new_name !== undefined ? { name: s.new_name.trim() } : {}) }
+        next = c ? next.map((x) => (x === c ? { ...x, ...values } : x)) : [...next, { id: uid(), name: s.name.trim(), light: '', ...values }]
+      }
+      if (next.length > MAX_COLORS) throw new Error(`A board can have ${MAX_COLORS} colors.`)
+      if (JSON.stringify(next) === JSON.stringify(board.get().colors)) return { changed: 0, colors: boardState(a.document).colors }
+      const { changed } = tracked(board, () => board.setColors(next))
+      return { changed: changed.length, colors: boardState(a.document).colors }
+    }),
+
   command<OnBoard & { ids: string[] }>('select_elements', 'Sets what is selected on screen, for example to point something out to the person. Other commands never need a selection. An empty list clears it.',
     object({ document: DOCUMENT, ids: { ...IDS, minItems: 0 } }, ['ids']),
     (a) => { const { board } = boardOf(a.document); board.select(expand(board, a.ids)); return { selection: idList(board.get().selection) } }),
@@ -349,6 +390,9 @@ export const boardCommands: Command[] = [
     async (a) => {
       const { board } = boardOf(a.document)
       if (a.camera && a.fit) throw new Error('camera: give either camera or fit, not both.')
+      // The background and the defaults are plain colors, so a name stands for the value it has now.
+      const { colors } = board.get(), plain = (v: string | undefined, at: string) => (v === undefined ? undefined : namedColor(colors, v, at).color)
+      a = { ...a, ...(a.background !== undefined ? { background: plain(a.background, 'background') } : {}), ...(a.style ? { style: { ...a.style, ...(a.style.fill !== undefined ? { fill: plain(a.style.fill, 'style.fill') } : {}), ...(a.style.stroke !== undefined ? { stroke: plain(a.style.stroke, 'style.stroke') } : {}) } } : {}) }
       if (a.background !== undefined) checkColor(a.background, 'background')
       if (a.style?.fill !== undefined) checkColor(a.style.fill, 'style.fill', true)
       if (a.style?.stroke !== undefined) checkColor(a.style.stroke, 'style.stroke')

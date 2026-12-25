@@ -1,8 +1,8 @@
-import { inFrame, moveWith, withFrameContents } from './board'
+import { moveWith, withFrameContents } from './board'
 import { canHold, instanceAt } from './components'
-import { bounds, center, containsPt, lineWith, rotate, union } from './geometry'
+import { bounds, center, containsPt, inFrame, lineWith, rotate, union } from './geometry'
 import { NEW_LAYOUT, type AutoLayout, type Layers } from './links'
-import { groupPaths, uid, type Box, type El, type FrameEl, type Group, type Pt } from './model'
+import { FRAME_LINE, groupPaths, uid, type Box, type El, type FrameEl, type Group, type Pt } from './model'
 
 /**
  * Auto layout. A frame arranges its children, and each child names its frame in `frameId`. Elsewhere a frame holds whatever
@@ -418,7 +418,7 @@ export function withAutoLayout(now: Layers, picked: string[]): (Layers & { id: s
   const parents = units.map((u) => path(u.folder ? now.groups.find((g) => g.id === u.folder)!.parentId : u.kids[0].groupId)), shared = parents.reduce((a, b) => a.filter((g, i) => g === b[i]))
   const [home] = only.map((e) => e.frameId)
   const frame: AutoFrame = {
-    id: uid(), type: 'frame', fill: '#ffffff', rotation: 0, opacity: 1, x: box.x - left, y: box.y - top, w: box.w + left + right, h: box.h + top + bottom,
+    id: uid(), type: 'frame', fill: '#ffffff', ...FRAME_LINE, rotation: 0, opacity: 1, x: box.x - left, y: box.y - top, w: box.w + left + right, h: box.h + top + bottom,
     layout: { ...NEW_LAYOUT, ...look }, groupId: shared.at(-1), ...(home && only.every((e) => e.frameId === home) ? { frameId: home } : {})
   }
   const at = now.elements.findIndex((e) => units.some((u) => u.items.includes(e)))

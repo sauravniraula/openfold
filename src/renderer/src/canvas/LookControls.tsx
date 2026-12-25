@@ -1,6 +1,7 @@
 import { Plus, Scan, X } from 'lucide-react'
+import { colored } from './colors'
 import { Color, Num, same } from './fields'
-import { BLENDS, type Blend, type Corners as Radii, type Effect, type El, type FrameEl, type Gradient, type ImageEl, type PathEl, type ShapeEl } from './model'
+import { BLENDS, MAX_STROKE, MAX_STROKES, type Blend, type Dash, type Corners as Radii, type Effect, type El, type FrameEl, type Gradient, type ImageEl, type PathEl, type ShapeEl, type Sides, type Stroke } from './model'
 import { cornerRadii, hasCorners } from './outline'
 
 /** Corners, gradients, effects and blending in the properties panel. `items` are the selected elements an edit would reach. */
@@ -41,14 +42,14 @@ export function FillType({ items, change, onPick }: Props & { items: Fillable[] 
       const type = ev.target.value as 'solid' | Gradient['type']
       change('fill-type', (e) => {
         if (!canBlend(e)) return e
-        if (type === 'solid') return { ...e, gradient: undefined, fill: e.gradient?.stops[0].color ?? e.fill }
-        return { ...e, gradient: e.gradient ? { ...e.gradient, type } : { type, angle: 180, stops: [{ at: 0, color: hexOf(e.fill) }, { at: 1, color: hexOf(e.fill) === '#2f5bea' ? '#ead9ff' : '#2f5bea' }] } }
+        if (type === 'solid') { const s = e.gradient?.stops[0]; return s ? colored({ ...e, gradient: undefined }, 'fill', s.color, s.ref) : e }
+        return { ...e, gradient: e.gradient ? { ...e.gradient, type } : { type, angle: 180, stops: [{ at: 0, color: hexOf(e.fill), ...(e.refs?.fill ? { ref: e.refs.fill } : {}) }, { at: 1, color: hexOf(e.fill) === '#2f5bea' ? '#ead9ff' : '#2f5bea' }] } }
       })
       done(ev)
     }}><option value="" hidden disabled>Mixed</option><option value="solid">Solid</option><option value="linear">Linear gradient</option><option value="radial">Radial gradient</option></select></label>
     {g && <>
       {g.stops.map((s, i) => <div className="stop" key={i}>
-        <Color label={`Color ${i + 1}`} value={s.color} onPick={onPick ?? (() => {})} onChange={(color, live) => stops(`color-${i}`, (all) => all.map((x, k) => (k === i ? { ...x, color } : x)), live)} />
+        <Color label={`Color ${i + 1}`} value={s.color} link={s.ref} onPick={onPick ?? (() => {})} onChange={(color, live, ref) => stops(`color-${i}`, (all) => all.map((x, k) => (k === i ? { ...x, color, ref } : x)), live)} />
         <Num label="%" name={`Color ${i + 1} position`} value={Math.round(s.at * 100)} min={0} onChange={(v) => stops(`at-${i}`, (all) => all.map((x, k) => (k === i ? { ...x, at: Math.max(all[i - 1]?.at ?? 0, Math.min(all[i + 1]?.at ?? 1, v / 100)) } : x)))} />
         {g.stops.length > 2 && <button aria-label={`Remove color ${i + 1}`} title="Remove" onClick={() => stops('remove', (all) => all.filter((_, k) => k !== i))}><X size={13} /></button>}
       </div>)}
@@ -61,14 +62,52 @@ export function FillType({ items, change, onPick }: Props & { items: Fillable[] 
   </>
 }
 
+/** Where the stroke is, with buttons for a width per side and for another stroke. */
 export function StrokeSide({ items, change }: Props) {
-  const areas = items.filter((e): e is ShapeEl | PathEl => e.type === 'shape' || e.type === 'path')
+  const areas = items.filter((e): e is ShapeEl | PathEl | FrameEl => canBlend(e))
   if (!areas.length) return null
-  return <label className="pick"><span>Position</span><select aria-label="Stroke position" value={same(areas.map((e) => e.strokeAlign ?? 'center')) ?? ''} onChange={(ev) => {
+  const boxes = items.filter(hasSides), each = boxes.some((e) => e.strokeWidths), outlined = items.every(isOutlined), sides = each ? 'Same width on all sides' : 'Width for each side'
+  return <div className="with-buttons"><label className="pick"><span>Position</span><select aria-label="Stroke position" value={same(areas.map((e) => e.strokeAlign ?? 'center')) ?? ''} onChange={(ev) => {
     const at = ev.target.value
-    change('stroke-side', (e) => (e.type === 'shape' || (e.type === 'path' && e.closed) ? { ...e, strokeAlign: at === 'inside' || at === 'outside' ? at : undefined } : e))
+    change('stroke-side', (e) => (e.type === 'shape' || e.type === 'frame' || (e.type === 'path' && e.closed) ? { ...e, strokeAlign: at === 'inside' || at === 'outside' ? at : undefined } : e))
     done(ev)
   }}><option value="" hidden disabled>Mixed</option><option value="inside">Inside</option><option value="center">Center</option><option value="outside">Outside</option></select></label>
+    {boxes.length === items.length && <button title={sides} aria-label={sides} aria-pressed={each} onClick={() => change('sides', (e) => (hasSides(e) ? { ...e, strokeWidths: each ? undefined : widthsOf(e) } : e))}><Scan size={14} /></button>}
+    {outlined && <button title="Add a stroke beneath, which shows where it is wider" aria-label="Add stroke" disabled={areas.some((e) => (e.strokes?.length ?? 0) >= MAX_STROKES)} onClick={() => change('strokes-add', (e) => {
+      if (!isOutlined(e)) return e
+      const all = e.strokes ?? []
+      return { ...e, strokes: [...all, { color: '#2f5bea', width: Math.max(e.strokeWidth, ...all.map((s) => s.width)) + 3, dash: 'solid', align: 'outside' }] }
+    })}><Plus size={14} /></button>}
+  </div>
+}
+
+type Outlined = ShapeEl | PathEl | FrameEl
+const isOutlined = (e: El): e is Outlined => e.type === 'shape' || e.type === 'frame' || (e.type === 'path' && e.closed)
+const hasSides = (e: El): e is ShapeEl | FrameEl => e.type === 'frame' || (e.type === 'shape' && e.shape === 'rect')
+const widthsOf = (e: ShapeEl | FrameEl): Sides => e.strokeWidths ?? [e.strokeWidth, e.strokeWidth, e.strokeWidth, e.strokeWidth]
+const SIDES = [['Top', 0], ['Right', 1], ['Bottom', 2], ['Left', 3]] as const
+
+/** A width for each side of a box, and more strokes on the same outline. */
+export function Strokes({ items, change, onPick }: Props) {
+  if (!items.length || !items.every(isOutlined)) return null
+  const boxes = items.filter(hasSides), sided = boxes.length === items.length, each = sided && boxes.some((e) => e.strokeWidths)
+  const lists = items.map((e) => e.strokes ?? []), mixed = !alike(lists), strokes = mixed ? [] : lists[0]
+  const write = (key: string, fn: (list: Stroke[]) => Stroke[], live?: boolean) => change(`strokes-${key}`, (e) => { if (!isOutlined(e)) return e; const next = fn(e.strokes ?? []); return { ...e, strokes: next.length ? next : undefined } }, live)
+  const set = (i: number, key: string, p: Partial<Stroke>, live?: boolean) => write(`${i}-${key}`, (list) => list.map((s, k) => (k === i ? { ...s, ...p } : s)), live)
+  const setSide = (i: number, w: number) => change(`side-${i}`, (e) => { if (!hasSides(e)) return e; const strokeWidths = widthsOf(e).map((v, k) => (k === i ? w : v)) as Sides; return { ...e, strokeWidths, strokeWidth: Math.max(...strokeWidths) } })
+  return <>
+    {each && <div className="grid2">{SIDES.map(([label, i]) => <Num key={label} label={label} name={`${label} stroke width`} min={0} max={MAX_STROKE} value={same(boxes.map((e) => widthsOf(e)[i]))} onChange={(w) => setSide(i, w)} />)}</div>}
+    {mixed && <p className="muted">Different further strokes. <button className="link" onClick={() => write('clear', () => [])}>Remove all</button></p>}
+    {strokes.map((s, i) => <div className="effect" role="group" aria-label={`Stroke ${i + 2}`} key={i}>
+      <header><h3>Stroke {i + 2}</h3><button aria-label={`Remove stroke ${i + 2}`} title="Remove" onClick={() => write('remove', (list) => list.filter((_, k) => k !== i))}><X size={13} /></button></header>
+      <Color label={`Stroke ${i + 2}`} title="Color" value={s.color} link={s.ref} onPick={onPick ?? (() => {})} onChange={(color, live, ref) => set(i, 'color', { color, ref }, live)} />
+      <div className="grid2">
+        <Num label="Width" name={`Stroke ${i + 2} width`} value={s.width} min={0} max={MAX_STROKE} onChange={(width) => set(i, 'width', { width })} />
+        <select aria-label={`Stroke ${i + 2} style`} value={s.dash} onChange={(e) => { set(i, 'dash', { dash: e.target.value as Dash }); done(e) }}><option value="solid">Solid</option><option value="dashed">Dashed</option><option value="dotted">Dotted</option></select>
+      </div>
+      <label className="pick"><span>Position</span><select aria-label={`Stroke ${i + 2} position`} value={s.align ?? 'center'} onChange={(e) => { const at = e.target.value; set(i, 'align', { align: at === 'inside' || at === 'outside' ? at : undefined }); done(e) }}><option value="inside">Inside</option><option value="center">Center</option><option value="outside">Outside</option></select></label>
+    </div>)}
+  </>
 }
 
 const NAMES: Record<Effect['type'], string> = { 'drop-shadow': 'Drop shadow', 'inner-shadow': 'Inner shadow', 'layer-blur': 'Layer blur', 'background-blur': 'Background blur' }
@@ -98,7 +137,7 @@ export function Effects({ items: all, change, onPick }: Props) {
           {'x' in f && <><Num label="Spread" name={`${name} spread`} value={f.spread} onChange={(spread) => set(i, 'spread', { spread: Math.max(-500, Math.min(500, spread)) })} />
             <Num label="Opacity" name={`${name} opacity`} value={Math.round(f.opacity * 100)} min={0} onChange={(v) => set(i, 'opacity', { opacity: Math.min(1, v / 100) })} /></>}
         </div>
-        {'x' in f && <Color label="Color" value={f.color} onPick={onPick ?? (() => {})} onChange={(color, live) => set(i, 'color', { color }, live)} />}
+        {'x' in f && <Color label="Color" value={f.color} link={f.ref} onPick={onPick ?? (() => {})} onChange={(color, live, ref) => set(i, 'color', { color, ref }, live)} />}
       </div>
     })}
   </section>

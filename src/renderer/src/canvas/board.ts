@@ -1,16 +1,18 @@
 import { createStore } from 'zustand/vanilla'
 import { flip, heldBack, quarterTurn, sameSize } from './arrange'
+import { adopt, freeName, linksOf, lit, relit, shaded, unlinked, type BoardColor } from './colors'
 import { canHold, copyLinks, instanceAt, mainOf } from './components'
 import { fitClosed } from './fit'
 import { textOn } from './combine'
 import { follow, opened } from './follow'
-import { bounds, center, containsPt, fitPath, fitRings, intersects, lineWith, pathRings, reaches, rotate, translate, union } from './geometry'
+import { bounds, center, fitPath, fitRings, inFrame, intersects, lineWith, pathRings, reaches, translate, union } from './geometry'
 import { besideOriginals, inFlow, stepInFlow, withAutoLayout } from './layout'
-import { isLinked, type AutoLayout, type Layers } from './links'
+import { alike, isLinked, type AutoLayout, type Layers } from './links'
 import { looseMasks, masksOf } from './mask'
 import { shapePath, smoothed, straightened } from './pen'
-import { elementLabel, groupPaths, layerElements, layerTree, MAX_ELEMENTS, parseBoard, readContent, serializeBoard, uid, type Box, type Dash, type El, type FrameEl, type Group, type LayerNode, type LineEl, type PathEl, type PathPt, type Pt, type Tool } from './model'
+import { elementLabel, groupPaths, layerElements, layerTree, MAX_ELEMENTS, parseBoard, readColors, readContent, serializeBoard, uid, type Box, type Dash, type El, type FrameEl, type Group, type LayerNode, type LineEl, type PathEl, type PathPt, type Pt, type Tool } from './model'
 import type { AngleGuide, Guide } from './snap'
+import { canCombine, combined, mainsOf, switched, variantsOf } from './variants'
 
 export interface Camera { x: number; y: number; z: number }
 export interface Style { fill: string; stroke: string; strokeWidth: number; dash: Dash; opacity: number }
@@ -21,6 +23,8 @@ export interface BoardState {
   elements: El[]
   groups: Group[]
   background: string
+  /** Named colours, in the order they are listed. */
+  colors: BoardColor[]
   selection: string[]
   camera: Camera
   viewport: { w: number; h: number }
@@ -41,7 +45,7 @@ export interface BoardState {
   canUndo: boolean
   canRedo: boolean
 }
-interface Snap extends Layers { background: string }
+interface Snap extends Layers { background: string; colors: BoardColor[] }
 
 export const MIN_ZOOM = 0.02
 export const MAX_ZOOM = 64
@@ -49,13 +53,6 @@ const HISTORY = 200
 
 export type Board = ReturnType<typeof createBoard>
 
-/** Runs for every frame and element pair, so the usual unrotated case avoids allocating. What an auto layout frame arranges is in it wherever it ends up. */
-export function inFrame(f: FrameEl, e: El): boolean {
-  if (e.frameId) return e.frameId === f.id
-  if (f.rotation) return containsPt(f, rotate(center(e), center(f), -f.rotation))
-  const x = e.x + e.w / 2 - f.x, y = e.y + e.h / 2 - f.y
-  return x >= 0 && x <= f.w && y >= 0 && y <= f.h
-}
 const encloses = (o: Box, i: Box) => i.x >= o.x && i.y >= o.y && i.x + i.w <= o.x + o.w && i.y + i.h <= o.y + o.h
 const glued = (e: El): e is LineEl => e.type === 'line' && !!(e.aBind || e.bBind)
 const sameList = <T>(a: T[], b: T[]) => a === b || (a.length === b.length && a.every((e, i) => e === b[i]))
@@ -112,9 +109,10 @@ function wholeGroups({ elements, groups }: Layers, ids: Set<string>): Set<string
 }
 
 export function createBoard(text: string) {
-  const file = parseBoard(text), initial = { ...file, ...opened(file) }
+  const file = parseBoard(text), layers = opened({ elements: lit(file.elements, file.colors), groups: file.groups })
+  const initial: Snap = { ...file, ...layers, elements: shaded(layers.elements, file.colors) }
   const store = createStore<BoardState>(() => ({
-    elements: initial.elements, groups: initial.groups, background: initial.background, selection: [], camera: { x: -400, y: -300, z: 1 }, viewport: { w: 0, h: 0 },
+    elements: initial.elements, groups: initial.groups, background: initial.background, colors: initial.colors, selection: [], camera: { x: -400, y: -300, z: 1 }, viewport: { w: 0, h: 0 },
     tool: 'select', editing: null, textRange: null, expanded: null, snapObjects: true, snapGrid: false, guides: [], marquee: null, pen: null, penCurved: false,
     style: { fill: 'none', stroke: '#2f5bea', strokeWidth: 2, dash: 'solid', opacity: 1 }, canUndo: false, canRedo: false
   }))
@@ -133,8 +131,8 @@ export function createBoard(text: string) {
   /** Tells copies made here from copies of another board, which can have the same ids. */
   const boardId = uid()
 
-  const snapshot = (): Snap => { const { elements, groups, background } = get(); return { elements, groups, background } }
-  const isCurrent = (s?: Snap) => !!s && s.background === get().background && sameList(s.elements, get().elements) && sameList(s.groups, get().groups)
+  const snapshot = (): Snap => { const { elements, groups, background, colors } = get(); return { elements, groups, background, colors } }
+  const isCurrent = (s?: Snap) => !!s && s.background === get().background && s.colors === get().colors && sameList(s.elements, get().elements) && sameList(s.groups, get().groups)
   const flags = () => ({ canUndo: past.length > 1 || (past.length === 1 && !isCurrent(past[0])), canRedo: future.length > 0 })
   /** Selection and editing state limited to elements that still exist. */
   const pruned = (els: El[]): Partial<BoardState> => {
@@ -152,7 +150,25 @@ export function createBoard(text: string) {
     write({ ...s, guides: [], ...pruned(s.elements) })
     write(flags())
   }
-  const tidy = (elements: El[], groups: Group[]) => follow(get(), { elements: looseMasks(elements), groups }, { known: minted })
+  /**
+   * `follow`, for a board with named colours. It gets every one of them with its light value, so that being on a dark frame
+   * does not look like a change. `colors` are the ones to end up with; the lists of elements were made with those of now, and
+   * what is added with them.
+   */
+  function followed(prev: Snap, next: Layers, how: Parameters<typeof follow>[2] = {}, colors = get().colors): Layers {
+    const now = get().colors
+    if (!now.length && !colors.length) return follow(prev, next, how)
+    const was = colors === now ? now : [...now, ...colors.filter((c) => !now.some((x) => x.id === c.id))]
+    const plain = (els: El[], from: BoardColor[]) => { const l = lit(els, from); return from === colors ? l : relit(l, colors) }
+    const { elements, groups } = follow(
+      { elements: plain(prev.elements, prev.colors), groups: prev.groups }, { elements: plain(next.elements, was), groups: next.groups },
+      { ...how, now: how.now && plain(how.now, was), reuse: how.reuse && plain(how.reuse, was) }
+    )
+    // A named colour that was set again is no change.
+    const old = new Map(prev.elements.map((e) => [e.id, e]))
+    return { elements: shaded(elements, colors).map((e) => { const o = old.get(e.id); return o && o !== e && alike(o, e) ? o : e }), groups }
+  }
+  const tidy = (elements: El[], groups: Group[], colors = get().colors) => followed(get(), { elements: looseMasks(elements), groups }, { known: minted }, colors)
   /** Stores new layers. An identical list keeps its identity, so it does not count as a change. */
   const setLayers = (next: Layers) => {
     const { elements, groups } = get()
@@ -188,7 +204,7 @@ export function createBoard(text: string) {
     if (before && isLinked(get())) {
       // What was drawn joins the frame it is on, and what was dragged goes to the place kept for it.
       const old = new Set(before.snap.elements.map((e) => e.id)), movers = new Set(get().elements.flatMap((e) => (old.has(e.id) || e.frameId ? [] : [e.id])))
-      setLayers(follow(get(), get(), { known: minted, movers, reuse: before.snap.elements }))
+      setLayers(followed(get(), get(), { known: minted, movers, reuse: before.snap.elements }))
     }
     if (before && isCurrent(before.snap)) ({ past, future } = before)
     before = base = null
@@ -209,14 +225,14 @@ export function createBoard(text: string) {
   const update = (fn: (els: El[]) => El[], held?: ReadonlySet<string>) => {
     if (gesture === 'cancelled') return
     const elements = fn(get().elements)
-    setLayers(base && isLinked(base) ? follow(base, { elements, groups: base.groups }, { known: minted, live: true, held, now: get().elements }) : tidy(elements, get().groups))
+    setLayers(base && isLinked(base) ? followed(base, { elements, groups: base.groups }, { known: minted, live: true, held, now: get().elements }) : tidy(elements, get().groups))
   }
   /** One undoable change. Rapid changes sharing a `key` merge into one step. */
   function commit(fn: (els: El[]) => El[], key = '') { commitLayers(fn(get().elements), get().groups, key) }
-  function commitLayers(els: El[], groups: Group[], key = '') {
-    const cur = get(), next = tidy(els, groups)
+  function commitLayers(els: El[], groups: Group[], key = '', colors = get().colors) {
+    const cur = get(), next = tidy(els, groups, colors)
     // Passing the very same arrays still records a step: that is how changes outside the layers, like the background, are made undoable.
-    if ((els !== cur.elements || groups !== cur.groups) && sameList(next.elements, cur.elements) && sameList(next.groups, cur.groups)) return
+    if ((els !== cur.elements || groups !== cur.groups) && colors === cur.colors && sameList(next.elements, cur.elements) && sameList(next.groups, cur.groups)) return
     const now = Date.now()
     if (!key || key !== lastKey || now - lastAt > 800) {
       // A command during a gesture must not move the point that cancelling returns to.
@@ -227,6 +243,7 @@ export function createBoard(text: string) {
     if (gesture === 'cancelled') gesture = 'none'
     lastKey = key
     lastAt = now
+    if (colors !== cur.colors) write({ colors })
     setLayers(next)
     if (base) base = snapshot()
     write(flags())
@@ -245,9 +262,12 @@ export function createBoard(text: string) {
   }
   /** Adds everything in the outermost folders the ids belong to. Locked members stay out; hidden ones still belong to the group. */
   function expandGroups(ids: string[]): string[] {
-    const { elements: els, groups } = get(), s = new Set(ids), path = groupPaths(groups)
-    const roots = new Set(els.flatMap((e) => (e.groupId && s.has(e.id) ? [path(e.groupId)[0]] : [])))
-    return els.filter((e) => s.has(e.id) || (e.groupId && !e.locked && roots.has(path(e.groupId)[0]))).map((e) => e.id)
+    const { elements: els, groups } = get(), s = new Set(ids), path = groupPaths(groups), sets = new Set(groups.flatMap((g) => (g.variants ? [g.id] : [])))
+    // Variants lie in one folder, but each is a thing of its own.
+    const root = (e: El) => (sets.size ? path(e.groupId).find((g) => !sets.has(g)) : path(e.groupId)[0])
+    const roots = new Set(els.flatMap((e) => (e.groupId && s.has(e.id) ? [root(e)] : [])))
+    roots.delete(undefined)
+    return els.filter((e) => s.has(e.id) || (e.groupId && !e.locked && roots.has(root(e)))).map((e) => e.id)
   }
 
   function groupMembers(id: string): string[] {
@@ -271,7 +291,8 @@ export function createBoard(text: string) {
     const link = copyLinks(from, ids, folders, here ? get().groups : [])
     for (const g of from.groups) {
       const id = folders.get(g.id)
-      if (id) minted.set(id, { ...g, ...link.group(g), id, parentId: g.parentId && folders.get(g.parentId) })
+      // Copies of the variants on this board are instances, no variants themselves.
+      if (id) minted.set(id, { ...g, ...link.group(g), variants: here && get().groups.some((x) => x.id === g.id) ? undefined : g.variants, id, parentId: g.parentId && folders.get(g.parentId) })
     }
     return items.map((e) => {
       const copy = { ...translate(e, dx, dy, kept), ...link.element(e), id: ids.get(e.id)!, frameId: e.frameId && ids.get(e.frameId) }
@@ -285,8 +306,8 @@ export function createBoard(text: string) {
   }
 
   /** Adds copies on top and selects them. Contents of a copied frame come along without being selected themselves. */
-  function place(copies: El[], add = (els: El[]) => [...els, ...copies]) {
-    commit(add)
+  function place(copies: El[], add = (els: El[]) => [...els, ...copies], colors = get().colors) {
+    commitLayers(add(get().elements), get().groups, '', colors)
     const inside = new Set<string>()
     for (const f of copies) {
       if (f.type !== 'frame' || inside.has(f.id)) continue
@@ -413,6 +434,22 @@ export function createBoard(text: string) {
       past = past.slice(0, i + 1)
       before = null; lastKey = ''
       write(flags())
+    },
+    /** Changes the named colours, and with them everything that uses them. What used one that is gone keeps its look. `live` is for the steps of a drag. */
+    setColors(colors: BoardColor[], { key = '', live = false } = {}) {
+      const cur = get(), left = new Set(colors.map((c) => c.id)), gone = new Set(cur.colors.flatMap((c) => (left.has(c.id) ? [] : [c.id])))
+      const els = gone.size ? unlinked(cur.elements, gone) : cur.elements
+      if (!live) return commitLayers(els, cur.groups, key, colors)
+      const next = tidy(els, cur.groups, colors)
+      write({ colors })
+      setLayers(next)
+      if (base) base = snapshot()
+    },
+    /** Adds a named colour and returns its id. */
+    addColor(light: string, name = ''): string {
+      const id = uid(), { colors } = get()
+      api.setColors([...colors, { id, name: freeName(colors, name || `Color ${colors.length + 1}`), light }])
+      return id
     },
     /** Drops the redo steps, after undoing something that should leave no trace. */
     forgetRedo() { future = []; write(flags()) },
@@ -681,6 +718,26 @@ export function createBoard(text: string) {
       if (id) select([...ids]); else write({ selection })
       return id
     },
+    /** Makes the selected main components variants of each other. Returns the folder they are in. */
+    combineVariants(): string | null {
+      const { groups, selection } = get(), mains = mainsOf(get(), selected())
+      if (!canCombine(groups, mains)) return null
+      const next = combined(get(), mains)
+      commitLayers(next.elements, next.groups)
+      select(selection)
+      return next.id
+    },
+    /** Makes instances follow another variant of their component. What they have of their own stays where it fits. */
+    switchVariant(main: string, ids: string[] = instances().map((g) => g.id)) {
+      const { groups } = get(), to = groups.find((g) => g.id === main)
+      const of = groups.filter((g) => ids.includes(g.id) && g.instance && g.instance !== main && variantsOf(groups, g.instance).includes(to!)).map((g) => g.id)
+      if (!to || !of.length) return
+      const { selection } = get(), next = switched(get(), of, to)
+      commitLayers(next.elements, next.groups)
+      // Parts the other variant does not have are gone, and those only it has belong to the selection.
+      const all = instances().map((g) => g.id), now = new Set(get().elements.map((e) => e.id)), kept = selection.filter((id) => now.has(id))
+      select([...kept, ...of.filter((id) => all.includes(id) || !kept.length).flatMap(groupMembers).filter((id) => !get().elements.find((e) => e.id === id)!.locked)])
+    },
     /** Turns instances into ordinary elements. Instances of other components inside them stay instances. */
     detach(ids: string[] = instances().map((g) => g.id)) {
       const gone = new Set(ids), { elements, groups } = get()
@@ -700,13 +757,15 @@ export function createBoard(text: string) {
       const keep = (id?: string) => (id && whole.has(id) ? id : undefined)
       const elements = get().elements.filter((e) => ids.has(e.id)).map((e) => ({ ...e, groupId: keep(e.groupId) }))
       const groups = get().groups.filter((g) => whole.has(g.id)).map((g) => ({ ...g, parentId: keep(g.parentId) }))
-      return elements.length ? JSON.stringify({ type: 'canvas-clipboard', board: boardId, groups, elements }) : null
+      const used = new Set(elements.flatMap(linksOf)), colors = get().colors.filter((c) => used.has(c.id))
+      return elements.length ? JSON.stringify({ type: 'canvas-clipboard', board: boardId, groups, ...(colors.length ? { colors } : {}), elements }) : null
     },
     /** Pastes copied elements centred on a point. Returns false when the text is not ours. */
     pasteText(text: string, at: Pt): boolean {
       if (!text.startsWith('{"type":"canvas-clipboard"')) return false
       try {
-        const data = JSON.parse(text) as { board?: unknown; elements?: unknown; groups?: unknown }, content = readContent(data.elements, data.groups), items = content.elements
+        const data = JSON.parse(text) as { board?: unknown; elements?: unknown; groups?: unknown; colors?: unknown }, read = readContent(data.elements, data.groups)
+        const { elements: items, colors } = adopt(read.elements, readColors(data.colors), get().colors), content = { ...read, elements: items }
         const box = union(items.map(bounds))
         if (!box) return false
         let dx = Math.round(at.x - box.x - box.w / 2), dy = Math.round(at.y - box.y - box.h / 2)
@@ -715,11 +774,11 @@ export function createBoard(text: string) {
         const spot = (e: El, x = 0, y = 0) => [e.type, e.x + x, e.y + y, e.w, e.h].join()
         const spots = new Set(get().elements.map((e) => spot(e)))
         for (let i = 0; i < spots.size && spots.has(spot(items[0], dx, dy)); i++) { dx += 20; dy += 20 }
-        if (hasRoom(items.length)) place(cloneElements(items, dx, dy, content, data.board === boardId))
+        if (hasRoom(items.length)) place(cloneElements(items, dx, dy, content, data.board === boardId), undefined, colors)
         return true
       } catch { return false }
     },
-    serialize: () => serializeBoard(get().elements, get().background, get().groups),
+    serialize: () => serializeBoard(get().elements, get().background, get().groups, get().colors),
     isDirty: () => !isCurrent(saved),
     snapshot,
     /** Later edits start a new step, so undo can return to exactly what was saved. */

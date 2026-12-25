@@ -1,4 +1,4 @@
-import { Component, LayoutList, Locate, RotateCcw, Spline, Unlink, X, ArrowDown, ArrowDownToLine, ArrowUp, ArrowUpToLine, ClipboardPaste, Copy, CopyPlus, Eye, EyeOff, CaretsToAxisDashedVertical, CaretsToAxisDashedHorizontal, Group, Lock, LockOpen, PenLine, RotateCw, Scan, Scissors, SquareDashedMousePointer, Trash2, Ungroup } from 'lucide-react'
+import { Component, Layers2, LayoutList, Locate, RotateCcw, Spline, Unlink, X, ArrowDown, ArrowDownToLine, ArrowUp, ArrowUpToLine, ClipboardPaste, Copy, CopyPlus, Eye, EyeOff, CaretsToAxisDashedVertical, CaretsToAxisDashedHorizontal, Group, Lock, LockOpen, PenLine, RotateCw, Scan, Scissors, SquareDashedMousePointer, Trash2, Ungroup } from 'lucide-react'
 import { Fragment, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { exportDoc } from '../lib/docs'
 import { isFolder } from './arrange'
@@ -10,6 +10,7 @@ import type { Pt } from './model'
 import { editPoints } from './pen'
 import { COMBINE, tryCombine, FLATTEN, MASK_KEYS, useMask } from './ShapeControls'
 import { MASK_ICON } from './shape-icons'
+import { canCombine, mainsOf } from './variants'
 
 /** Where the menu opens and what for. It acts on the selection. */
 export interface MenuSpot {
@@ -65,6 +66,7 @@ function menuItems(board: Board, { at, row }: MenuSpot, clipboard: Clipboard): I
       ...only(free.length && (instances.length === 0 || whole), item('Auto layout', LayoutList, () => board.autoLayout(), 'Shift+A')),
       ...only(free.some((e) => e.type === 'frame' && e.layout && !e.source), item('Remove auto layout', X, () => board.setLayout(board.editable(), null), 'Alt+Shift+A')),
       ...only(free.length && !main && (instances.length === 0 || whole), item('Create component', Component, () => board.createComponent(), 'Alt+Mod+K')),
+      ...only(canCombine(groups, mainsOf({ elements, groups }, sel)), item('Combine as variants', Layers2, () => board.combineVariants())),
       ...only(board.mainOfSelection(), item('Go to main component', Locate, board.goToMain)),
       ...only(free.some((e) => e.overrides), item('Reset overrides', RotateCcw, board.resetOverrides)),
       ...only(instances.length, item('Detach instance', Unlink, () => board.detach(), 'Alt+Mod+B'))

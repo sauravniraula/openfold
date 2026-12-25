@@ -13,7 +13,7 @@ import { ElementView } from './ElementView'
 import { Inspector } from './Inspector'
 import { Layers } from './Layers'
 import { masksOf } from './mask'
-import { SHAPES, uid, type Bind, type Box, type DocEl, type El, type LineEl, type PathPt, type Pt, type ShapeKind, type Tool } from './model'
+import { FRAME_LINE, SHAPES, uid, type Bind, type Box, type DocEl, type El, type LineEl, type PathPt, type Pt, type ShapeKind, type Tool } from './model'
 import { angleStep } from './outline'
 import { Overlay } from './Overlay'
 import { dragTarget, finishPen, nudgeAt, pullHandles, readTarget, removeAt, toggleAt } from './pen'
@@ -411,7 +411,7 @@ export const CanvasView = memo(function CanvasView({ board, active }: { board: B
     if (isShape(t)) return { ...base, ...style, ...text, type: 'shape', shape: t, radius: t === 'rect' ? 6 : 0, align: 'center' }
     if (t === 'round-rect') return { ...base, ...style, ...text, type: 'shape', shape: 'rect', radius: 24, align: 'center' }
     if (t === 'sticky') return { ...base, ...text, type: 'sticky', fill: '#ffe58a', align: 'left' }
-    if (t === 'frame') return { ...base, type: 'frame', fill: '#ffffff' }
+    if (t === 'frame') return { ...base, type: 'frame', fill: '#ffffff', ...FRAME_LINE }
     if (t === 'text') return { ...base, ...text, type: 'text', fontSize: 20, align: 'left' }
     if (isLine(t)) {
       const line: LineEl = { ...base, type: 'line', a: p, b: p, stroke: style.stroke, strokeWidth: style.strokeWidth || 2, dash: style.dash, opacity: style.opacity, startArrow: false, endArrow: t === 'arrow' || t === 'elbow' }

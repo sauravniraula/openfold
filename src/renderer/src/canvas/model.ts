@@ -1,5 +1,7 @@
+import { freeName, lit, MAX_COLORS, shaded, SLOTS, type BoardColor, type Refs } from './colors'
 import { readLayout, readOverrides, type AutoLayout, type Override } from './links'
 import { fitPath, lineWith, pathPoints, resolveBindings } from './geometry'
+import { onPicture } from './images'
 import { MAX_SPANS, paintSpans, type Span } from './text'
 
 export type ShapeKind =
@@ -16,14 +18,14 @@ export interface PathPt extends Pt { in?: Pt; out?: Pt }
 export interface Bind { id: string; nx: number; ny: number }
 
 /** Lengths are in board units. A blur is as wide as in other design tools: twice the standard deviation. */
-export interface Shadow { type: 'drop-shadow' | 'inner-shadow'; x: number; y: number; blur: number; spread: number; color: string; opacity: number }
+export interface Shadow { type: 'drop-shadow' | 'inner-shadow'; x: number; y: number; blur: number; spread: number; color: string; opacity: number; /** The named colour this is. See colors.ts. */ ref?: string }
 export interface Blur { type: 'layer-blur' | 'background-blur'; blur: number }
 export type Effect = Shadow | Blur
 export const EFFECTS = ['drop-shadow', 'inner-shadow', 'layer-blur', 'background-blur'] as const
 export const BLENDS = ['normal', 'darken', 'multiply', 'color-burn', 'lighten', 'screen', 'color-dodge', 'overlay', 'soft-light', 'hard-light', 'difference', 'exclusion', 'hue', 'saturation', 'color', 'luminosity'] as const
 export type Blend = (typeof BLENDS)[number]
 /** `angle` is that of CSS: 0 points up, 90 to the right. `at` goes from 0 to 1. */
-export interface Gradient { type: 'linear' | 'radial'; angle: number; stops: { at: number; color: string }[] }
+export interface Gradient { type: 'linear' | 'radial'; angle: number; stops: { at: number; color: string; ref?: string }[] }
 /** Top left, top right, bottom right, bottom left. */
 export type Corners = [number, number, number, number]
 /** Rounded corners of a box. `radii` is there when they differ. */
@@ -46,17 +48,27 @@ interface Base extends Box {
   mask?: boolean
   /** The auto layout frame that arranges this element. */
   frameId?: string
+  /** Which named colours the fill, the stroke and the text are. See colors.ts. */
+  refs?: Refs
   /** In an instance of a component: the element this one copies, and which fields are its own. */
   source?: string
   overrides?: Override[]
 }
+/** Another stroke on the same outline. */
+export interface Stroke { color: string; /** The named colour this is. */ ref?: string; width: number; dash: Dash; align?: 'inside' | 'outside' }
+/** Top, right, bottom, left. */
+export type Sides = [number, number, number, number]
 interface Paint {
   fill: string; stroke: string; strokeWidth: number; dash: Dash
   /** Replaces the fill. */
   gradient?: Gradient
   /** Which side of a closed outline the stroke is on. Centred on it when absent. */
   strokeAlign?: 'inside' | 'outside'
+  /** More strokes beneath the first one, from the top down. Only on closed outlines. */
+  strokes?: Stroke[]
 }
+/** Boxes can have a stroke of another width on each side. `strokeWidth` is the widest then, for versions that do not know this. */
+interface Sided { strokeWidths?: Sides }
 /** The drawing is mirrored inside its box. Text in it never is. */
 interface Flip { flipX?: boolean; flipY?: boolean }
 export interface TextStyle {
@@ -82,10 +94,12 @@ export function readFont(v: unknown): string | undefined {
   return typeof v === 'string' ? v.replace(/[\u0000-\u001f"'\\,;{}<>]/g, '').trim().slice(0, 100) || undefined : undefined
 }
 
-export interface ShapeEl extends Base, Paint, TextStyle, Flip { type: 'shape'; shape: ShapeKind; radius: number; radii?: Corners }
+export interface ShapeEl extends Base, Paint, Sided, TextStyle, Flip { type: 'shape'; shape: ShapeKind; radius: number; radii?: Corners }
 export interface StickyEl extends Base, TextStyle { type: 'sticky'; fill: string }
 export interface TextEl extends Base, TextStyle { type: 'text' }
-export interface FrameEl extends Base, Rounded { type: 'frame'; fill: string; gradient?: Gradient; layout?: AutoLayout }
+export interface FrameEl extends Base, Paint, Sided, Rounded { type: 'frame'; layout?: AutoLayout; /** Which values named colours have on it. That of the frame around it when absent. */ theme?: 'light' | 'dark'; /** Shows what is on it only inside its outline. See mask.ts. */ clip?: true }
+/** The outline of a new frame. Files of version 0.3 and older do not have one, because it could not be changed. */
+export const FRAME_LINE = { stroke: '#c9ced8', strokeWidth: 1, dash: 'solid' } as const
 /** Points are relative to x/y and normalized to the box, so resizing just scales them. */
 export interface DrawEl extends Base { type: 'draw'; points: [number, number, number][]; stroke: string; strokeWidth: number }
 export interface LineEl extends Base {
@@ -107,7 +121,13 @@ export interface PathEl extends Base, Paint {
   /** More outlines, such as holes and separate parts, in the same space as `points`. A hole runs the other way round than what is around it. */
   subpaths?: PathPt[][]
 }
-export interface ImageEl extends Base, Flip, Rounded { type: 'image'; src: string }
+export interface ImageEl extends Base, Flip, Rounded {
+  type: 'image'; src: string
+  /** Keeps the proportions of the picture, filling the box or fitting into it. It is stretched when absent. */
+  fit?: 'fill' | 'fit'
+  /** The part of the picture that fills the box, as shares of its size. See images.ts. */
+  crop?: Box
+}
 export interface DocEl extends Base { type: 'doc'; kind: 'markdown' | 'html'; title: string; content: string }
 
 export type El = ShapeEl | StickyEl | TextEl | FrameEl | DrawEl | LineEl | PathEl | ImageEl | DocEl
@@ -127,21 +147,29 @@ export interface Group {
   id: string; name: string; parentId?: string
   /** A main component. */
   component?: true
+  /** The main components in this folder are variants of each other. See variants.ts. */
+  variants?: true
   /** The main component this folder is an instance of. */
   instance?: string
   /** For folders inside an instance: the one they copy. */
   source?: string
 }
 
-export interface BoardFile { type: 'canvas-board'; version: 1; elements: El[]; background: string; groups?: Group[] }
+export interface BoardFile { type: 'canvas-board'; version: 1; elements: El[]; background: string; groups?: Group[]; colors?: BoardColor[] }
 
 /** Versions up to 0.3 only know bold text, so it is still written for them. The weight counts where there is one. */
 function withBold(e: El): El {
   const bold = 'text' in e && isBold(e), over = e.overrides?.includes('weight')
   return bold || over ? ({ ...e, ...(bold ? { bold } : {}), ...(over ? { overrides: [...e.overrides!, 'bold'] } : {}) } as El) : e
 }
-export const serializeBoard = (elements: El[], background: string, groups: Group[] = []) =>
-  JSON.stringify({ type: 'canvas-board', version: 1, background, ...(groups.length ? { groups } : {}), elements: elements.map(withBold) } satisfies BoardFile, null, 1)
+/** A frame whose outline was never changed is written without one, as it always was. */
+function withoutLine(e: El): El {
+  if (e.type !== 'frame' || e.stroke !== FRAME_LINE.stroke || e.strokeWidth !== FRAME_LINE.strokeWidth || e.dash !== FRAME_LINE.dash) return e
+  const { stroke: _stroke, strokeWidth: _width, dash: _dash, ...rest } = e
+  return rest as El
+}
+export const serializeBoard = (elements: El[], background: string, groups: Group[] = [], colors: BoardColor[] = []) =>
+  JSON.stringify({ type: 'canvas-board', version: 1, background, ...(colors.length ? { colors } : {}), ...(groups.length ? { groups } : {}), elements: elements.map((e) => withBold(withoutLine(e))) } satisfies BoardFile, null, 1)
 
 /** Folder ids from the outermost to the given one. Repeated lookups return the same array. */
 export function groupPaths(groups: Group[]): (id?: string) => string[] {
@@ -238,6 +266,20 @@ const strokeOf = (e: Raw) => ({ stroke: color(e.stroke, '#1f2430'), strokeWidth:
 const flipOf = (e: Raw) => ({ flipX: e.flipX === true || undefined, flipY: e.flipY === true || undefined })
 const dashOf = (e: Raw) => oneOf<Dash>(e.dash, ['solid', 'dashed', 'dotted'], 'solid')
 const between = (v: unknown, min: number, max: number, or: number) => (isNum(v) ? Math.max(min, Math.min(max, v)) : or)
+/** Links to named colours. Whether they hold is checked with the list of colours. */
+const refOf = (v: Raw) => (typeof v.ref === 'string' && v.ref ? { ref: v.ref } : {})
+function refsOf(v: unknown): Refs | undefined {
+  const all = isObj(v) ? SLOTS.flatMap((k) => (typeof v[k] === 'string' && v[k] ? [[k, v[k]]] : [])) : []
+  return all.length ? Object.fromEntries(all) : undefined
+}
+export function readColors(v: unknown): BoardColor[] {
+  const all: BoardColor[] = []
+  for (const c of Array.isArray(v) ? v.slice(0, MAX_COLORS) : []) {
+    if (!isObj(c) || !str(c.id) || all.some((x) => x.id === c.id) || !color(c.light, '')) continue
+    all.push({ id: c.id as string, name: freeName(all, str(c.name)), light: color(c.light, ''), dark: color(c.dark, '') || undefined })
+  }
+  return all
+}
 /** Enough for any design; more would only stall drawing. */
 const MAX_EFFECTS = 8, MAX_BLUR = 500, MAX_STOPS = 16
 function effectsOf(v: unknown): Effect[] | undefined {
@@ -245,16 +287,28 @@ function effectsOf(v: unknown): Effect[] | undefined {
     if (!isObj(e) || !EFFECTS.includes(e.type as Effect['type'])) return []
     const blur = between(e.blur, 0, MAX_BLUR, 0)
     if (e.type === 'layer-blur' || e.type === 'background-blur') return [{ type: e.type, blur }]
-    return [{ type: e.type as Shadow['type'], x: between(e.x, -1e4, 1e4, 0), y: between(e.y, -1e4, 1e4, 0), blur, spread: between(e.spread, -MAX_BLUR, MAX_BLUR, 0), color: color(e.color, '#000000'), opacity: between(e.opacity, 0, 1, 0.25) }]
+    return [{ type: e.type as Shadow['type'], x: between(e.x, -1e4, 1e4, 0), y: between(e.y, -1e4, 1e4, 0), blur, spread: between(e.spread, -MAX_BLUR, MAX_BLUR, 0), color: color(e.color, '#000000'), opacity: between(e.opacity, 0, 1, 0.25), ...refOf(e) }]
   })
   return all.length ? all.slice(0, MAX_EFFECTS) : undefined
 }
 function gradientOf(v: unknown): Gradient | undefined {
   if (!isObj(v) || !Array.isArray(v.stops)) return undefined
-  const stops = v.stops.filter(isObj).slice(0, MAX_STOPS).map((s) => ({ at: between(s.at, 0, 1, 0), color: color(s.color, '#000000') })).sort((a, b) => a.at - b.at)
+  const stops = v.stops.filter(isObj).slice(0, MAX_STOPS).map((s) => ({ at: between(s.at, 0, 1, 0), color: color(s.color, '#000000'), ...refOf(s) })).sort((a, b) => a.at - b.at)
   return stops.length < 2 ? undefined : { type: oneOf<Gradient['type']>(v.type, ['linear', 'radial'], 'linear'), angle: between(v.angle, -360, 360, 180), stops }
 }
-const paintOf = (e: Raw) => ({ gradient: gradientOf(e.gradient), strokeAlign: e.strokeAlign === 'inside' || e.strokeAlign === 'outside' ? (e.strokeAlign as 'inside' | 'outside') : undefined })
+const alignOf = (v: unknown): 'inside' | 'outside' | undefined => (v === 'inside' || v === 'outside' ? v : undefined)
+export const MAX_STROKES = 8, MAX_STROKE = 1000
+function strokesOf(v: unknown): Stroke[] | undefined {
+  const all = (Array.isArray(v) ? v : []).filter(isObj).slice(0, MAX_STROKES).map((s): Stroke => ({ color: color(s.color, '#1f2430'), width: between(s.width, 0, MAX_STROKE, 1), dash: dashOf(s), align: alignOf(s.align), ...refOf(s) }))
+  return all.length ? all : undefined
+}
+const paintOf = (e: Raw) => ({ gradient: gradientOf(e.gradient), strokeAlign: alignOf(e.strokeAlign), strokes: strokesOf(e.strokes) })
+const sidesOf = (e: Raw) => (Array.isArray(e.strokeWidths) && e.strokeWidths.length === 4 && e.strokeWidths.every(isNum) ? (e.strokeWidths.map((w: number) => between(w, 0, MAX_STROKE, 0)) as Sides) : undefined)
+function cropOf(e: Raw): Pick<ImageEl, 'fit' | 'crop'> {
+  const c = e.crop
+  if (isObj(c) && [c.x, c.y, c.w, c.h].every(isNum) && (c.w as number) > 0 && (c.h as number) > 0) return { crop: onPicture(c as unknown as Box) }
+  return { fit: e.fit === 'fill' || e.fit === 'fit' ? e.fit : undefined }
+}
 const radiusOf = (e: Raw) => (isNum(e.radius) && e.radius > 0 ? e.radius : undefined)
 const radiiOf = (e: Raw) => (Array.isArray(e.radii) && e.radii.length === 4 && e.radii.every(isNum) ? (e.radii.map((r: number) => Math.max(0, r)) as Corners) : undefined)
 /** Files of version 0.3 and older have `bold` instead of a weight. */
@@ -267,7 +321,7 @@ function spansOf(v: unknown, text: string): Span[] | undefined {
   // Half a character cannot have a look of its own.
   const at = (n: unknown) => { const i = Math.round(between(n, 0, text.length, 0)); return /[\udc00-\udfff]/.test(text[i] ?? '') ? i - 1 : i }
   for (const s of Array.isArray(v) ? v.slice(0, MAX_SPANS) : [])
-    if (isObj(s)) out = paintSpans(text, out, at(s.from), at(s.to), { ...(isNum(s.weight) ? { weight: Math.round(between(s.weight, 1, 1000, REGULAR)) } : {}), ...(s.color ? { color: color(s.color, '') } : {}), ...(s.underline === true ? { underline: true } : {}), ...(s.strike === true ? { strike: true } : {}) })
+    if (isObj(s)) out = paintSpans(text, out, at(s.from), at(s.to), { ...(isNum(s.weight) ? { weight: Math.round(between(s.weight, 1, 1000, REGULAR)) } : {}), ...(s.color ? { color: color(s.color, ''), ...refOf(s) } : {}), ...(s.underline === true ? { underline: true } : {}), ...(s.strike === true ? { strike: true } : {}) })
   return out
 }
 export const MIN_LINE = 0.5, MAX_LINE = 10, MIN_SPACING = -1, MAX_SPACING = 10
@@ -283,7 +337,7 @@ const bindOf = (v: unknown): Bind | undefined =>
 const TYPE_FIELDS = new Set([
   'shape', 'radius', 'fill', 'stroke', 'strokeWidth', 'dash', 'text', 'fontSize', 'color', 'align', 'bold', 'weight', 'lineHeight', 'letterSpacing', 'spans', 'font', 'points',
   'a', 'b', 'aBind', 'bBind', 'startArrow', 'endArrow', 'route', 'bend', 'via', 'closed', 'src', 'kind', 'title', 'content', 'flipX', 'flipY',
-  'radii', 'gradient', 'strokeAlign', 'subpaths', 'mask', 'layout'
+  'radii', 'gradient', 'strokeAlign', 'strokeWidths', 'strokes', 'subpaths', 'mask', 'layout', 'theme', 'clip', 'fit', 'crop'
 ])
 
 /**
@@ -297,7 +351,7 @@ function readElement(e: unknown): El | null {
   const rest = Object.fromEntries(Object.entries(e).filter(([k]) => !TYPE_FIELDS.has(k)))
   const base = {
     ...rest, name: str(e.name) || undefined, groupId: str(e.groupId) || undefined,
-    frameId: str(e.frameId) || undefined, source: str(e.source) || undefined, overrides: readOverrides(e.overrides),
+    frameId: str(e.frameId) || undefined, refs: refsOf(e.refs), source: str(e.source) || undefined, overrides: readOverrides(e.overrides),
     effects: effectsOf(e.effects), blend: e.blend === 'normal' ? undefined : BLENDS.find((b) => b === e.blend),
     opacity: Math.min(1, atLeast(e.opacity, 0, 1)), locked: e.locked === true || undefined, hidden: e.hidden === true || undefined,
     // It belongs to a folder. Without one it would do nothing, and come to life when put into some folder later.
@@ -307,10 +361,10 @@ function readElement(e: unknown): El | null {
   if (Math.abs(base.rotation) > 1e6) base.rotation %= 360
   switch (e.type) {
     case 'shape':
-      return { ...base, type: 'shape', shape: oneOf(e.shape, SHAPES, 'rect'), fill: color(e.fill, '#ffffff'), ...strokeOf(e), dash: dashOf(e), radius: atLeast(e.radius, 0, 0), radii: radiiOf(e), ...paintOf(e), ...textOf(e, 'center'), ...flipOf(e) }
+      return { ...base, type: 'shape', shape: oneOf(e.shape, SHAPES, 'rect'), fill: color(e.fill, '#ffffff'), ...strokeOf(e), dash: dashOf(e), radius: atLeast(e.radius, 0, 0), radii: radiiOf(e), ...paintOf(e), ...(e.shape === 'rect' ? { strokeWidths: sidesOf(e) } : {}), ...textOf(e, 'center'), ...flipOf(e) }
     case 'sticky': return { ...base, type: 'sticky', fill: color(e.fill, '#ffe58a'), ...textOf(e, 'left') }
     case 'text': return { ...base, type: 'text', ...textOf(e, 'left') }
-    case 'frame': return { ...base, type: 'frame', fill: color(e.fill, '#ffffff'), gradient: gradientOf(e.gradient), radius: radiusOf(e), radii: radiiOf(e), layout: readLayout(e.layout) }
+    case 'frame': return { ...base, type: 'frame', fill: color(e.fill, '#ffffff'), stroke: color(e.stroke, FRAME_LINE.stroke), strokeWidth: atLeast(e.strokeWidth, 0, FRAME_LINE.strokeWidth), dash: dashOf(e), ...paintOf(e), strokeWidths: sidesOf(e), radius: radiusOf(e), radii: radiiOf(e), layout: readLayout(e.layout), theme: e.theme === 'light' || e.theme === 'dark' ? e.theme : undefined, clip: e.clip === true || undefined }
     case 'draw': {
       const all: unknown = e.points
       if (!Array.isArray(all) || !all.length || !all.every((p) => Array.isArray(p) && isNum(p[0]) && isNum(p[1]))) return null
@@ -342,7 +396,7 @@ function readElement(e: unknown): El | null {
       const fit = fitPath(path, pathPoints(path)), off = (p: number, q: number, size: number) => Math.abs(p - q) > Math.max(0.02, size * 1e-3)
       return off(fit.x, path.x, path.w) || off(fit.y, path.y, path.h) || off(fit.w, path.w, path.w) || off(fit.h, path.h, path.h) ? fit : path
     }
-    case 'image': return typeof e.src === 'string' ? { ...base, type: 'image', src: e.src, radius: radiusOf(e), radii: radiiOf(e), ...flipOf(e) } : null
+    case 'image': return typeof e.src === 'string' ? { ...base, type: 'image', src: e.src, ...cropOf(e), radius: radiusOf(e), radii: radiiOf(e), ...flipOf(e) } : null
     case 'doc':
       return typeof e.content === 'string' && (e.kind === 'markdown' || e.kind === 'html') ? { ...base, type: 'doc', kind: e.kind, title: str(e.title), content: e.content } : null
     default: return null
@@ -356,7 +410,7 @@ const MAX_DEPTH = 100
 function readGroups(list: unknown, els: El[]): { elements: El[]; groups: Group[] } {
   const byId = new Map<string, Group>()
   for (const g of Array.isArray(list) ? list : [])
-    if (isObj(g) && str(g.id) && !byId.has(g.id as string)) byId.set(g.id as string, { ...g, id: g.id as string, name: str(g.name).trim() || 'Group', parentId: str(g.parentId) || undefined, component: g.component === true || undefined, instance: str(g.instance) || undefined, source: str(g.source) || undefined })
+    if (isObj(g) && str(g.id) && !byId.has(g.id as string)) byId.set(g.id as string, { ...g, id: g.id as string, name: str(g.name).trim() || 'Group', parentId: str(g.parentId) || undefined, component: g.component === true || undefined, variants: g.variants === true || undefined, instance: str(g.instance) || undefined, source: str(g.source) || undefined })
   for (const { groupId: id } of els) if (id && !byId.has(id)) byId.set(id, { id, name: 'Group' })
   for (const g of byId.values()) if (g.parentId && !byId.has(g.parentId)) g.parentId = undefined
 
@@ -409,15 +463,16 @@ function readElements(list: unknown): El[] {
   return resolveBindings(linked.map((e) => (e.type === 'line' ? { ...e, aBind: target(e.aBind), bBind: target(e.bBind) } : e)))
 }
 
-export function parseBoard(text: string): { elements: El[]; groups: Group[]; background: string } {
+export function parseBoard(text: string): { elements: El[]; groups: Group[]; background: string; colors: BoardColor[] } {
   // Trimming also removes a byte order mark, which JSON.parse rejects.
   const json = text.trim()
-  if (!json) return { elements: [], groups: [], background: BACKGROUND }
+  if (!json) return { elements: [], groups: [], background: BACKGROUND, colors: [] }
   let data: unknown
   try { data = JSON.parse(json) } catch { throw new Error('This board file is damaged or incomplete.') }
   if (!isObj(data) || data.type !== 'canvas-board' || !Array.isArray(data.elements)) throw new Error('This is not a Canvas board file.')
   if (data.version !== 1) throw new Error(`This board uses format version ${data.version}, which this app cannot read.`)
-  return { ...readContent(data.elements, data.groups), background: color(data.background, BACKGROUND) }
+  const colors = readColors(data.colors), { elements, groups } = readContent(data.elements, data.groups)
+  return { elements: shaded(lit(elements, colors), colors), groups, background: color(data.background, BACKGROUND), colors }
 }
 
 export function elementLabel(e: El): string {

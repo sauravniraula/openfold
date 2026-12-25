@@ -1,5 +1,7 @@
-import { useLayoutEffect, useRef, useState, type RefObject } from 'react'
+import { Plus } from 'lucide-react'
+import { createContext, useContext, useLayoutEffect, useRef, useState, type RefObject } from 'react'
 import { flushSync } from 'react-dom'
+import type { BoardColor } from './colors'
 import { byPointer } from './Toolbar'
 
 const SWATCHES = [['#1f2430', 'Ink'], ['#ffffff', 'White'], ['#dbe7ff', 'Light blue'], ['#2f5bea', 'Blue'], ['#d8f3e3', 'Light green'], ['#1e9e62', 'Green'], ['#ffe58a', 'Yellow'], ['#e58a00', 'Orange'], ['#ffd9d6', 'Light red'], ['#d93a34', 'Red'], ['#ead9ff', 'Light purple'], ['#7c3aed', 'Purple']]
@@ -7,8 +9,11 @@ const round = (v: number) => Math.round(v * 100) / 100
 /** The value every item shares, or null when they differ. */
 export const same = <T,>(values: T[]): T | null => (values.length && values.every((v) => v === values[0]) ? values[0] : null)
 
+/** The named colours that colour fields offer. `add` names a colour and hands over its id. */
+export const Palette = createContext<{ colors: BoardColor[]; add: (color: string, use: (id: string) => void) => void } | null>(null)
+
 /** A text field that commits on Enter and blur and cancels on Escape. `value` is null when the selection has mixed values. */
-function Field({ value, name, onCommit, onStep, ...rest }: { value: string | null; name: string; onCommit: (text: string) => void; onStep?: (by: number, draft: string | null) => void } & Pick<React.ComponentProps<'input'>, 'inputMode' | 'disabled'>) {
+export function Field({ value, name, onCommit, onStep, ...rest }: { value: string | null; name: string; onCommit: (text: string) => void; onStep?: (by: number, draft: string | null) => void } & Pick<React.ComponentProps<'input'>, 'inputMode' | 'disabled'>) {
   const [draft, setDraft] = useState<string | null>(null)
   const cancelled = useRef(false)
   return (
@@ -113,25 +118,31 @@ export function usePopup(open: boolean, setOpen: (open: boolean) => void, root: 
 /**
  * One row that shows a colour and opens a popover to change it.
  * `onPick` runs when the custom picker opens; `live` marks the stream of changes it then sends.
+ * `link` is the named colour the value is, and `ref` the one that was picked. `plain` leaves named colours out.
  */
-export function Color({ label, value, onChange, onPick, none }: { label: string; value: string | null; onChange: (v: string, live?: boolean) => void; onPick: () => void; none?: boolean }) {
+export function Color({ label, title = label, value, link, onChange, onPick, none, plain }: { label: string; title?: string; value: string | null; link?: string | null; onChange: (v: string, live?: boolean, ref?: string) => void; onPick: () => void; none?: boolean; plain?: boolean }) {
+  const palette = useContext(Palette), named = plain || !palette ? undefined : palette, linked = named?.colors.find((c) => c.id === link)
   const [open, setOpen] = useState(false)
   const root = useRef<HTMLDivElement>(null), trigger = useRef<HTMLButtonElement>(null), popup = useRef<HTMLDivElement>(null)
-  const current = value?.toLowerCase(), shown = value === null ? 'Mixed' : current === 'none' ? 'None' : current
+  const current = value?.toLowerCase(), shown = value === null ? 'Mixed' : linked ? linked.name : current === 'none' ? 'None' : current
   const swatches = () => [...popup.current!.querySelectorAll<HTMLElement>('.swatches .swatch')]
   usePopup(open, setOpen, root, trigger, popup, () => { if (!byPointer()) (popup.current!.querySelector<HTMLElement>('[aria-pressed=true]') ?? swatches()[0]).focus() })
   const swatch = (c: string, title: string, name: string) => (
-    <button key={c} className={`swatch ${c === 'none' ? 'none' : ''}`} style={c === 'none' ? undefined : { background: c }} title={title} aria-label={name} aria-pressed={current === c} onClick={() => { if (current !== c) onChange(c) }} />
+    <button key={c} className={`swatch ${c === 'none' ? 'none' : ''}`} style={c === 'none' ? undefined : { background: c }} title={title} aria-label={name} aria-pressed={current === c && !linked} onClick={() => { if (current !== c || linked) onChange(c) }} />
   )
   return (
     <div className="color" role="group" aria-label={label} ref={root} onBlur={(e) => { if (e.relatedTarget && !e.currentTarget.contains(e.relatedTarget)) setOpen(false) }}>
-      <h3>{label}</h3>
+      <h3>{title}</h3>
       <button ref={trigger} className="color-value" aria-label={`${label} color: ${shown}`} aria-haspopup="dialog" aria-expanded={open} onClick={() => setOpen(!open)}>
         <span className={`swatch ${value === null ? 'mixed' : current === 'none' ? 'none' : ''}`} style={value === null || current === 'none' ? undefined : { background: value }} />
-        <span className="grow">{shown}</span>
+        <span className="grow" title={linked && value !== null ? `${linked.name}, ${current}` : undefined}>{shown}</span>
       </button>
       {open && (
         <div className="popup color-popup" role="dialog" aria-label={`${label} color`} ref={popup}>
+          {named && (named.colors.length > 0 || (value !== null && value !== 'none')) && <div className="named-colors" role="group" aria-label="Board colors">
+            {named.colors.map((c) => <button key={c.id} className="swatch" style={{ background: c.light }} title={c.name} aria-label={`${label} ${c.name}`} aria-pressed={c === linked} onClick={() => { if (c !== linked) onChange(c.light, false, c.id) }} />)}
+            {!linked && value !== null && value !== 'none' && <button className="swatch add" title="Name this color" aria-label={`Name ${label.toLowerCase()} color`} onClick={() => named.add(value, (id) => onChange(value, false, id))}><Plus size={14} /></button>}
+          </div>}
           {/* Columns pair a light colour with its strong one. */}
           <div
             className="swatches"
@@ -145,7 +156,7 @@ export function Color({ label, value, onChange, onPick, none }: { label: string;
           >{SWATCHES.map(([c, title]) => swatch(c, title, `${label} ${c}`))}</div>
           <div className="color-custom">
             {HAS_PICKER && <input type="color" aria-label={`${label} custom`} title="Custom color" value={/^#[0-9a-f]{6}$/i.test(value ?? '') ? value! : '#ffffff'} onClick={onPick} onChange={(e) => onChange(e.target.value, true)} />}
-            <label className="num"><span>Hex</span><Field name={`${label} hex`} value={value} onCommit={(s) => { const c = parseHex(s); if (c && c !== current) onChange(c) }} /></label>
+            <label className="num"><span>Hex</span><Field name={`${label} hex`} value={value} onCommit={(s) => { const c = parseHex(s); if (c && (c !== current || linked)) onChange(c) }} /></label>
             {none && swatch('none', 'None', `${label} none`)}
           </div>
         </div>

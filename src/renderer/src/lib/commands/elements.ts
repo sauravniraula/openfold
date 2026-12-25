@@ -2,11 +2,13 @@ import type { Board, Style } from '../../canvas/board'
 import { flip } from '../../canvas/arrange'
 import { makeDoc } from '../../canvas/CanvasView'
 import { ANCHORS, bendPoint, bendTo, bindPoint, bounds, boxFromPoints, center, fitRings, lineWith, pathRings, resolveBindings, withRoute } from '../../canvas/geometry'
-import { BLENDS, BOLD, EFFECTS, isBold, MAX_LINE, MAX_PATH_POINTS, MAX_SPACING, MAX_SUBPATH_POINTS, MAX_SUBPATHS, MIN_LINE, MIN_SPACING, readFont, REGULAR, SHAPES, uid, weightOf, type Blend, type Corners, type Effect, type Gradient, type Bind, type Box, type Dash, type DrawEl, type El, type LineEl, type PathEl, type PathPt, type Pt, type ShapeEl, type ShapeKind, type TextEl } from '../../canvas/model'
+import { BLENDS, BOLD, EFFECTS, FRAME_LINE, isBold, MAX_LINE, MAX_PATH_POINTS, MAX_SPACING, MAX_STROKE, MAX_STROKES, MAX_SUBPATH_POINTS, MAX_SUBPATHS, MIN_LINE, MIN_SPACING, readFont, REGULAR, SHAPES, uid, weightOf, type Blend, type Corners, type Effect, type Gradient, type Stroke, type Bind, type Box, type Dash, type DrawEl, type El, type LineEl, type PathEl, type PathPt, type Pt, type ShapeEl, type ShapeKind, type TextEl } from '../../canvas/model'
 import { hasCorners, textArea } from '../../canvas/outline'
 import { penStyle, togglePoint } from '../../canvas/pen'
 import { GRID, snapMove } from '../../canvas/snap'
 import { fitText, LINE_HEIGHT, refit, REFLOWS, restyle, TEXT_PAD, textBox } from '../../canvas/svg'
+import { colored, type BoardColor, type Refs } from '../../canvas/colors'
+import { cropFor, fitOf, onPicture, type Fit } from '../../canvas/images'
 import { MAX_SPANS, pieces, shiftSpans, type Span } from '../../canvas/text'
 import { base64 } from '../export'
 import { knownFont, useFonts } from '../fonts'
@@ -33,19 +35,20 @@ export interface End { x?: number; y?: number; element?: string; side?: string }
 /** A point of a drawing, `[x, y, pressure?]`, or of a path: a corner `[x, y]`, or an object when the line curves there. */
 type Point = number[] | { x: number; y: number; in?: Pt; out?: Pt; smooth?: boolean }
 type Route = 'straight' | 'curve' | 'elbow'
-interface TextRun { text: string; font_weight?: number; text_color?: string; underline?: boolean; strikethrough?: boolean }
+interface TextRun { text: string; font_weight?: number; text_color?: string; ref?: string; underline?: boolean; strikethrough?: boolean }
 export interface Fields extends LinkFields {
+  clip_content?: boolean; image_fit?: Fit; crop?: { x: number; y: number; width: number; height: number }; theme?: 'light' | 'dark' | 'inherit'; /** Which named colours were given, once `withColors` has looked them up. */ refs?: Refs
   name?: string; x?: number; y?: number; width?: number; height?: number; rotation?: number; opacity?: number; locked?: boolean; hidden?: boolean
   text?: string; text_runs?: TextRun[]; font_size?: number; text_color?: string; text_align?: 'left' | 'center' | 'right'; bold?: boolean; font_weight?: number; line_height?: number; letter_spacing?: number; font?: string
-  fill?: string; stroke?: string; stroke_width?: number; dash?: Dash; radius?: number; corner_radii?: number[]; stroke_align?: 'inside' | 'center' | 'outside'
-  gradient?: { type?: Gradient['type']; angle?: number; stops: { at: number; color: string }[] }; blend?: Blend
-  effects?: { type: string; x?: number; y?: number; blur?: number; spread?: number; color?: string; opacity?: number }[]; flip?: 'none' | 'horizontal' | 'vertical' | 'both'
+  fill?: string; stroke?: string; stroke_width?: number; stroke_widths?: number[]; strokes?: { color: string; ref?: string; width: number; dash?: 'solid' | 'dashed' | 'dotted'; align?: 'inside' | 'center' | 'outside' }[]; dash?: Dash; radius?: number; corner_radii?: number[]; stroke_align?: 'inside' | 'center' | 'outside'
+  gradient?: { type?: Gradient['type']; angle?: number; stops: { at: number; color: string; ref?: string }[] }; blend?: Blend
+  effects?: { type: string; x?: number; y?: number; blur?: number; spread?: number; color?: string; ref?: string; opacity?: number }[]; flip?: 'none' | 'horizontal' | 'vertical' | 'both'
   points?: Point[]; subpaths?: Point[][]; closed?: boolean; from?: End; to?: End; arrows?: 'none' | 'start' | 'end' | 'both'; route?: Route; bend?: Pt
   content?: string; src?: string; path?: string
 }
 export interface NewElement extends Fields { type: string; ref?: string }
 
-export const color = (description: string) => text(description, { pattern: '^(#[0-9a-fA-F]{3,8}|[a-zA-Z]{3,20}|(rgb|hsl)a?\\([-0-9.,%/ ]+\\))$' })
+export const color = (description: string) => text(description, { pattern: '^(#[0-9a-fA-F]{3,8}|[a-zA-Z]{3,20}|(rgb|hsl)a?\\([-0-9.,%/ ]+\\)|\\$.{1,200})$' })
 const end = (which: string) => object({
   element: text('Id (or ref) of the element to attach to. The connector then follows it. Not a line, arrow or drawing.'),
   side: choice('Side of that element. Left out, the closest sides are chosen now.', Object.keys(SIDES)),
@@ -82,10 +85,14 @@ export const FIELDS: Record<string, Schema> = {
   line_height: number('Distance of the lines as a multiple of font_size. 1.35 when new.', MIN_LINE, MAX_LINE),
   letter_spacing: number('Space added between characters as a share of font_size, such as -0.02 for tight headings. 0 when new.', MIN_SPACING, MAX_SPACING), font: text('Font family of the text, such as "Georgia". list_fonts has the names, change_fonts adds more. Empty for the usual font.'),
   fill: color('Fill color of a shape, path, sticky or frame, such as "#dbe7ff". Shapes and paths also accept "none". A path only shows it while closed.'),
-  stroke: color('Color of an outline, line, path or drawing.'), stroke_width: number('In board units. 0 removes the outline of a shape or closed path; anything else is at least 0.5.', 0, 1000),
+  stroke: color('Color of an outline, line, path or drawing.'), stroke_width: number('In board units. 0 removes the outline of a shape, closed path or frame; anything else is at least 0.5.', 0, 1000),
   dash: choice('Line style of shapes, paths, lines and arrows.', ['solid', 'dashed', 'dotted']), radius: number('Corner radius in board units, of a rectangle, frame, image, path or any shape with straight sides. A rectangle has 6 when new; use 24 for a rounded one like in the toolbar.', 0),
   corner_radii: list('A radius for each corner of a rectangle, frame or image: top left, top right, bottom right, bottom left. Setting radius makes them equal again.', number('Radius.', 0), 4, 4),
-  stroke_align: choice('Which side of its outline the stroke of a shape or closed path is on. center when new.', ['inside', 'center', 'outside']),
+  stroke_align: choice('Which side of its outline the stroke of a shape, closed path or frame is on. center when new.', ['inside', 'center', 'outside']),
+  stroke_widths: list('A stroke width for each side of a rectangle or frame: top, right, bottom, left. [0, 0, 1, 0] is a divider at the bottom. Setting stroke_width makes them equal again.', number('Width.', 0, MAX_STROKE), 4, 4),
+  strokes: list('More strokes on the outline of a shape, closed path or frame, replacing all there are. Each lies beneath stroke and those before it, so it shows where it is wider, such as a focus ring around a border. An empty list removes them.', object({
+    color: color('Color.'), width: number('Width.', 0, MAX_STROKE), dash: choice('solid when left out.', ['solid', 'dashed', 'dotted']), align: choice('center when left out.', ['inside', 'center', 'outside'])
+  }, ['color', 'width']), 0, MAX_STROKES),
   gradient: object({
     type: choice('linear when left out.', ['linear', 'radial']), angle: number('For linear, as in CSS: 0 goes up, 90 to the right, 180 (default) down.'),
     stops: list('Colors along the gradient.', object({ at: number('From 0 to 1.', 0, 1), color: color('Color.') }, ['at', 'color']), 2, 16)
@@ -106,30 +113,39 @@ export const FIELDS: Record<string, Schema> = {
   content: text('Source of a markdown or html card.'),
   src: text('Image as a data URL, such as "data:image/png;base64,...".', { pattern: '^data:image/[a-zA-Z0-9.+-]+[;,]' }),
   path: absolutePath('File to copy in: an image, or the content of a markdown or html card.'),
+  clip_content: flag('Whether a frame shows what is on it only inside its outline.'),
+  image_fit: choice('How a picture lies in its box. stretch (when new) ignores its proportions. fill keeps them and cuts off what sticks out, fit keeps them and leaves space. crop shows one part; without crop it starts with the same as fill, and read_elements then gives you the numbers to change.', ['stretch', 'fill', 'fit', 'crop']),
+  crop: object({ x: number('Left.', 0, 1), y: number('Top.', 0, 1), width: number('Width.', 0.001, 1), height: number('Height.', 0.001, 1) }, ['x', 'y', 'width', 'height'], 'The part of a picture that fills its box, as shares of the size of the picture from 0 to 1. The stored picture stays whole. Keep width and height in the same ratio to move or zoom without distorting.'),
+  theme: choice('Which values board colors have on a frame: light, dark, or inherit (when new) for those of the frame around it.', ['light', 'dark', 'inherit']),
   ...LINK_FIELDS
 }
 
 const COMMON = ['name', 'opacity', 'blend', 'locked', 'hidden'], BOX = ['x', 'y', 'width', 'height', 'rotation', 'in_frame']
 const TEXT = ['text', 'text_runs', 'font_size', 'text_color', 'text_align', 'bold', 'font_weight', 'line_height', 'letter_spacing', 'font'], PAINT = ['stroke', 'stroke_width']
-const SHAPE = [...BOX, ...TEXT, 'fill', 'gradient', ...PAINT, 'stroke_align', 'dash', 'flip', 'effects'], LINE = ['from', 'to', 'arrows', 'route', 'bend', ...PAINT, 'dash', 'effects'], CARD = [...BOX, 'content', 'path']
+const SHAPE = [...BOX, ...TEXT, 'fill', 'gradient', ...PAINT, 'stroke_align', 'strokes', 'dash', 'flip', 'effects'], LINE = ['from', 'to', 'arrows', 'route', 'bend', ...PAINT, 'dash', 'effects'], CARD = [...BOX, 'content', 'path']
 const ACCEPTS: Record<string, string[]> = {
-  ...Object.fromEntries(Object.keys(SHAPE_OF).map((name) => [name, hasCorners(SHAPE_OF[name]) ? [...SHAPE, 'radius'] : SHAPE])), rectangle: [...SHAPE, 'radius', 'corner_radii'],
-  sticky: [...BOX, ...TEXT, 'fill', 'effects'], text: [...BOX, ...TEXT, 'effects'], frame: [...BOX, 'layout', 'fill', 'gradient', 'radius', 'corner_radii', 'effects'], drawing: [...BOX, 'points', ...PAINT, 'effects'],
-  path: [...BOX, 'points', 'subpaths', 'closed', 'fill', 'gradient', ...PAINT, 'stroke_align', 'dash', 'radius', 'effects'], line: LINE, arrow: LINE, image: [...BOX, 'src', 'path', 'flip', 'radius', 'corner_radii', 'effects'], markdown: CARD, html: CARD
+  ...Object.fromEntries(Object.keys(SHAPE_OF).map((name) => [name, hasCorners(SHAPE_OF[name]) ? [...SHAPE, 'radius'] : SHAPE])), rectangle: [...SHAPE, 'stroke_widths', 'radius', 'corner_radii'],
+  sticky: [...BOX, ...TEXT, 'fill', 'effects'], text: [...BOX, ...TEXT, 'effects'], frame: [...BOX, 'layout', 'theme', 'clip_content', 'fill', 'gradient', ...PAINT, 'stroke_align', 'stroke_widths', 'strokes', 'dash', 'radius', 'corner_radii', 'effects'], drawing: [...BOX, 'points', ...PAINT, 'effects'],
+  path: [...BOX, 'points', 'subpaths', 'closed', 'fill', 'gradient', ...PAINT, 'stroke_align', 'strokes', 'dash', 'radius', 'effects'], line: LINE, arrow: LINE, image: [...BOX, 'src', 'path', 'image_fit', 'crop', 'flip', 'radius', 'corner_radii', 'effects'], markdown: CARD, html: CARD
 }
 
 const at2 = (at: string, field: string) => (at ? `${at}.${field}` : field)
 /** Refuses fields the type does not have, and colors the screen and the exporter would not both understand. */
 export function checkFields(type: string, f: Fields, at: string) {
   for (const k of Object.keys(f)) {
-    if (k === 'type' || k === 'ref' || k === 'ids' || COMMON.includes(k) || ACCEPTS[type].includes(k)) continue
+    if (k === 'type' || k === 'ref' || k === 'refs' || k === 'ids' || COMMON.includes(k) || ACCEPTS[type].includes(k)) continue
     const hint = LINE === ACCEPTS[type] && BOX.includes(k) ? ' Use from and to, or transform_elements.' : type === 'drawing' && k === 'closed' ? ' Use arrange_elements with close_shape to turn it into a closed path.' : ''
     throw new Error(`${at2(at, k)} does not apply to type ${type}.${hint} It accepts: ${[...COMMON, ...ACCEPTS[type]].join(', ')}.`)
   }
+  // Names of board colors are looked up by `withColors`.
+  const checkColor = (v: string, at: string, none?: boolean) => { if (!v.startsWith('$')) checkPlain(v, at, none) }
   for (const k of ['fill', 'stroke', 'text_color'] as const) if (f[k] !== undefined) checkColor(f[k], at2(at, k), k === 'fill' && (type in SHAPE_OF || type === 'path'))
   f.text_runs?.forEach((s, i) => { if (s.text_color !== undefined) checkColor(s.text_color, `${at2(at, 'text_runs')}[${i}].text_color`) })
   f.gradient?.stops.forEach((s, i) => checkColor(s.color, `${at2(at, 'gradient')}.stops[${i}].color`))
+  f.strokes?.forEach((s, i) => checkColor(s.color, `${at2(at, 'strokes')}[${i}].color`))
   f.effects?.forEach((e, i) => { if (e.color !== undefined) checkColor(e.color, `${at2(at, 'effects')}[${i}].color`) })
+  if (f.crop && f.image_fit && f.image_fit !== 'crop') throw new Error(`${at2(at, 'crop')} needs image_fit "crop", not "${f.image_fit}".`)
+  if (f.crop && (f.crop.x + f.crop.width > 1.0001 || f.crop.y + f.crop.height > 1.0001)) throw new Error(`${at2(at, 'crop')} reaches past the picture: x + width and y + height are at most 1.`)
   if (f.src !== undefined && f.path !== undefined) throw new Error(`${at}: give either src or path, not both.`)
   if (f.content !== undefined && f.path !== undefined) throw new Error(`${at}: give either content or path, not both.`)
   const path = type === 'path', corner = (p: Point) => !Array.isArray(p) && !p.in && !p.out
@@ -150,9 +166,35 @@ export function checkFields(type: string, f: Fields, at: string) {
   const { w, h } = boxFromPoints(f.points.flatMap((p) => (Array.isArray(p) ? [{ x: p[0], y: p[1] }] : [p, ...(p.in ? [p.in] : []), ...(p.out ? [p.out] : [])])))
   if (!w && !h) throw new Error(`${at2(at, 'points')} are all at the same place, so nothing would show.`)
 }
+const checkPlain = (v: string, at: string, none?: boolean) => checkColor(v, at, none)
 export function checkColor(v: string, at: string, none = false) {
   if (none && v === 'none') return
   if (/^(inherit|initial|unset|revert|currentcolor)$/i.test(v) || !CSS.supports('color', v)) throw new Error(`${at} is "${v}", which is not a color. Use a form like "#2f5bea"${none ? ', or "none"' : ''}.`)
+}
+
+/** Looks up a color given as "$Name". */
+export function namedColor(colors: BoardColor[], v: string, at: string): { color: string; ref?: string } {
+  if (!v.startsWith('$')) return { color: v }
+  const c = colors.find((c) => c.name.toLowerCase() === v.slice(1).trim().toLowerCase())
+  if (!c) throw new Error(`${at}: this board has no color named "${v.slice(1)}". ${colors.length ? `It has: ${colors.slice(0, 40).map((c) => c.name).join(', ')}.` : 'change_colors adds one.'}`)
+  return { color: c.light, ref: c.id }
+}
+/** Replaces "$Name" by the color with that name, wherever a color can be. */
+export function withColors<F extends Fields>(colors: BoardColor[], f: F, at: string): F {
+  const n: Fields = { ...f }, refs: Refs = {}, find = (v: string, field: string) => namedColor(colors, v, at2(at, field))
+  for (const [k, slot] of [['fill', 'fill'], ['stroke', 'stroke'], ['text_color', 'color']] as const) {
+    const v = f[k]
+    if (v === undefined) continue
+    const { color, ref } = find(v, k)
+    n[k] = color
+    if (ref) refs[slot] = ref
+  }
+  const each = <T extends { color?: string }>(list: T[], field: string) => list.map((x, i) => (x.color === undefined ? x : { ...x, ...find(x.color, `${field}[${i}].color`) }))
+  if (f.gradient) n.gradient = { ...f.gradient, stops: each(f.gradient.stops, 'gradient.stops') }
+  if (f.effects) n.effects = each(f.effects, 'effects')
+  if (f.strokes) n.strokes = each(f.strokes, 'strokes')
+  if (f.text_runs) n.text_runs = f.text_runs.map((x, i) => { if (x.text_color === undefined) return x; const { color, ref } = find(x.text_color, `text_runs[${i}].text_color`); return { ...x, text_color: color, ref } })
+  return { ...n, refs } as F
 }
 
 type Find = (id: string) => El | undefined
@@ -258,28 +300,36 @@ export function change(e: El, f: Fields, at: string, find: Find): El {
   if (f.letter_spacing !== undefined) n.letterSpacing = f.letter_spacing || undefined
   if (f.font !== undefined) n.font = fontFor(f.font, at)
   put('fill', f.fill); put('stroke', f.stroke); put('dash', f.dash); put('radius', f.radius)
+  for (const [k, given] of [['fill', f.fill], ['stroke', f.stroke], ['color', f.text_color]] as const) if (given !== undefined) n.refs = colored(n as unknown as El, k, given, f.refs?.[k]).refs
+  if (f.clip_content !== undefined) n.clip = f.clip_content || undefined
+  if (f.image_fit && f.image_fit !== 'crop') Object.assign(n, { fit: f.image_fit === 'stretch' ? undefined : f.image_fit, crop: undefined })
+  if (f.crop) Object.assign(n, { fit: undefined, crop: onPicture({ x: f.crop.x, y: f.crop.y, w: f.crop.width, h: f.crop.height }) })
+  if (f.theme) n.theme = f.theme === 'inherit' ? undefined : f.theme
   if (f.radius !== undefined && n.radii) n.radii = undefined
   if (f.corner_radii) n.radii = f.corner_radii as Corners
   if (f.stroke_align) n.strokeAlign = f.stroke_align === 'center' ? undefined : f.stroke_align
   if (f.gradient) n.gradient = { type: f.gradient.type ?? 'linear', angle: f.gradient.angle ?? 180, stops: f.gradient.stops.toSorted((a, b) => a.at - b.at) }
   else if (f.fill !== undefined && n.gradient) n.gradient = undefined
+  if (f.stroke_width !== undefined && n.strokeWidths) n.strokeWidths = undefined
+  if (f.strokes) n.strokes = f.strokes.length ? f.strokes.map((s): Stroke => ({ color: s.color, ...(s.ref ? { ref: s.ref } : {}), width: s.width, dash: s.dash ?? 'solid', align: s.align === 'inside' || s.align === 'outside' ? s.align : undefined })) : undefined
   if (f.blend) n.blend = f.blend === 'normal' ? undefined : f.blend
   if (f.effects) n.effects = f.effects.length ? f.effects.map((v): Effect => {
     const type = v.type.replace('_', '-') as Effect['type'], blur = v.blur ?? (type === 'background-blur' ? 16 : 8)
-    return type === 'layer-blur' || type === 'background-blur' ? { type, blur } : { type, x: v.x ?? 0, y: v.y ?? 4, blur, spread: v.spread ?? 0, color: v.color ?? '#000000', opacity: v.opacity ?? 0.25 }
+    return type === 'layer-blur' || type === 'background-blur' ? { type, blur } : { type, x: v.x ?? 0, y: v.y ?? 4, blur, spread: v.spread ?? 0, color: v.color ?? '#000000', opacity: v.opacity ?? 0.25, ...(v.ref ? { ref: v.ref } : {}) }
   }) : undefined
   const words = f.text_runs ? f.text_runs.map((r) => r.text).join('') : f.text
   if (f.text_runs) {
     let at = 0
     const spans = f.text_runs.flatMap((r): Span[] => {
-      const from = at, look = { ...(r.font_weight ? { weight: Math.round(r.font_weight) } : {}), ...(r.text_color ? { color: r.text_color } : {}), ...(r.underline ? { underline: true as const } : {}), ...(r.strikethrough ? { strike: true as const } : {}) }
+      const from = at, look = { ...(r.font_weight ? { weight: Math.round(r.font_weight) } : {}), ...(r.text_color ? { color: r.text_color, ...(r.ref ? { ref: r.ref } : {}) } : {}), ...(r.underline ? { underline: true as const } : {}), ...(r.strikethrough ? { strike: true as const } : {}) }
       return (at += r.text.length) > from && Object.keys(look).length ? [{ from, to: at, ...look }] : []
     })
     n.spans = spans.length ? spans : undefined
   } else if (f.text !== undefined && 'text' in e && e.spans) n.spans = shiftSpans(e.spans, e.text, f.text)
   put('text', words); put('fontSize', f.font_size); put('color', f.text_color); put('align', f.text_align)
   put('content', f.content); put('src', f.src)
-  if (f.stroke_width !== undefined) n.strokeWidth = e.type === 'shape' || (e.type === 'path' && (f.closed ?? e.closed)) ? f.stroke_width : Math.max(THINNEST, f.stroke_width)
+  if (f.stroke_width !== undefined) n.strokeWidth = e.type === 'shape' || e.type === 'frame' || (e.type === 'path' && (f.closed ?? e.closed)) ? f.stroke_width : Math.max(THINNEST, f.stroke_width)
+  if (f.stroke_widths) Object.assign(n, { strokeWidths: f.stroke_widths, strokeWidth: Math.max(...f.stroke_widths) })
   if (e.type === 'path') { const { x, y, w, h, points, subpaths, closed } = reshape(e, f); Object.assign(n, { x, y, w, h, points, closed, ...(subpaths || e.subpaths ? { subpaths } : {}) }) }
   else if (f.points && !(e.type === 'draw' && sameStroke(e, f.points as number[][]))) {
     const all = f.points as number[][], b = boxFromPoints(all.map(([x, y]) => ({ x, y }))), w = Math.max(b.w, 0.01), h = Math.max(b.h, 0.01)
@@ -363,7 +413,7 @@ export function build(f: NewElement, got: Loaded, style: Style, at: string, find
   switch (f.type) {
     case 'sticky': el = { ...base, ...words, type: 'sticky', fill: '#ffe58a', align: 'left', w: 180, h: 180 }; break
     case 'text': need('text'); el = { ...base, ...words, type: 'text', fontSize: 20, align: 'left' }; break
-    case 'frame': el = { ...base, type: 'frame', fill: '#ffffff', w: 640, h: 420 }; break
+    case 'frame': el = { ...base, type: 'frame', fill: '#ffffff', ...FRAME_LINE, w: 640, h: 420 }; break
     case 'path': need('points'); el = { ...base, ...penStyle(style), type: 'path', points: [], closed: false }; break
     case 'drawing': need('points'); el = { ...base, type: 'draw', points: [], stroke: style.stroke, strokeWidth: Math.max(1, style.strokeWidth) * 1.5, opacity: style.opacity }; break
     case 'line': case 'arrow':
@@ -380,11 +430,12 @@ export function build(f: NewElement, got: Loaded, style: Style, at: string, find
     default: el = { ...base, ...style, ...words, type: 'shape', shape: SHAPE_OF[f.type], radius: f.type === 'rectangle' ? 6 : 0, align: 'center', w: 140, h: 100 }
   }
   el = change(el, fields, at, find)
+  if (el.type === 'image' && f.image_fit === 'crop' && !f.crop && got.size) el = { ...el, crop: cropFor(el, got.size) }
   const room = f.height === undefined ? textRoom(el) : null
   return room ? { ...el, h: Math.max(el.h, Math.ceil(room * (el.type === 'shape' ? SPARE[el.shape] : 1))) } : el
 }
 
-const r = (v: number) => Math.round(v * 100) / 100
+const r = (v: number) => Math.round(v * 100) / 100, share = (v: number) => Math.round(v * 1e5) / 1e5
 export const roundBox = (b: Box) => ({ x: r(b.x), y: r(b.y), width: r(b.w), height: r(b.h) })
 
 /** Where an element ended up, and whether its text still fits, which a caller without a screen cannot see. */
@@ -397,7 +448,9 @@ const PREVIEW = 160, FULL = 20_000, MANY = 500
 const clip = (s: string, max: number) => (s.length > max ? `${cut(s, 0, max)}…` : s)
 
 /** An element in the fields that create and update accept. The summary leaves out styling and long content; an element read `alone` has every point. */
-export function describe(e: El, z: number, full: boolean, alone = false): Record<string, unknown> {
+export function describe(e: El, z: number, full: boolean, alone = false, colors: BoardColor[] = []): Record<string, unknown> {
+  const name = (color: string, ref?: string) => { const c = ref && colors.find((c) => c.id === ref); return c ? `$${c.name}` : color }
+  const named = <T extends { color: string; ref?: string }>({ ref, ...x }: T) => ({ ...x, color: name(x.color, ref) })
   const point = (p: Pt, b?: Bind) => {
     const side = b && Object.keys(SIDES).find((k) => SIDES[k][0] === b.nx && SIDES[k][1] === b.ny)
     return { ...(b ? { element: b.id, ...(side ? { side } : {}) } : {}), x: r(p.x), y: r(p.y) }
@@ -405,22 +458,28 @@ export function describe(e: El, z: number, full: boolean, alone = false): Record
   const out: Record<string, unknown> = { ...placed(e), z, name: e.type === 'doc' ? e.title : e.name, folder: e.groupId, rotation: e.rotation ? r(e.rotation) : undefined, locked: e.locked, hidden: e.hidden, mask: e.mask, ...describeLinks(e) }
   if ('text' in e && e.text) out.text = full ? e.text : clip(e.text, PREVIEW)
   if ('text' in e && e.spans && full) {
-    out.text_runs = pieces(e.text, e.spans).map(({ from, to, look: l }) => ({ text: e.text.slice(from, to), ...(l.weight ? { font_weight: l.weight } : {}), ...(l.color ? { text_color: l.color } : {}), ...(l.underline ? { underline: true } : {}), ...(l.strike ? { strikethrough: true } : {}) }))
+    out.text_runs = pieces(e.text, e.spans).map(({ from, to, look: l }) => ({ text: e.text.slice(from, to), ...(l.weight ? { font_weight: l.weight } : {}), ...(l.color ? { text_color: name(l.color, l.ref) } : {}), ...(l.underline ? { underline: true } : {}), ...(l.strike ? { strikethrough: true } : {}) }))
   }
   if (e.type === 'line') Object.assign(out, { from: point(e.a, e.aBind), to: point(e.b, e.bBind), arrows: e.startArrow ? (e.endArrow ? 'both' : 'start') : e.endArrow ? 'end' : 'none', ...(e.route || full ? { route: e.route ?? 'straight' } : {}), ...(e.route === 'curve' ? { bend: point(bendPoint(e)) } : {}) })
   if (e.type === 'path') out.closed = e.closed
   if (e.type === 'doc') Object.assign(out, { content: clip(e.content, full ? FULL : PREVIEW), content_characters: e.content.length })
   if (full) {
     out.opacity = e.opacity
-    if ('fontSize' in e) Object.assign(out, { font_size: e.fontSize, text_color: e.color, text_align: e.align, bold: isBold(e), font_weight: weightOf(e), line_height: e.lineHeight ?? LINE_HEIGHT, letter_spacing: e.letterSpacing ?? 0, ...(e.font ? { font: e.font } : {}) })
-    if ('fill' in e) out.fill = e.fill
-    if ('stroke' in e) Object.assign(out, { stroke: e.stroke, stroke_width: e.strokeWidth })
+    if ('fontSize' in e) Object.assign(out, { font_size: e.fontSize, text_color: name(e.color, e.refs?.color), text_align: e.align, bold: isBold(e), font_weight: weightOf(e), line_height: e.lineHeight ?? LINE_HEIGHT, letter_spacing: e.letterSpacing ?? 0, ...(e.font ? { font: e.font } : {}) })
+    if (e.type === 'frame') Object.assign(out, { theme: e.theme, clip_content: e.clip })
+    if (e.type === 'image') Object.assign(out, { image_fit: fitOf(e), crop: e.crop && { x: share(e.crop.x), y: share(e.crop.y), width: share(e.crop.w), height: share(e.crop.h) } })
+    if ('fill' in e) out.fill = name(e.fill, e.refs?.fill)
+    if ('stroke' in e) Object.assign(out, { stroke: name(e.stroke, e.refs?.stroke), stroke_width: e.strokeWidth })
     if ('dash' in e) out.dash = e.dash
     if ('radii' in e && e.radii) out.corner_radii = e.radii
     else if (typeOf(e) === 'rectangle' || ('radius' in e && e.radius)) out.radius = (e as ShapeEl).radius
-    if ('gradient' in e) out.gradient = e.gradient
-    if (e.type === 'shape' || (e.type === 'path' && e.closed)) out.stroke_align = e.strokeAlign ?? 'center'
-    out.effects = e.effects?.map((v) => ({ ...v, type: v.type.replace('-', '_') }))
+    if ('gradient' in e) out.gradient = e.gradient && { ...e.gradient, stops: e.gradient.stops.map(named) }
+    if (e.type === 'shape' || e.type === 'frame' || (e.type === 'path' && e.closed)) {
+      out.stroke_align = e.strokeAlign ?? 'center'
+      out.strokes = e.strokes?.map((s) => ({ ...named(s), align: s.align ?? 'center' }))
+      if ('strokeWidths' in e) out.stroke_widths = e.strokeWidths
+    }
+    out.effects = e.effects?.map((v) => ({ ...('color' in v ? named(v) : v), type: v.type.replace('-', '_') }))
     out.blend = e.blend
     if (e.type === 'shape' || e.type === 'image') out.flip = e.flipX ? (e.flipY ? 'both' : 'horizontal') : e.flipY ? 'vertical' : 'none'
     if (e.type === 'path') {

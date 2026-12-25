@@ -1,8 +1,8 @@
 import { getStroke } from 'perfect-freehand'
 import { combine } from './boolean'
 import { flatten, pathLength, pathSegs, segsPath, type Seg } from './curves'
-import { arrowHeads, boxFromPoints, center, corners, lineSegs, outline, outlines, pathOutlines, resizeTo, rotate } from './geometry'
-import { weightOf, type Dash, type DrawEl, type El, type FrameEl, type Gradient, type ImageEl, type LineEl, type PathEl, type PathPt, type Pt, type Shadow, type ShapeEl, type TextEl, type TextStyle } from './model'
+import { arrowHeads, boxFromPoints, center, corners, lineSegs, outline, outlines, pathOutlines, resizeTo, rotate, strokeReach } from './geometry'
+import { weightOf, type Dash, type DrawEl, type El, type FrameEl, type Gradient, type ImageEl, type LineEl, type PathEl, type PathPt, type Pt, type Shadow, type Sides, type Stroke, type ShapeEl, type TextEl, type TextStyle } from './model'
 import { boxSegs, cornerRadii, isCurved, lidSegs, outlineSegs, roundSegs, shapePoints, textArea } from './outline'
 import { pieces, type SpanLook } from './text'
 
@@ -298,8 +298,13 @@ function gradientSvg(g: Gradient | undefined, w: number, h: number, id: string):
 }
 
 /** Paints a closed outline. `body` draws it with the attributes it gets, `d` is the same outline as path data. */
-function painted(e: ShapeEl | PathEl, key: string, length: number, body: (attrs: string) => string, d: () => string): string {
-  const defs = gradientSvg(e.gradient, e.w, e.h, `${key}-fill`), fill = e.gradient ? `url(#${key}-fill)` : esc(e.fill), dash = dashAttr(e.dash, e.strokeWidth, length, true)
+function painted(e: ShapeEl | PathEl | FrameEl, key: string, length: () => number, body: (attrs: string) => string, d: () => string): string {
+  const defs = gradientSvg(e.gradient, e.w, e.h, `${key}-fill`), fill = e.gradient ? `url(#${key}-fill)` : esc(e.fill), sides = 'strokeWidths' in e ? e.strokeWidths : undefined
+  if (sides || e.strokes) {
+    const own: Stroke = { color: e.stroke, width: e.strokeWidth, dash: e.dash, align: e.strokeAlign }
+    return `${defs}${body(`fill="${fill}" stroke="none"`)}${(e.strokes ?? []).map((s, i) => band(e, s, `${key}-s${i}`, length, body, d)).reverse().join('')}${sides ? sidesSvg(e as ShapeEl | FrameEl, sides) : band(e, own, `${key}-edge`, length, body, d)}`
+  }
+  const dash = dashAttr(e.dash, e.strokeWidth, e.dash === 'solid' ? 0 : length(), true)
   const stroke = (width: number) => `stroke="${esc(width ? e.stroke : 'none')}" stroke-width="${esc(width)}" stroke-linejoin="round"${dash}`
   if (!e.strokeAlign || !e.strokeWidth) return `${defs}${body(`fill="${fill}" ${stroke(e.strokeWidth)}`)}`
   // Twice as wide, with the half on the other side cut off.
@@ -309,9 +314,41 @@ function painted(e: ShapeEl | PathEl, key: string, length: number, body: (attrs:
     `${body(`fill="${fill}" stroke="none"`)}<g clip-path="url(#${id})">${body(`fill="none" ${wide}`)}</g>`
 }
 
+/** One stroke of several, by itself. */
+function band(e: El, s: Stroke, id: string, length: () => number, body: (attrs: string) => string, d: () => string): string {
+  if (!s.width) return ''
+  const line = (width: number) => body(`fill="none" stroke="${esc(s.color)}" stroke-width="${esc(width)}" stroke-linejoin="round"${dashAttr(s.dash, s.width, s.dash === 'solid' ? 0 : length(), true)}`)
+  if (!s.align) return line(s.width)
+  const m = s.width * 2 + 1
+  const kept = s.align === 'inside' ? body('') : `<path clip-rule="evenodd" d="M${n(-m)} ${n(-m)}H${n(e.w + m)}V${n(e.h + m)}H${n(-m)}Z${d()}"/>`
+  return `<clipPath id="${id}">${kept}</clipPath><g clip-path="url(#${id})">${line(s.width * 2)}</g>`
+}
+/** A stroke with another width on each side, as CSS draws borders: what is between an outer and an inner box. */
+function sidesSvg(e: ShapeEl | FrameEl, widths: Sides): string {
+  const out = widths.map((w) => (e.strokeAlign === 'outside' ? w : e.strokeAlign ? 0 : w / 2)), into = widths.map((w, i) => w - out[i]), radii = cornerRadii(e)
+  if (!widths.some((w) => w)) return ''
+  if (e.dash !== 'solid') {
+    // A dashed line down the middle of each side.
+    const mid = widths.map((_, i) => (into[i] - out[i]) / 2), ends = [[0, mid[0], e.w, mid[0]], [e.w - mid[1], 0, e.w - mid[1], e.h], [0, e.h - mid[2], e.w, e.h - mid[2]], [mid[3], 0, mid[3], e.h]]
+    return widths.map((w, i) => { const [a, b, c, d] = ends[i]; return w ? `<line x1="${n(a)}" y1="${n(b)}" x2="${n(c)}" y2="${n(d)}" stroke="${esc(e.stroke)}" stroke-width="${n(w)}"${dashAttr(e.dash, w, i % 2 ? e.h : e.w)}/>` : '' }).join('')
+  }
+  const box = (by: number[], grow: number) => {
+    let [t, r, b, l] = by.map((v) => v * grow)
+    // Strokes that meet in the middle leave no hole.
+    const kx = Math.min(1, e.w / Math.max(-l - r, 1e-9)), ky = Math.min(1, e.h / Math.max(-t - b, 1e-9))
+    if (l + r < 0) { l *= kx; r *= kx }
+    if (t + b < 0) { t *= ky; b *= ky }
+    const x0 = -l, y0 = -t, x1 = e.w + r, y1 = e.h + b
+    const round = (i: number, x: number, y: number): [number, number] => (radii[i] > 0 && radii[i] + x > 0 && radii[i] + y > 0 ? [radii[i] + x, radii[i] + y] : [0, 0])
+    const [tl, tr, br, bl] = [round(0, l, t), round(1, r, t), round(2, r, b), round(3, l, b)], arc = ([rx, ry]: [number, number], x: number, y: number) => (rx ? `A${fine(rx)} ${fine(ry)} 0 0 1 ${fine(x)} ${fine(y)}` : '')
+    return `M${fine(x0 + tl[0])} ${fine(y0)}H${fine(x1 - tr[0])}${arc(tr, x1, y0 + tr[1])}V${fine(y1 - br[1])}${arc(br, x1 - br[0], y1)}H${fine(x0 + bl[0])}${arc(bl, x0, y1 - bl[1])}V${fine(y0 + tl[1])}${arc(tl, x0 + tl[0], y0)}Z`
+  }
+  return `<path fill-rule="evenodd" d="${box(out, 1)}${box(into, -1)}" fill="${esc(e.stroke)}"/>`
+}
+
 function shapeSvg(e: ShapeEl, key: string): string {
   const [radius] = cornerRadii(e), d = () => segsPath(outlineSegs(e.shape, e.w, e.h, e.radius, e.radii), true, fine)
-  const paint = (body: (attrs: string) => string) => painted(e, key, e.dash === 'solid' ? 1 : outlineLength(e, radius), body, d)
+  const paint = (body: (attrs: string) => string) => painted(e, key, () => outlineLength(e, radius), body, d)
   if (e.shape === 'rect' && !e.radii) return paint((a) => `<rect width="${n(e.w)}" height="${n(e.h)}" rx="${n(radius)}" ${a}/>`)
   if (e.shape === 'ellipse') return paint((a) => `<ellipse cx="${n(e.w / 2)}" cy="${n(e.h / 2)}" rx="${n(e.w / 2)}" ry="${n(e.h / 2)}" ${a}/>`)
   if (e.shape === 'rect' || isCurved(e.shape) || e.radius > 0) {
@@ -375,7 +412,7 @@ function flipped(e: ShapeEl | ImageEl, svg: string): string {
 
 function closedPathSvg(e: PathEl, key: string): string {
   const rings = pathOutlines(e), d = ringsPath(rings, true)
-  return painted(e, key, e.dash === 'solid' ? 1 : pathLength(flatten(rings[0])), (a) => `<path d="${d}" ${a}/>`, () => (e.strokeAlign === 'outside' && rings.length > 1 ? ringsPath(merged(rings), true) : d))
+  return painted(e, key, () => pathLength(flatten(rings[0])), (a) => `<path d="${d}" ${a}/>`, () => (rings.length > 1 && (e.strokeAlign === 'outside' || e.strokes) ? ringsPath(merged(rings), true) : d))
 }
 /** Outlines that lie over each other as one, because the stroke outside them is cut out by counting crossings. */
 const merged = (rings: Seg[][]) => { try { return combine('union', [rings]) } catch { return rings } }
@@ -429,7 +466,7 @@ export function withEffects(e: El, svg: string, key: string): string {
   if (blur) steps.push(`<feGaussianBlur in="${steps.length ? 'all' : 'SourceGraphic'}" stdDeviation="${n(blur / 2)}"/>`)
   if (!steps.length) return svg
   // Text, arrowheads and titles can stick out of the box.
-  const tall = 'text' in e && e.text ? Math.max(0, textBox(e).height - e.h) : 0, room = effectReach(e) + 40 + tall + ('strokeWidth' in e ? e.strokeWidth * 6 : 0)
+  const tall = 'text' in e && e.text ? Math.max(0, textBox(e).height - e.h) : 0, room = effectReach(e) + 40 + tall + ('strokeWidth' in e ? e.strokeWidth * 6 : 0) + strokeReach(e)
   // Shadows fall the same way however the element is turned, so the filter works in the directions of the board.
   const own = { x: 0, y: 0, w: e.w, h: e.h }, c = center(own), box = boxFromPoints(corners({ ...own, rotation: e.rotation })), turn = (by: number, s: string) => (e.rotation ? `<g transform="rotate(${fine(by)} ${n(c.x)} ${n(c.y)})">${s}</g>` : s)
   return `<filter id="${key}-fx" filterUnits="userSpaceOnUse" x="${n(box.x - room)}" y="${n(box.y - room)}" width="${n(box.w + room * 2)}" height="${n(box.h + room * 2)}" color-interpolation-filters="sRGB">${steps.join('')}</filter>` +
@@ -437,13 +474,15 @@ export function withEffects(e: El, svg: string, key: string): string {
 }
 
 function frameSvg(e: FrameEl, key: string): string {
-  const fill = e.gradient ? `url(#${key}-fill)` : esc(e.fill), look = `fill="${fill}" stroke="#c9ced8"`
-  return gradientSvg(e.gradient, e.w, e.h, `${key}-fill`) + (e.radii ? `<path d="${segsPath(boxSegs(e.w, e.h, cornerRadii(e)), true, fine)}" ${look}/>` : `<rect width="${n(e.w)}" height="${n(e.h)}" rx="${n(e.radius ? cornerRadii(e)[0] : 2)}" ${look}/>`)
+  // Corners that nobody rounded look a little soft, unless each side is drawn for itself.
+  const radii = cornerRadii(e.radius || e.radii || e.strokeWidths ? e : { ...e, radius: 2 }), segs = boxSegs(e.w, e.h, radii), d = segsPath(segs, true, fine)
+  return painted(e, key, () => pathLength(flatten(segs)), (a) => (e.radii ? `<path d="${d}" ${a}/>` : `<rect width="${n(e.w)}" height="${n(e.h)}" rx="${n(radii[0])}" ${a}/>`), () => d)
 }
 function imageSvg(e: ImageEl, key: string): string {
   if (!/^data:image\//i.test(e.src)) return ''
-  const image = flipped(e, `<image href="${esc(e.src)}" width="${n(e.w)}" height="${n(e.h)}" preserveAspectRatio="none"/>`)
-  return e.radius || e.radii ? `<clipPath id="${key}-box"><path d="${segsPath(boxSegs(e.w, e.h, cornerRadii(e)), true, fine)}"/></clipPath><g clip-path="url(#${key}-box)">${image}</g>` : image
+  const c = e.crop, w = c ? e.w / c.w : e.w, h = c ? e.h / c.h : e.h, at = c ? ` x="${n(-c.x * w)}" y="${n(-c.y * h)}"` : ''
+  const image = flipped(e, `<image href="${esc(e.src)}"${at} width="${n(w)}" height="${n(h)}" preserveAspectRatio="${c || !e.fit ? 'none' : e.fit === 'fill' ? 'xMidYMid slice' : 'xMidYMid meet'}"/>`)
+  return e.radius || e.radii || c ? `<clipPath id="${key}-box"><path d="${segsPath(boxSegs(e.w, e.h, cornerRadii(e)), true, fine)}"/></clipPath><g clip-path="url(#${key}-box)">${image}</g>` : image
 }
 
 /** SVG markup in the element's local space. The screen and every exporter use this. `key` starts the ids in it, which must differ between everything in one document. */
@@ -462,7 +501,7 @@ export function plainSvg(e: El, hideText: boolean, key: string, apart = true): s
         `<text x="0" y="-8" font-family="${esc(FONT)}" font-size="12" fill="#6b7280">${esc(e.name || 'Frame')}</text>`
     case 'draw': return `<path d="${drawPath(e)}" fill="${esc(e.stroke)}"/>`
     case 'line': return lineSvg(e)
-    case 'path': return e.closed && (e.gradient || e.strokeAlign) ? closedPathSvg(e, key) : ringsSvg(pathOutlines(e), e)
+    case 'path': return e.closed && (e.gradient || e.strokeAlign || e.strokes) ? closedPathSvg(e, key) : ringsSvg(pathOutlines(e), e)
     case 'image': return imageSvg(e, key)
     case 'doc': return ''
   }
