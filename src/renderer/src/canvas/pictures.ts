@@ -34,6 +34,8 @@ const STEP = 1000, PAUSE = 50
 
 interface Picture { img: HTMLImageElement; bytes: number }
 interface Unit {
+  /** The page it is on. */
+  page: string
   frame: FrameEl
   /** Everything on the frame, itself included, as it was drawn, and where that is in the list of elements. */
   els: El[]
@@ -76,7 +78,7 @@ const cutOf = (e: El, m: Masks) => (m.ids.has(e.id) ? '-' : '') + m.over(e).map(
 const plain = (e: El) => e.type !== 'doc' && !e.blend && !backdropBlur(e)
 
 /** The frames of a board that a picture can stand for. Those on another frame belong to that one. */
-export function unitsOf(elements: El[], masks: Masks): Unit[] {
+export function unitsOf(elements: El[], masks: Masks, page = ''): Unit[] {
   const frames: { frame: FrameEl; at: number[] }[] = [], home = new Map<string, (typeof frames)[number]>()
   elements.forEach((e, i) => {
     if (e.hidden) return
@@ -92,7 +94,7 @@ export function unitsOf(elements: El[], masks: Masks): Unit[] {
     if (!els.every((e) => plain(e) && masks.over(e).every((m) => own.has(m)))) continue
     let clear = true
     for (let i = from; i <= to && clear; i++) clear = own.has(elements[i]) || !!elements[i].hidden || !intersects(reachOf(elements[i]), reach)
-    if (clear) units.push({ frame, els, at, reach, box: null, pictures: new Map(), failed: false, trimmed: false, cuts: els.map((e) => cutOf(e, masks)) })
+    if (clear) units.push({ page, frame, els, at, reach, box: null, pictures: new Map(), failed: false, trimmed: false, cuts: els.map((e) => cutOf(e, masks)) })
   }
   return units
 }
@@ -111,14 +113,24 @@ export function createPictures(board: Board) {
   /** While pictures stand in: the frames whose elements are there, those shown as pictures, and the part of the board drawn last. */
   const awake = new Set<Unit>()
   let waiting: Unit[] = [], drawn: Box | null = null
+  /** Those of pages that are not open, the latest last. Their pictures are there again at once when someone comes back. */
+  let away: Unit[] = [], shownPage = ''
   let units: Unit[] = [], elements: El[] = [], groups: Group[] = [], unitAt: (Unit | undefined)[] = []
   let timer: ReturnType<typeof setTimeout> | undefined, busy = false, on = false, last = 0, fresh = false, made = 0, fonts = useFonts.getState().version
   const release = (u: Unit) => { u.pictures.forEach((p) => URL.revokeObjectURL(p.img.src)); u.pictures.clear() }
 
   /** Sorts the board into units again, keeping the pictures of those that look as before. */
   function assign(now: El[], folders: Group[]) {
+    const { page, pages } = board.get()
+    if (page !== shownPage) {
+      const kept = new Set(pages.map((p) => p.id)), left = [...away, ...units.filter((u) => u.pictures.size)], back = left.filter((u) => u.page === page)
+      left.forEach((u) => { if (!kept.has(u.page)) release(u) })
+      away = left.filter((u) => u.page !== page && kept.has(u.page))
+      units = back
+      shownPage = page
+    }
     const old = new Map(units.map((u) => [u.frame.id, u]))
-    units = now.length > MANY ? unitsOf(now, masksOf(now, folders)) : []
+    units = now.length > MANY ? unitsOf(now, masksOf(now, folders), page) : []
     ;[elements, groups, unitAt] = [now, folders, new Array(now.length)]
     for (const u of units) {
       const o = old.get(u.frame.id), by = o && u.cuts.every((c, i) => c === o.cuts[i]) && movedAs(o.els, u.els)
@@ -185,21 +197,22 @@ export function createPictures(board: Board) {
   }
 
   const near = (u: Unit, { camera: c, viewport: v }: BoardState) => Math.hypot(u.reach.x + u.reach.w / 2 - c.x - v.w / c.z / 2, u.reach.y + u.reach.h / 2 - c.y - v.h / c.z / 2)
-  const bytes = () => units.reduce((n, u) => { u.pictures.forEach((p) => { n += p.bytes }); return n }, 0)
+  const bytes = (of: Unit[]) => of.reduce((n, u) => { u.pictures.forEach((p) => { n += p.bytes }); return n }, 0)
   /** The picture that is needed most: for the present zoom before others, and from the middle of the view outwards. */
   function next(): { unit: Unit; scale: number } | null {
     const s = board.get(), look = lookAt(s.camera.z), first = look === 'stand-in' ? FINEST : look
     // With little room left, what is further away than all that has a picture would be dropped right after it was made.
-    const reach = bytes() > MAX_BYTES * 0.75 ? Math.max(...units.map((u) => (u.pictures.size ? near(u, s) : 0))) : Infinity
+    const reach = bytes(units) > MAX_BYTES * 0.75 ? Math.max(...units.map((u) => (u.pictures.size ? near(u, s) : 0))) : Infinity
     for (const scale of first ? [first, ...SCALES.filter((x) => x !== first)] : SCALES) {
       const open = units.filter((u) => !u.failed && !u.trimmed && !u.pictures.has(scale) && near(u, s) <= reach)
       if (open.length) return { unit: open.reduce((a, b) => (near(b, s) < near(a, s) ? b : a)), scale }
     }
     return null
   }
-  /** Drops pictures of what is furthest away until the rest fits. */
+  /** Drops pictures of other pages, and then of what is furthest away, until the rest fits. */
   function trim() {
-    let over = bytes() - MAX_BYTES
+    let over = bytes(units) + bytes(away) - MAX_BYTES
+    while (over > 0 && away.length) { const u = away.shift()!; over -= bytes([u]); release(u) }
     if (over <= 0) return
     const s = board.get()
     for (const u of units.filter((u) => u.pictures.size).sort((a, b) => near(b, s) - near(a, s))) {
@@ -256,7 +269,8 @@ export function createPictures(board: Board) {
   /** Forgets everything, for example because letters look different now. */
   function clear() {
     units.forEach(release)
-    ;[units, elements, unitAt, waiting] = [[], [], [], []]
+    away.forEach(release)
+    ;[units, away, elements, unitAt, waiting] = [[], [], [], [], []]
     awake.clear()
     drawn = null
   }

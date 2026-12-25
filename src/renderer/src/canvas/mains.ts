@@ -41,6 +41,16 @@ export function mainsFor(groups: Group[], others: Layers[]): Layers {
   return elements.length ? { elements: elements.map((e) => sent(e, ids)), groups: kept } : NOTHING
 }
 
+/** Whether a page lends the same main components as before, and follows the same ones. */
+export function lendsSame(was: Layers, now: Layers): boolean {
+  if (was.elements === now.elements && was.groups === now.groups) return true
+  if (!sameList(was.groups, now.groups)) return false
+  const { groups } = now, main = new Set(groups.flatMap((g) => (g.component ? [g.id] : [])))
+  if (!main.size) return true
+  const path = groupPaths(groups), inside = new Set(groups.flatMap((g) => (path(g.id).some((id) => main.has(id)) ? [g.id] : []))), parts = (l: Layers) => l.elements.filter((e) => e.groupId && inside.has(e.groupId))
+  return sameList(parts(was), parts(now))
+}
+
 export const withMains = (l: Layers, mains: Layers): Layers => (mains === NOTHING ? l : { elements: [...mains.elements, ...l.elements], groups: [...mains.groups, ...l.groups] })
 export function withoutMains(l: Layers, mains: Layers): Layers {
   if (mains === NOTHING) return l
