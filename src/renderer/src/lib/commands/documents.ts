@@ -124,7 +124,7 @@ export const documentCommands: Command[] = [
   command<{ on: boolean }>('set_auto_save', 'Turns auto save on or off. When on, documents that have a file are saved about a second after a change. It never overwrites what another program changed in the file.',
     object({ on: flag('Whether documents save themselves.') }, ['on']), async (a) => { setAutoSave(a.on); return { auto_save: a.on } }),
 
-  command('show_window', 'Brings the Openfold window to the front, opening it if the app runs hidden in the background. Nothing else needs the window to be visible; use this when the person should look at something.',
+  command('show_window', 'Brings the Openpleat window to the front, opening it if the app runs hidden in the background. Nothing else needs the window to be visible; use this when the person should look at something.',
     object({}), async () => { await window.api.showWindow(); return { shown: true } }),
 
   command<{ kind: string; text?: string; path?: string; overwrite?: boolean }>('create_document', 'Creates a document in a new tab and makes it active. With a path it is saved there right away; without one it stays unsaved. Use a path inside the library (see get_status) unless the person wants it elsewhere. Returns its id.',

@@ -1,6 +1,6 @@
 {
-  "name": "openfold",
-  "version": "0.2.0",
+  "name": "openpleat",
+  "version": "0.3.0",
   "description": "Desktop editor for Markdown, HTML and edgeless canvas documents",
   "author": "Saurav Niraula",
   "license": "MIT",

@@ -74,7 +74,7 @@ jobs:
         shell: bash
         run: |
           mkdir installers
-          find src-tauri/target/release/bundle -type f \( -name 'Openfold*.dmg' -o -name 'Openfold*.deb' -o -name 'Openfold*.rpm' -o -name 'Openfold*.AppImage' \) -exec cp {} installers/ \;
+          find src-tauri/target/release/bundle -type f \( -name 'Openpleat*.dmg' -o -name 'Openpleat*.deb' -o -name 'Openpleat*.rpm' -o -name 'Openpleat*.AppImage' \) -exec cp {} installers/ \;
           ls -la installers
           test "$(ls installers | wc -l)" -eq ${{ runner.os == 'macOS' && 1 || 3 }}
 
@@ -83,16 +83,16 @@ jobs:
         run: |
           sudo apt-get install -y xvfb xdotool imagemagick dbus-x11 ./installers/*.deb
           cat > open.sh <<'EOF'
-          openfold > app.log 2>&1 &
-          for i in $(seq 1 40); do xdotool search --onlyvisible --name Openfold > /dev/null 2>&1 && break; sleep 1; done
+          openpleat > app.log 2>&1 &
+          for i in $(seq 1 40); do xdotool search --onlyvisible --name Openpleat > /dev/null 2>&1 && break; sleep 1; done
           sleep 8
           import -window root screen.png
-          kill -0 $! && xdotool search --onlyvisible --name Openfold
+          kill -0 $! && xdotool search --onlyvisible --name Openpleat
           EOF
           xvfb-run -a -s '-screen 0 1360x860x24' dbus-run-session -- bash open.sh || { cat app.log; exit 1; }
           cat app.log
           # The app makes its library on first start.
-          test -d "$HOME/.local/share/com.sauravniraula.openfold/Openfold"
+          test -d "$HOME/.local/share/com.sauravniraula.openpleat/Openpleat"
           # An empty window has next to no colours.
           test "$(identify -format %k screen.png)" -gt 100
 
@@ -102,7 +102,7 @@ jobs:
         with: { name: 'screen-${{ matrix.id }}', path: screen.png, if-no-files-found: ignore }
 
       - uses: actions/upload-artifact@v7
-        with: { name: 'openfold-${{ matrix.id }}', path: installers, if-no-files-found: error }
+        with: { name: 'openpleat-${{ matrix.id }}', path: installers, if-no-files-found: error }
 
   release:
     name: Publish the release
@@ -115,7 +115,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - uses: actions/download-artifact@v8
-        with: { path: installers, pattern: 'openfold-*', merge-multiple: true }
+        with: { path: installers, pattern: 'openpleat-*', merge-multiple: true }
       - name: Publish
         env:
           GH_TOKEN: ${{ github.token }}
@@ -125,4 +125,4 @@ jobs:
           test "$(ls *.deb *.rpm *.AppImage | wc -l)" -eq 6
           sha256sum * > SHA256SUMS.txt
           cat SHA256SUMS.txt
-          gh release create "$GITHUB_REF_NAME" * --title "Openfold ${GITHUB_REF_NAME#v}" --notes-file ../.github/release-notes.md --verify-tag
+          gh release create "$GITHUB_REF_NAME" * --title "Openpleat ${GITHUB_REF_NAME#v}" --notes-file ../.github/release-notes.md --verify-tag

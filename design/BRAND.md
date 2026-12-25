@@ -1,4 +1,4 @@
-# Openfold brand
+# Openpleat brand
 
 ## The idea
 

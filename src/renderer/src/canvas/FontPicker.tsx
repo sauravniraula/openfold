@@ -99,7 +99,7 @@ function FontList({ value, onPick }: { value: string | undefined | null; onPick:
                 <span className="check">{isOn(r) && <Check size={14} />}</span>
                 <span className="grow" style={r.from === 'added' || r.from === 'system' ? { fontFamily: `'${r.name}'` } : undefined}>{r.name}</span>
                 {busy === r.name ? <LoaderCircle size={14} className="spin" /> : r.from === 'google' ? <Download size={14} /> : r.from === 'added' &&
-                  <button title="Remove from Openfold" aria-label={`Remove ${r.name}`} onClick={(e) => { e.stopPropagation(); run(r.name, async () => { await removeFont(r.name); return undefined }) }}><Trash2 size={14} /></button>}
+                  <button title="Remove from Openpleat" aria-label={`Remove ${r.name}`} onClick={(e) => { e.stopPropagation(); run(r.name, async () => { await removeFont(r.name); return undefined }) }}><Trash2 size={14} /></button>}
               </div>
             )
           })}

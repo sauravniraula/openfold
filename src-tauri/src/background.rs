@@ -76,7 +76,8 @@ pub fn start(app: &AppHandle, at_login: bool) -> bool {
     }
     // A login item the user removed in the system settings stays removed; one for an old location is renewed.
     let moved = flag(app).ok().and_then(|f| std::fs::read_to_string(f).ok()).is_some_and(|p| p != program());
-    if moved && app.autolaunch().is_enabled().unwrap_or(false) {
+    let renamed = crate::renamed::drop_login_item(app);
+    if renamed || moved && app.autolaunch().is_enabled().unwrap_or(false) {
         let _ = register(app);
     }
     if add_tray(app).is_err() {

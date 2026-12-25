@@ -1,24 +1,24 @@
-![Openfold: Markdown, HTML and an edgeless canvas](build/banner.png)
+![Openpleat: Markdown, HTML and an edgeless canvas](build/banner.png)
 
-Openfold is a desktop editor for three kinds of document:
+Openpleat is a desktop editor for three kinds of document:
 
 - **Markdown** (`.md`, `.markdown`), written beside a live preview.
 - **HTML** (`.html`, `.htm`), edited and run side by side. Pages run in an isolated frame with no access to the app or your files.
 - **Boards** (`.board`), edgeless canvases for shapes, curves, connectors, pen paths, freehand drawing, text, sticky notes, frames and images. Frames can arrange what is on them (auto layout), and components have instances that follow every change. Live Markdown and HTML documents can sit on a board too.
 
-Documents open in tabs. Changes are saved by themselves about a second after you stop; File > Auto Save turns that off. A dot marks changes that are not saved yet, and Openfold asks before closing anything that has them. It never saves by itself over a file that another app has changed, moved or deleted. Files can be opened from the start screen, the + menu or by dropping them on the window. The window follows the system's light or dark setting; documents and boards keep their own colours.
+Documents open in tabs. Changes are saved by themselves about a second after you stop; File > Auto Save turns that off. A dot marks changes that are not saved yet, and Openpleat asks before closing anything that has them. It never saves by itself over a file that another app has changed, moved or deleted. Files can be opened from the start screen, the + menu or by dropping them on the window. The window follows the system's light or dark setting; documents and boards keep their own colours.
 
-Everything you make is kept in one folder, the library. It starts out in the app's own data: `~/Library/Application Support/com.sauravniraula.openfold/Openfold` on a Mac, `~/.local/share/com.sauravniraula.openfold/Openfold` on Linux. **Change Folder…** in the sidebar menu, or File > Change Library Folder…, puts it anywhere else, such as a folder that is synced or backed up, and takes your files along if you want. Programs that remove apps completely may delete the app's data too, so choose a folder of your own if you use one.
+Everything you make is kept in one folder, the library. It starts out in the app's own data: `~/Library/Application Support/com.sauravniraula.openpleat/Openpleat` on a Mac, `~/.local/share/com.sauravniraula.openpleat/Openpleat` on Linux. **Change Folder…** in the sidebar menu, or File > Change Library Folder…, puts it anywhere else, such as a folder that is synced or backed up, and takes your files along if you want. Programs that remove apps completely may delete the app's data too, so choose a folder of your own if you use one.
 
 The sidebar on the left shows what is in the library: make documents and folders there, rename them, drag them from one folder to another, drag them onto a board, or move them to the trash. New documents go into the selected folder. It is an ordinary folder, so Finder and other apps can use it too; Reveal in Finder in the sidebar menu opens it. Save As… and Open… reach files anywhere else.
 
 ## Download
 
-Installers for Macs with Apple silicon and for Linux on x86_64 and ARM64 are on the [releases page](https://github.com/sauravniraula/openfold/releases). The Mac version is also on [openfold.pages.dev](https://openfold.pages.dev).
+Installers for Macs with Apple silicon and for Linux on x86_64 and ARM64 are on the [releases page](https://github.com/sauravniraula/openpleat/releases). The Mac version is also on [openpleat.pages.dev](https://openpleat.pages.dev).
 
 ## Running
 
-Openfold is a [Tauri 2](https://v2.tauri.app) app with a React and TypeScript interface. It draws in the system's web view: WKWebView on macOS, WebView2 on Windows and WebKitGTK on Linux. There is no Electron code.
+Openpleat is a [Tauri 2](https://v2.tauri.app) app with a React and TypeScript interface. It draws in the system's web view: WKWebView on macOS, WebView2 on Windows and WebKitGTK on Linux. There is no Electron code.
 
 You need Node.js, Rust and the [Tauri prerequisites](https://v2.tauri.app/start/prerequisites/) for your system.
 
@@ -62,13 +62,13 @@ This builds an installer for the system it runs on. To publish a release, set th
 
 ## AI apps (MCP)
 
-Openfold has a built-in [MCP](https://modelcontextprotocol.io) server, so AI apps can do what you can do in it: create, read and change documents, draw on boards, arrange, export, save, and organise your library.
+Openpleat has a built-in [MCP](https://modelcontextprotocol.io) server, so AI apps can do what you can do in it: create, read and change documents, draw on boards, arrange, export, save, and organise your library.
 
 1. Choose File > MCP Server…, or the MCP button at the top right, and switch the server on.
 2. Add the address it shows to your AI app as a remote (Streamable HTTP) MCP server, for example `http://127.0.0.1:23847/mcp`.
-3. The AI app opens a sign-in page. Openfold then asks whether to allow it.
+3. The AI app opens a sign-in page. Openpleat then asks whether to allow it.
 
-**Always running** starts Openfold at login without a window and keeps it in the menu bar when you close the window, so the server is always available.
+**Always running** starts Openpleat at login without a window and keeps it in the menu bar when you close the window, so the server is always available.
 
 The server is off until you switch it on, only answers on this computer, and only lets in apps you have allowed, using OAuth. An app you allow can open and save documents anywhere your account can. You can disconnect it in the same place. Apps that can only return to their own link type, such as `cursor://`, cannot sign in.
 
