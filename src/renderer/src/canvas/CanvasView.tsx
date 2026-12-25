@@ -10,14 +10,15 @@ import { withFrameContents, type Board, type BoardState, type Camera, type Editi
 import { bendPoint, bendTo, bounds, boxFromPoints, center, containsPt, corners, distToSegment, hit, intersects, lineWith, nearestAnchor, oddAnchors, onLine, outlines, resizeBox, resizeRotated, rotate, scaleInto, translate, union, withRoute, type Handle } from './geometry'
 import { sizedFrame } from './components'
 import { ContextMenu, isMenuKey, shortcut, type MenuSpot } from './ContextMenu'
-import { ElementView, movedBy } from './ElementView'
+import { ElementView } from './ElementView'
 import { Inspector } from './Inspector'
 import { Layers } from './Layers'
-import { shiftOf } from './layout'
+import { movedBy, shiftOf } from './layout'
 import { masksOf } from './mask'
 import { FRAME_LINE, SHAPES, uid, type Bind, type Box, type DocEl, type El, type LineEl, type PathPt, type Pt, type ShapeKind, type Tool } from './model'
 import { angleStep } from './outline'
 import { Overlay } from './Overlay'
+import { createPictures, lookAt } from './pictures'
 import { dragTarget, finishPen, nudgeAt, pullHandles, readTarget, removeAt, toggleAt } from './pen'
 import { pasteSvg, shapeKey } from './ShapeControls'
 import { GRID, snapAngle, snapMove, snapPoint, snapSpot, type Guide, type SnapOpts, type Turned } from './snap'
@@ -242,6 +243,13 @@ function paintDots(el: HTMLCanvasElement, { camera: c, viewport: v }: BoardState
   if (alpha < 1) draw(gap * 5, 1, false)
   if (alpha > 0) draw(gap, alpha, alpha < 1)
 }
+
+/** Holds the very image that was unpacked beforehand. One made anew for the same picture can show nothing for a moment. */
+const FramePicture = memo(function FramePicture({ img, x, y, w, h, z }: { img: HTMLImageElement; x: number; y: number; w: number; h: number; z: number }) {
+  const ref = useRef<HTMLDivElement>(null)
+  useLayoutEffect(() => { ref.current!.replaceChildren(img) }, [img])
+  return <div ref={ref} className="picture" style={{ transform: `translate(${x}px, ${y}px)`, width: w, height: h, zIndex: z }} />
+})
 
 /** Drawn by itself, so dragging it does not render the board. */
 function Edge({ of: panel }: { of: Panel }) {
@@ -919,6 +927,9 @@ export const CanvasView = memo(function CanvasView({ board, active }: { board: B
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [board])
 
+  const [pictures] = useState(() => createPictures(board)), made = useStore(pictures.store, (s) => s.version), look = useStore(board.store, (s) => lookAt(s.camera.z))
+  useEffect(() => (active ? pictures.open() : undefined), [pictures, active])
+  useEffect(() => pictures.clear, [pictures])
   // On a large board most elements are the same as in the last render, so their order and nodes are kept. `shift` is how far the scene is moved.
   const kept = useRef({ elements: [] as El[], order: [] as number[], shift: { x: 0, y: 0 } as Pt, nodes: new Map<string, { e: El; z: number; editing: Editing; clip?: string; node: React.ReactNode }>() })
   const placeWorld = ({ x, y, z }: Camera) => { const { shift } = kept.current; world.current!.style.transform = `scale(${z}) translate(${shift.x - x}px, ${shift.y - y}px)` }
@@ -1079,8 +1090,9 @@ export const CanvasView = memo(function CanvasView({ board, active }: { board: B
     if (elements.length !== k.elements.length || elements.some((e, i) => e.id !== k.elements[i].id))
       k.order = elements.map((_, i) => i).sort((a, b) => (elements[a].id < elements[b].id ? -1 : 1))
     k.elements = elements
+    const far = pictures.view(elements, groups, look, area, (id) => k.nodes.has(id), editing?.id)
     // Documents stay mounted so embedded pages keep their state.
-    const shown = k.order.filter((i) => { const e = elements[i]; return !(e.hidden || masks.ids.has(e.id) || !(e.type === 'doc' || editing?.id === e.id || intersects(bounds(e), area))) })
+    const shown = k.order.filter((i) => { const e = elements[i]; return !(e.hidden || far?.hides(i) || masks.ids.has(e.id) || !(e.type === 'doc' || editing?.id === e.id || intersects(bounds(e), area))) })
     // When everything there is moves together, the scene is moved instead: drawing thousands of elements again takes many times longer.
     const known = shown.length > MANY ? shown.filter((i) => k.nodes.has(elements[i].id)) : [], [first] = known
     const by = known.length > MANY ? shiftOf(k.nodes.get(elements[first].id)!.e, elements[first]) : null
@@ -1095,8 +1107,10 @@ export const CanvasView = memo(function CanvasView({ board, active }: { board: B
       nodes.set(e.id, same ? (together ? { ...old, e } : old) : { e, z, editing: own, clip, node: <ElementView key={e.id} e={e} z={z} shift={k.shift} board={board} editing={own} clip={clip} behind={clip && backdropBlur(e) ? masks.backdrop(e) : undefined} /> })
     }
     k.nodes = nodes
-    return [...nodes.values()].map((n) => n.node)
-  }, [elements, groups, area, board, editing])
+    return [...nodes.values()].map((n) => n.node).concat((far?.pictures ?? []).filter((p) => intersects(p.box, area)).map(({ id, img, box: b, z }) =>
+      <FramePicture key={`picture-${id}`} img={img} x={b.x - k.shift.x} y={b.y - k.shift.y} w={b.w} h={b.h} z={z} />))
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [elements, groups, area, board, editing, pictures, look, made])
   useLayoutEffect(() => placeWorld(board.get().camera), [layer, board])
 
   const expanded = expandedId ? (elements.find((e) => e.id === expandedId) as DocEl | undefined) : undefined

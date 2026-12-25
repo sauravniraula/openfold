@@ -30,6 +30,7 @@ Interface (`src/`):
 | `src/renderer/src/canvas/variants.ts` | Variants of a component, switching instances |
 | `src/renderer/src/canvas/{mask,images}.ts` | Masks and frames that clip; how pictures fill their box |
 | `src/renderer/src/canvas/svg-shapes.ts`, `svg-import.ts` | SVG markup to elements; reading markup that nobody checked |
+| `src/renderer/src/canvas/pictures.ts` | Pictures of whole frames, made by the exporter and shown instead of their elements while a large board is seen from far |
 | `src/renderer/src/canvas/CanvasView.tsx` | Pointer gestures, keyboard, clipboard, culling |
 | `src/renderer/src/canvas/*.tsx` | The rest of the canvas UI: toolbar, inspector, layers, overlay, menus |
 

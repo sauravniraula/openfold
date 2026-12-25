@@ -4,8 +4,6 @@ import { CodeEditor, HtmlPreview, MarkdownPreview } from '../components/Document
 import { KindIcon } from '../components/icons'
 import { useFonts } from '../lib/fonts'
 import type { Board, Editing } from './board'
-import { EPS, shiftOf } from './layout'
-import { alike } from './links'
 import { uid, type DocEl, type El, type Pt } from './model'
 import { backdropBlur, elementSvg, outlinePath } from './svg'
 import { TextEditor } from './TextEditor'
@@ -70,16 +68,6 @@ function looksSame(a: El, b: El): boolean {
   if (a.type === 'line' || (a.rotation !== b.rotation && a.effects)) return false
   for (const k in a) if (!PLACEMENT.has(k) && a[k as keyof El] !== b[k as keyof El]) return false
   for (const k in b) if (!(k in a) && !PLACEMENT.has(k) && b[k as keyof El] !== undefined) return false
-  return true
-}
-const PLACE = new Set(['x', 'y']), PLACE_OF_LINE = new Set(['x', 'y', 'w', 'h', 'a', 'b', 'via'])
-/** Whether the only difference is that an element was moved by a distance. */
-export function movedBy(a: El, b: El, d: Pt): boolean {
-  const s = shiftOf(a, b), place = a.type === 'line' ? PLACE_OF_LINE : PLACE
-  if (Math.abs(s.x - d.x) > EPS || Math.abs(s.y - d.y) > EPS) return false
-  // Parts of an instance are made anew when it is moved, so their fields are the same by value only.
-  for (const k in a) if (!place.has(k) && !alike(a[k as keyof El], b[k as keyof El])) return false
-  for (const k in b) if (!(k in a) && !place.has(k) && b[k as keyof El] !== undefined) return false
   return true
 }
 

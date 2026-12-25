@@ -1,7 +1,7 @@
 import { moveWith, withFrameContents } from './board'
 import { canHold, instanceAt } from './components'
 import { bounds, center, containsPt, inFrame, lineWith, rotate, scaleInto, union } from './geometry'
-import { NEW_LAYOUT, OVERRIDABLE, type AutoLayout, type Layers } from './links'
+import { alike, NEW_LAYOUT, OVERRIDABLE, type AutoLayout, type Layers } from './links'
 import { FRAME_LINE, groupPaths, uid, type Box, type El, type FrameEl, type Group, type Pt } from './model'
 import { refit, REFLOWS } from './svg'
 
@@ -277,6 +277,16 @@ export function shiftOf(p: El, n: El): Pt {
   const a = center(p), b = center(n), dx = b.x - a.x, dy = b.y - a.y
   if (p.rotation || n.rotation) return near(p.w, n.w) && near(p.h, n.h) ? { x: dx, y: dy } : none
   return { x: near(p.x, n.x) || near(p.x + p.w, n.x + n.w) ? 0 : dx, y: near(p.y, n.y) || near(p.y + p.h, n.y + n.h) ? 0 : dy }
+}
+const PLACE = new Set(['x', 'y']), PLACE_OF_LINE = new Set(['x', 'y', 'w', 'h', 'a', 'b', 'via'])
+/** Whether the only difference is that an element was moved by a distance. */
+export function movedBy(a: El, b: El, d: Pt): boolean {
+  const s = shiftOf(a, b), place = a.type === 'line' ? PLACE_OF_LINE : PLACE
+  if (Math.abs(s.x - d.x) > EPS || Math.abs(s.y - d.y) > EPS) return false
+  // Parts of an instance are made anew when it is moved, so their fields are the same by value only.
+  for (const k in a) if (!place.has(k) && !alike(a[k as keyof El], b[k as keyof El])) return false
+  for (const k in b) if (!(k in a) && !place.has(k) && b[k as keyof El] !== undefined) return false
+  return true
 }
 
 /** Elements that are new or were moved between two states. */
