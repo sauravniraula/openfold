@@ -99,7 +99,7 @@ test('every element type offers the controls that work on it', async () => {
   const letters = ['Text size', 'Text weight', 'Line height', 'Letter spacing'], step: Record<string, number> = { 'Text weight': 100, 'Line height': 0.05, 'Letter spacing': 0.5 }
   const at = ['X', 'Y', 'Width', 'Height', 'Rotation'], arrange = 'Flip, rotate and match size'
   const expected: Record<string, [string[], string[]]> = {
-    frame: [[arrange, 'Fill'], [...at, 'Radius']],
+    frame: [[arrange, 'Fill', 'Stroke'], [...at, 'Radius', 'Stroke width']],
     rect: [[arrange, 'Fill', 'Stroke', 'Text'], [...at, 'Radius', 'Stroke width', ...letters]],
     sticky: [[arrange, 'Fill', 'Text'], [...at, ...letters]],
     text: [[arrange, 'Text'], ['X', 'Y', 'Width', 'Rotation', ...letters]],

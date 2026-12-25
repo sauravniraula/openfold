@@ -14,7 +14,7 @@ import { BoardColors, ThemeControl, WithPalette } from './ColorControls'
 import { colored } from './colors'
 import { Color, Num, same } from './fields'
 import { FontPicker } from './FontPicker'
-import { BlendControl, Corners, Effects, FillType, hasRadius, StrokeSide } from './LookControls'
+import { BlendControl, Corners, Effects, FillType, hasRadius, Strokes, StrokeSide } from './LookControls'
 import { ShapeActions } from './ShapeControls'
 import { looks } from './text'
 import { painted, rangeIn, toggleText } from './TextEditor'
@@ -31,6 +31,8 @@ const SHAPE_TOOLS = new Set<string>([...SHAPES, 'round-rect', 'pen'])
 const STROKE_TOOLS = new Set(['line', 'arrow', 'curve', 'elbow', 'draw'])
 /** Elements with an outline around a fill. Either can be left out. */
 const isArea = (e: El) => e.type === 'shape' || (e.type === 'path' && e.closed)
+/** Whether it is still something without its stroke. */
+const canBeBare = (e: El) => isArea(e) || e.type === 'frame'
 /** Lines and drawings are nothing but stroke, so they cannot go down to zero like a shape's outline. */
 const THINNEST = 0.5
 
@@ -101,6 +103,8 @@ export const Inspector = memo(function Inspector({ board, state }: { board: Boar
   const smallest = one?.type === 'doc' ? 120 : 1
 
   const fills = having('fill').filter((e) => e.type !== 'path' || e.closed), strokes = having('stroke'), dashes = having('dash'), texts = having('fontSize'), rounded = items.filter(hasRadius)
+  // The outline of a frame says nothing about how new shapes should look.
+  const framed = strokes.length > 0 && strokes.every((e) => e.type === 'frame')
   const lines = items.filter((e) => e.type === 'line')
   // Grouping exactly what one folder holds would only wrap it in another folder.
   const whole = state.groups.length > 0 && isFolder(state.elements, state.groups, ids)
@@ -115,7 +119,7 @@ export const Inspector = memo(function Inspector({ board, state }: { board: Boar
   const range = rangeIn(state, one?.id), look = texts.map((e) => looks(e, range)), weight = same(look.map((l) => l.weight)), ink = same(look.map((l) => l.color))
   const paint = (key: string, p: Parameters<typeof painted>[2], live?: boolean) => change(range ? `${key}-${range.from}-${range.to}` : key, (e) => ('fontSize' in e ? painted(e, range, p) : e), live)
   const align = same(texts.map((e) => e.align))
-  const strokeMin = (drawing ? SHAPE_TOOLS.has(tool) : strokes.some(isArea)) ? 0 : THINNEST
+  const strokeMin = (drawing ? SHAPE_TOOLS.has(tool) : strokes.some(canBeBare)) ? 0 : THINNEST
   const opacity = drawing ? style.opacity : same(items.map((e) => e.opacity))
   const setOpacity = (v: number) => { if (drawing) setDefault({ opacity: v }); else change('opacity', (e) => ({ ...e, opacity: v }), byPointer()) }
 
@@ -161,22 +165,23 @@ export const Inspector = memo(function Inspector({ board, state }: { board: Boar
         }} />}<ThemeControl items={items} change={change} /></section>}
         {(drawing || strokes.length > 0) && <section>
           <Color label="Stroke" value={drawing ? style.stroke : same(strokes.map((e) => e.stroke))} link={drawing ? undefined : same(strokes.map((e) => e.refs?.stroke))} onPick={endDrag} onChange={(stroke, live, ref) => {
-            setDefault({ stroke })
+            if (!framed) setDefault({ stroke })
             change('stroke', (e) => ('stroke' in e ? colored(e, 'stroke', stroke, ref) : e), live)
           }} />
           <div className="grid2">
             <Num label="Width" name="Stroke width" value={drawing ? style.strokeWidth : same(strokes.map((e) => e.strokeWidth))} min={strokeMin} onChange={(strokeWidth) => {
-              setDefault({ strokeWidth })
-              change('strokeWidth', (e) => ('stroke' in e ? { ...e, strokeWidth: isArea(e) ? strokeWidth : Math.max(THINNEST, strokeWidth) } : e))
+              if (!framed) setDefault({ strokeWidth })
+              change('strokeWidth', (e) => ('stroke' in e ? { ...e, strokeWidth: canBeBare(e) ? strokeWidth : Math.max(THINNEST, strokeWidth), ...('strokeWidths' in e ? { strokeWidths: undefined } : {}) } : e))
             }} />
             {(drawing ? tool !== 'draw' : dashes.length > 0) && <select aria-label="Stroke style" value={(drawing ? style.dash : same(dashes.map((e) => e.dash))) ?? ''} onChange={(e) => {
               const dash = e.target.value as Dash
-              setDefault({ dash })
+              if (!framed) setDefault({ dash })
               change('dash', (x) => ('dash' in x ? { ...x, dash } : x))
               if (byPointer()) e.target.blur()
             }}><option value="" hidden disabled>Mixed</option><option value="solid">Solid</option><option value="dashed">Dashed</option><option value="dotted">Dotted</option></select>}
           </div>
-          <StrokeSide items={drawing ? [] : items.filter(isArea)} change={change} />
+          <StrokeSide items={drawing ? [] : items.filter(canBeBare)} change={change} />
+          {!drawing && <Strokes items={items} change={change} onPick={endDrag} />}
           <VectorControls board={board} state={state} items={items} />
           {lines.length > 0 && <div className="checks">
             {(['startArrow', 'endArrow'] as const).map((k) => {

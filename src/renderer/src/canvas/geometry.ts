@@ -92,7 +92,14 @@ export function distToSegment(p: Pt, a: Pt, b: Pt): number {
 }
 
 /** How far a stroke reaches past the outline it is on. */
-export const strokeReach = (e: El): number => (!('strokeWidth' in e) || e.type === 'draw' ? 0 : 'strokeAlign' in e && e.strokeAlign ? (e.strokeAlign === 'outside' ? e.strokeWidth : 0) : e.strokeWidth / 2)
+export function strokeReach(e: El): number {
+  if (!('strokeWidth' in e) || e.type === 'draw') return 0
+  if (e.type === 'line') return e.strokeWidth / 2
+  const reach = (width: number, align?: string) => (align === 'outside' ? width : align ? 0 : width / 2)
+  // The hairline around a frame lies on its edge and is not worth a margin in a picture of it.
+  const own = e.type === 'frame' && !e.strokeAlign && e.strokeWidth <= 1 ? 0 : reach(e.strokeWidth, e.strokeAlign)
+  return Math.max(own, ...(e.strokes ?? []).map((s) => reach(s.width, s.align)))
+}
 
 /** Absorbs rounding, so points exactly on an outline count as touching it. */
 const EPS = 1e-6

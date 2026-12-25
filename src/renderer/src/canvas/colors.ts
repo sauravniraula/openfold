@@ -3,7 +3,7 @@ import type { El, FrameEl } from './model'
 
 /**
  * Named colours of a board, each with a light and an optional dark value. An element keeps the colour it shows, and next to it
- * which named colour that is: in `refs` for its own fields, in `ref` for a gradient stop, a shadow or a part of a text. So
+ * which named colour that is: in `refs` for its own fields, in `ref` for a gradient stop, a shadow, another stroke or a part of a text. So
  * drawing, exports and older versions of the app only ever deal with plain colours.
  *
  * A link counts while the colour next to it is one of the two values. Anything that sets another colour, here or in another
@@ -18,7 +18,7 @@ export const MAX_COLORS = 1000
 type Colored = { color: string; ref?: string }
 type Look = (color: string, ref: string) => Colored
 const isSame = (a: string, b?: string) => a.toLowerCase() === b?.toLowerCase()
-const listsOf = (e: El): (Partial<Colored>[] | undefined)[] => ['gradient' in e ? e.gradient?.stops : undefined, e.effects as Partial<Colored>[] | undefined, 'spans' in e ? e.spans : undefined]
+const listsOf = (e: El): (Partial<Colored>[] | undefined)[] => ['gradient' in e ? e.gradient?.stops : undefined, e.effects as Partial<Colored>[] | undefined, 'spans' in e ? e.spans : undefined, 'strokes' in e ? e.strokes : undefined]
 export const hasLinks = (e: El): boolean => !!e.refs || listsOf(e).some((l) => l?.some((x) => x.ref))
 /** The named colours an element uses. */
 export const linksOf = (e: El): string[] => [...Object.values(e.refs ?? {}), ...listsOf(e).flatMap((l) => l?.flatMap((x) => x.ref ?? []) ?? [])]
@@ -55,6 +55,7 @@ function mapLinks(e: El, look: Look): El {
   if ('gradient' in e && e.gradient) { const stops = each(e.gradient.stops); if (stops !== e.gradient.stops) out.gradient = { ...e.gradient, stops } }
   if (e.effects) out.effects = each(e.effects as Partial<Colored>[])
   if ('spans' in e && e.spans) out.spans = each(e.spans)
+  if ('strokes' in e && e.strokes) out.strokes = each(e.strokes)
   return changed ? (out as unknown as El) : e
 }
 function mapped(els: El[], fn: (e: El) => El): El[] {

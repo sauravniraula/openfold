@@ -371,6 +371,11 @@ main > section { position: absolute; inset: 0 0 var(--inset); }
 .pick { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-weight: 600; }
 .pick select { width: 130px; font-weight: 400; }
 .opacity .pick { grid-column: 1 / -1; }
+.with-buttons { display: flex; align-items: center; gap: 4px; }
+.with-buttons .pick { flex: 1; min-width: 0; }
+.with-buttons .pick select { flex: 1; min-width: 0; width: auto; }
+.with-buttons > button { flex: none; width: 24px; height: 24px; padding: 0; color: var(--muted); }
+.with-buttons > button[aria-pressed='true'] { color: var(--accent); }
 .stop .color-value { width: 92px; }
 .stop { display: grid; grid-template-columns: minmax(0, 1fr) 62px auto; align-items: end; gap: 6px; }
 .stop > button, .effect header button { width: 24px; height: 24px; padding: 0; color: var(--muted); }

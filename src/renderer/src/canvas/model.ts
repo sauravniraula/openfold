@@ -53,13 +53,21 @@ interface Base extends Box {
   source?: string
   overrides?: Override[]
 }
+/** Another stroke on the same outline. */
+export interface Stroke { color: string; /** The named colour this is. */ ref?: string; width: number; dash: Dash; align?: 'inside' | 'outside' }
+/** Top, right, bottom, left. */
+export type Sides = [number, number, number, number]
 interface Paint {
   fill: string; stroke: string; strokeWidth: number; dash: Dash
   /** Replaces the fill. */
   gradient?: Gradient
   /** Which side of a closed outline the stroke is on. Centred on it when absent. */
   strokeAlign?: 'inside' | 'outside'
+  /** More strokes beneath the first one, from the top down. Only on closed outlines. */
+  strokes?: Stroke[]
 }
+/** Boxes can have a stroke of another width on each side. `strokeWidth` is the widest then, for versions that do not know this. */
+interface Sided { strokeWidths?: Sides }
 /** The drawing is mirrored inside its box. Text in it never is. */
 interface Flip { flipX?: boolean; flipY?: boolean }
 export interface TextStyle {
@@ -85,10 +93,12 @@ export function readFont(v: unknown): string | undefined {
   return typeof v === 'string' ? v.replace(/[\u0000-\u001f"'\\,;{}<>]/g, '').trim().slice(0, 100) || undefined : undefined
 }
 
-export interface ShapeEl extends Base, Paint, TextStyle, Flip { type: 'shape'; shape: ShapeKind; radius: number; radii?: Corners }
+export interface ShapeEl extends Base, Paint, Sided, TextStyle, Flip { type: 'shape'; shape: ShapeKind; radius: number; radii?: Corners }
 export interface StickyEl extends Base, TextStyle { type: 'sticky'; fill: string }
 export interface TextEl extends Base, TextStyle { type: 'text' }
-export interface FrameEl extends Base, Rounded { type: 'frame'; fill: string; gradient?: Gradient; layout?: AutoLayout; /** Which values named colours have on it. That of the frame around it when absent. */ theme?: 'light' | 'dark' }
+export interface FrameEl extends Base, Paint, Sided, Rounded { type: 'frame'; layout?: AutoLayout; /** Which values named colours have on it. That of the frame around it when absent. */ theme?: 'light' | 'dark' }
+/** The outline of a new frame. Files of version 0.3 and older do not have one, because it could not be changed. */
+export const FRAME_LINE = { stroke: '#c9ced8', strokeWidth: 1, dash: 'solid' } as const
 /** Points are relative to x/y and normalized to the box, so resizing just scales them. */
 export interface DrawEl extends Base { type: 'draw'; points: [number, number, number][]; stroke: string; strokeWidth: number }
 export interface LineEl extends Base {
@@ -145,8 +155,14 @@ function withBold(e: El): El {
   const bold = 'text' in e && isBold(e), over = e.overrides?.includes('weight')
   return bold || over ? ({ ...e, ...(bold ? { bold } : {}), ...(over ? { overrides: [...e.overrides!, 'bold'] } : {}) } as El) : e
 }
+/** A frame whose outline was never changed is written without one, as it always was. */
+function withoutLine(e: El): El {
+  if (e.type !== 'frame' || e.stroke !== FRAME_LINE.stroke || e.strokeWidth !== FRAME_LINE.strokeWidth || e.dash !== FRAME_LINE.dash) return e
+  const { stroke: _stroke, strokeWidth: _width, dash: _dash, ...rest } = e
+  return rest as El
+}
 export const serializeBoard = (elements: El[], background: string, groups: Group[] = [], colors: BoardColor[] = []) =>
-  JSON.stringify({ type: 'canvas-board', version: 1, background, ...(colors.length ? { colors } : {}), ...(groups.length ? { groups } : {}), elements: elements.map(withBold) } satisfies BoardFile, null, 1)
+  JSON.stringify({ type: 'canvas-board', version: 1, background, ...(colors.length ? { colors } : {}), ...(groups.length ? { groups } : {}), elements: elements.map((e) => withBold(withoutLine(e))) } satisfies BoardFile, null, 1)
 
 /** Folder ids from the outermost to the given one. Repeated lookups return the same array. */
 export function groupPaths(groups: Group[]): (id?: string) => string[] {
@@ -273,7 +289,14 @@ function gradientOf(v: unknown): Gradient | undefined {
   const stops = v.stops.filter(isObj).slice(0, MAX_STOPS).map((s) => ({ at: between(s.at, 0, 1, 0), color: color(s.color, '#000000'), ...refOf(s) })).sort((a, b) => a.at - b.at)
   return stops.length < 2 ? undefined : { type: oneOf<Gradient['type']>(v.type, ['linear', 'radial'], 'linear'), angle: between(v.angle, -360, 360, 180), stops }
 }
-const paintOf = (e: Raw) => ({ gradient: gradientOf(e.gradient), strokeAlign: e.strokeAlign === 'inside' || e.strokeAlign === 'outside' ? (e.strokeAlign as 'inside' | 'outside') : undefined })
+const alignOf = (v: unknown): 'inside' | 'outside' | undefined => (v === 'inside' || v === 'outside' ? v : undefined)
+export const MAX_STROKES = 8, MAX_STROKE = 1000
+function strokesOf(v: unknown): Stroke[] | undefined {
+  const all = (Array.isArray(v) ? v : []).filter(isObj).slice(0, MAX_STROKES).map((s): Stroke => ({ color: color(s.color, '#1f2430'), width: between(s.width, 0, MAX_STROKE, 1), dash: dashOf(s), align: alignOf(s.align), ...refOf(s) }))
+  return all.length ? all : undefined
+}
+const paintOf = (e: Raw) => ({ gradient: gradientOf(e.gradient), strokeAlign: alignOf(e.strokeAlign), strokes: strokesOf(e.strokes) })
+const sidesOf = (e: Raw) => (Array.isArray(e.strokeWidths) && e.strokeWidths.length === 4 && e.strokeWidths.every(isNum) ? (e.strokeWidths.map((w: number) => between(w, 0, MAX_STROKE, 0)) as Sides) : undefined)
 const radiusOf = (e: Raw) => (isNum(e.radius) && e.radius > 0 ? e.radius : undefined)
 const radiiOf = (e: Raw) => (Array.isArray(e.radii) && e.radii.length === 4 && e.radii.every(isNum) ? (e.radii.map((r: number) => Math.max(0, r)) as Corners) : undefined)
 /** Files of version 0.3 and older have `bold` instead of a weight. */
@@ -302,7 +325,7 @@ const bindOf = (v: unknown): Bind | undefined =>
 const TYPE_FIELDS = new Set([
   'shape', 'radius', 'fill', 'stroke', 'strokeWidth', 'dash', 'text', 'fontSize', 'color', 'align', 'bold', 'weight', 'lineHeight', 'letterSpacing', 'spans', 'font', 'points',
   'a', 'b', 'aBind', 'bBind', 'startArrow', 'endArrow', 'route', 'bend', 'via', 'closed', 'src', 'kind', 'title', 'content', 'flipX', 'flipY',
-  'radii', 'gradient', 'strokeAlign', 'subpaths', 'mask', 'layout', 'theme'
+  'radii', 'gradient', 'strokeAlign', 'strokeWidths', 'strokes', 'subpaths', 'mask', 'layout', 'theme'
 ])
 
 /**
@@ -326,10 +349,10 @@ function readElement(e: unknown): El | null {
   if (Math.abs(base.rotation) > 1e6) base.rotation %= 360
   switch (e.type) {
     case 'shape':
-      return { ...base, type: 'shape', shape: oneOf(e.shape, SHAPES, 'rect'), fill: color(e.fill, '#ffffff'), ...strokeOf(e), dash: dashOf(e), radius: atLeast(e.radius, 0, 0), radii: radiiOf(e), ...paintOf(e), ...textOf(e, 'center'), ...flipOf(e) }
+      return { ...base, type: 'shape', shape: oneOf(e.shape, SHAPES, 'rect'), fill: color(e.fill, '#ffffff'), ...strokeOf(e), dash: dashOf(e), radius: atLeast(e.radius, 0, 0), radii: radiiOf(e), ...paintOf(e), ...(e.shape === 'rect' ? { strokeWidths: sidesOf(e) } : {}), ...textOf(e, 'center'), ...flipOf(e) }
     case 'sticky': return { ...base, type: 'sticky', fill: color(e.fill, '#ffe58a'), ...textOf(e, 'left') }
     case 'text': return { ...base, type: 'text', ...textOf(e, 'left') }
-    case 'frame': return { ...base, type: 'frame', fill: color(e.fill, '#ffffff'), gradient: gradientOf(e.gradient), radius: radiusOf(e), radii: radiiOf(e), layout: readLayout(e.layout), theme: e.theme === 'light' || e.theme === 'dark' ? e.theme : undefined }
+    case 'frame': return { ...base, type: 'frame', fill: color(e.fill, '#ffffff'), stroke: color(e.stroke, FRAME_LINE.stroke), strokeWidth: atLeast(e.strokeWidth, 0, FRAME_LINE.strokeWidth), dash: dashOf(e), ...paintOf(e), strokeWidths: sidesOf(e), radius: radiusOf(e), radii: radiiOf(e), layout: readLayout(e.layout), theme: e.theme === 'light' || e.theme === 'dark' ? e.theme : undefined }
     case 'draw': {
       const all: unknown = e.points
       if (!Array.isArray(all) || !all.length || !all.every((p) => Array.isArray(p) && isNum(p[0]) && isNum(p[1]))) return null
