@@ -102,6 +102,37 @@ test('the scene is one layer while zoomed out, and none of its own from 100% on'
   await expect(world).toHaveCSS('will-change', 'transform')
 })
 
+test('elements get no layers of their own over the dots or beside the scrolling layers panel', async () => {
+  // Screenshots cannot show this: everything is drawn again for them. The protocol of the inspector knows the layers.
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const { _session: session } = (page as any)._connection.toImpl(page).delegate, zoom = page.getByLabel('Reset zoom')
+  // The app draws the dots on a layer of their own, which this browser does not always do.
+  const dots = await page.addStyleTag({ content: '.dots { will-change: transform }' })
+  await zoom.click()
+  for (let i = 0; i < 6; i++) await page.keyboard.press('ControlOrMeta+=')
+  await expect(zoom).toHaveText('381%')
+  await expect(page.locator('.pages .layers li').first()).toBeVisible()
+  await expect.poll(() => page.locator('.world [data-element]').count()).toBeGreaterThan(0)
+  await session.send('LayerTree.enable')
+  const { root } = await session.send('DOM.getDocument')
+  const layered = async () => {
+    const { layers } = await session.send('LayerTree.layersForNode', { nodeId: root.nodeId })
+    // The page itself is a layer too, and has no attributes.
+    const names: string[] = await Promise.all(layers.map((l: { nodeId: number }) => session.send('DOM.getAttributes', { nodeId: l.nodeId }).then((r: { attributes: string[] }) => r.attributes.join(' '), () => '')))
+    return { panel: names.some((n) => /\bpanel layers\b/.test(n)), scene: names.filter((n) => /data-element|class world/.test(n)) }
+  }
+  // WebKit enlarges such a layer instead of drawing it again, which blurs text.
+  await page.getByRole('button', { name: 'Hide pages' }).click()
+  await expect.poll(layered).toEqual({ panel: false, scene: [] })
+  await page.getByRole('button', { name: 'Show pages' }).click()
+  await expect.poll(layered).toEqual({ panel: true, scene: [] })
+  await dots.evaluate((el) => (el as Element).remove())
+  await session.send('LayerTree.disable')
+  await zoom.click()
+  await page.keyboard.press('ControlOrMeta+-')
+  await expect(zoom).toHaveText('80%')
+})
+
 test('dragging everything moves the scene, and each element is where it should be afterwards', async () => {
   test.setTimeout(120_000)
   const places = () => page.evaluate(() => Object.fromEntries([...document.querySelectorAll<HTMLElement>('[data-element]')].map((e) => { const r = e.getBoundingClientRect(); return [e.dataset.element!, [r.x, r.y]] })))

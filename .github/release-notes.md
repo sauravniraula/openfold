@@ -1,5 +1,9 @@
 Openpleat is an editor for Markdown, HTML and edgeless boards, with a built-in MCP server.
 
+**New in 0.4.2**
+
+- **Sharp text when you zoom in.** Text and shapes on a board could turn blurry above 100%. They are now drawn again at every size.
+
 **New in 0.4.1**
 
 - **Large shadows no longer freeze a board.** A page with several large shadows could stop for seconds when you opened it or zoomed out. It now opens at once, and exports of such shadows are quicker too.
