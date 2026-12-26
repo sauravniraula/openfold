@@ -91,3 +91,24 @@ export interface SyncStatus {
   /** Copies made because a file was changed here and in the cloud at once, newest first. */
   conflicts: { path: string; at: number }[]
 }
+
+// AI apps that are connected over MCP. See docs/cloud/MCP.md.
+
+/** What an AI app may do in a workspace. Never more than the person who allowed it. */
+export type McpAccess = 'read' | 'edit'
+/** An AI app that asks to be connected. `name` is what it says about itself. */
+export interface McpRequest {
+  name: string
+  /** Where the answer goes, such as `127.0.0.1` or `claude.ai`, or the scheme of an app, such as `cursor`. */
+  host: string
+  /** Whether that is on this computer. */
+  local: boolean
+}
+/** `query` is that of the page, as it came. `workspace` and `access` are only needed to allow. */
+export interface McpDecision { query: string; allow: boolean; workspace?: string; access?: McpAccess }
+export interface McpApp { id: string; name: string; host: string; workspace: string; access: McpAccess; created: number; /** Null when it was never used. */ used: number | null }
+/** A tool as the server lists it. `look` changes nothing that is stored, so access to read is enough. */
+export interface McpToolInfo { name: string; description: string; inputSchema: object; readOnly: boolean; look: boolean }
+/** Between a tab and the hub, as JSON. */
+export type FromTab = { type: 'hello'; id: string; front: boolean } | { type: 'front' } | { type: 'reply'; id: string; result?: unknown; error?: string }
+export type ToTab = { type: 'call'; id: string; name: string; args: Record<string, unknown>; /** The name of the app that calls. */ app: string }
