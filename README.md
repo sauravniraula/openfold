@@ -142,7 +142,7 @@ With a tab focused, the arrow keys, Home and End move between tabs and Delete cl
 | Copy while dragging | ⌥ and drag |
 | Skip snapping | Hold ⌘ |
 | Keep proportions, or turn in steps of 15° | Hold ⇧ |
-| Go into a group or frame, and back out | Double-click or Enter, ⇧Enter |
+| Go into a group or frame, and back out | Double-click or Enter, ⇧Enter. Every further quick click goes one level deeper |
 | Select the element under the pointer, however deep | ⌘ and click |
 | Edit text or a document | Enter or double-click |
 | Edit the points of a path, or of a shape | Double-click a path; Edit points for a shape |

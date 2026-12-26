@@ -46,6 +46,39 @@ test('a group is one box, and double-clicks go into it one level at a time', asy
   expect(await picked(app)).toBe('one,three,two')
 })
 
+/** Clicks as someone does who does not wait, so each counts as one more of the same series. */
+async function fast(page: Page, [x, y]: readonly [number, number], from: number, to = from) {
+  await page.mouse.move(x, y)
+  for (let n = from; n <= to; n++) { await page.mouse.down({ clickCount: n }); await page.mouse.up({ clickCount: n }) }
+}
+
+test('every quick click goes one level further in, and one too many does not start writing', async ({ app, page }) => {
+  const deep = [...BOARD.filter((e) => e.id !== 'one'), box('one', 40, 40, 80, 60, { groupId: 'pair' }), box('four', 40, 110, 40, 30, { groupId: 'pair' })]
+  await app.openBoard(deep, [...GROUPS, { id: 'pair', name: 'Pair', parentId: 'row' }])
+  const at = await middle(page, 'one'), editor = page.locator('.text-editor')
+  for (const [n, ids] of ['four,one,three,two', 'four,one,two', 'four,one', 'one', 'one'].entries()) {
+    await fast(page, at, n + 1)
+    expect([n + 1, await picked(app)]).toEqual([n + 1, ids])
+  }
+  await expect(editor).toHaveCount(0)
+  // Whoever goes on clicking wants to write.
+  await fast(page, at, 6)
+  await expect(editor).toHaveCount(1)
+  await page.keyboard.press('Escape')
+
+  // All in one go, without a look in between.
+  await page.mouse.click(...await middle(page, 'free'))
+  await fast(page, at, 1, 4)
+  expect(await picked(app)).toBe('one')
+  // A quick series that ends in a drag moves what is selected, and goes no further in.
+  await page.mouse.click(...await middle(page, 'free'))
+  await fast(page, at, 1, 2)
+  await page.mouse.down({ clickCount: 3 })
+  await page.mouse.move(at[0] + 40, at[1] + 30, { steps: 4 })
+  await page.mouse.up({ clickCount: 3 })
+  expect(await picked(app)).toBe('four,one,two')
+})
+
 test('a frame is one box, however much is on it, and lets clicks through', async ({ app, page }) => {
   await app.openBoard(BOARD, GROUPS)
   const p = await app.at(450, 200)

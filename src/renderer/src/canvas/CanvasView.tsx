@@ -448,6 +448,7 @@ export const CanvasView = memo(function CanvasView({ board, active }: { board: B
 
   function onPointerDown(e: React.PointerEvent) {
     if ((e.target as Element).closest('[data-interactive], [data-ui]')) return
+    pressed.current = { x: e.clientX, y: e.clientY }
     if (gesture.current) {
       if (gesture.current.pointerId !== e.pointerId) return
       // The release of the previous press never arrived.
@@ -801,6 +802,29 @@ export const CanvasView = memo(function CanvasView({ board, active }: { board: B
     if (g?.pointerId === e.pointerId) setTimeout(() => { if (gesture.current === g) cancel() })
   }
 
+  const pressed = useRef<Pt>({ x: 0, y: 0 })
+  /** Which click of a quick series got to the element itself. */
+  const reached = useRef(0)
+  /** One level further in, until it is the element itself, which is edited then. */
+  function goIn(e: React.MouseEvent, target: El): boolean {
+    const next = entered(board.get(), target)
+    if (next) { board.select(next); reached.current = e.detail }
+    // A click too many in a series does not start writing. Another double-click does.
+    else if (e.detail > 2 && e.detail < reached.current + 2) return true
+    else if (target.type === 'frame') return false
+    else startEditing(target)
+    return true
+  }
+  /** Clicks after the second of a quick series each go in as well. Web views report no more double-clicks for them, and Chrome only for every other one. */
+  function onClick(e: React.MouseEvent) {
+    if (e.detail < 3 || e.shiftKey || space || tool !== 'select' || board.get().editing || performance.now() - penDone.current < 500) return
+    if (Math.hypot(e.clientX - pressed.current.x, e.clientY - pressed.current.y) > 4) return
+    const over = document.elementFromPoint(e.clientX, e.clientY), handle = over?.closest('[data-handle]')?.getAttribute('data-handle')
+    if (over?.closest('[data-interactive], [data-ui]') || handle === 'bend' || readTarget(handle)) return
+    const target = pick(toWorld(e))
+    if (target) goIn(e, target)
+  }
+
   /** When a point was last added by clicking a piece of a path. */
   const added = useRef(-Infinity)
   function onDoubleClick(e: React.MouseEvent) {
@@ -822,11 +846,10 @@ export const CanvasView = memo(function CanvasView({ board, active }: { board: B
       if (point?.kind === 'point' && performance.now() - added.current > 500) toggleAt(board, edited.id, point.i)
       return
     }
+    // The third and later clicks are for `onClick`.
+    if (e.detail > 2) return
     const p = toWorld(e), target = pick(p)
-    // One level further in, until it is the element itself, which is edited then.
-    const next = target && entered(board.get(), target)
-    if (next) return board.select(next)
-    if (target && target.type !== 'frame') return startEditing(target)
+    if (target && goIn(e, target)) return
     if (over?.closest('[data-handle]') || readOnlyNow()) return
     const el = newElement('text', { x: p.x, y: p.y - 13 })!
     board.add([{ ...el, w: 2, h: 27 }])
@@ -1146,7 +1169,7 @@ export const CanvasView = memo(function CanvasView({ board, active }: { board: B
       <Edge of="layers" />
       <div
         ref={root} className={`canvas ${space || tool !== 'select' ? 'tooling' : ''} ${dragging ? 'dragging' : ''} ${dragging === 'move' ? 'moving' : ''} ${readOnly ? 'viewing' : ''}`} data-testid="canvas" style={{ cursor, backgroundColor: background }}
-        onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={onPointerUp} onPointerCancel={onPointerCancel} onLostPointerCapture={onLostPointerCapture} onDoubleClick={onDoubleClick} onContextMenu={onContextMenu}
+        onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={onPointerUp} onPointerCancel={onPointerCancel} onLostPointerCapture={onLostPointerCapture} onClick={onClick} onDoubleClick={onDoubleClick} onContextMenu={onContextMenu}
         // The middle button pans; it must not start autoscroll or paste.
         onMouseDown={(e) => { if (e.button === 1) e.preventDefault() }}
         onPointerLeave={() => {
