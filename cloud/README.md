@@ -41,7 +41,7 @@ To set it up in another account:
    npx wrangler r2 bucket dev-url get openpleat-files
    ```
 
-2. The database. Put the id that is printed into `database_id` in `cloud/wrangler.jsonc`, and the address of the website into `APP_URL`.
+2. The database. Put the id that is printed into `database_id` in `cloud/wrangler.jsonc`, that of your account into `account_id`, and the address of the website into `APP_URL`.
 
    ```sh
    npx wrangler d1 create openpleat

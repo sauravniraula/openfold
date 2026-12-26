@@ -1,6 +1,7 @@
 import { env } from 'cloudflare:workers'
 import { expect, it } from 'vitest'
 import type { Me } from '../../src/shared/cloud'
+import { tidy } from '../src/auth'
 import { ask, person, post, type Person } from './people'
 
 const CLIENT = 'openpleat-desktop', AGENT = 'Openpleat/0.5 (macOS)'
@@ -61,6 +62,8 @@ it('stays out after 10 minutes', async () => {
   const ada = await person(), code = await start(), approved = await start()
   await look(ada, approved); await answer(ada, approved, 'approve')
   await env.DB.prepare('UPDATE deviceCode SET expiresAt = ? WHERE deviceCode IN (?, ?)').bind(new Date(Date.now() - 1000).toISOString(), code.device_code, approved.device_code).run()
+  // This runs now and then beside other requests.
+  await tidy(env)
   expect((await look(ada, code)).status).toBe(400)
   expect((await answer(ada, code, 'approve')).status).toBe(400)
   expect(await poll(code)).toMatchObject({ status: 400, error: 'expired_token' })

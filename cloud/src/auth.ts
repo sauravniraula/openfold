@@ -94,10 +94,12 @@ async function consume(env: Env, key: string, { window, max }: { window: number;
   return { allowed: row.count <= max, retryAfter: row.count <= max ? null : Math.max(1, Math.ceil((row.since - start) / 1000)) }
 }
 export async function tidy(env: Env): Promise<void> {
-  const now = new Date().toISOString()
+  const before = (ms: number) => new Date(Date.now() - ms).toISOString()
   await env.DB.batch([
     env.DB.prepare('DELETE FROM rate_limit WHERE since < ?').bind(Date.now() - DAY * 1000),
-    ...['session', 'verification', 'deviceCode'].map((table) => env.DB.prepare(`DELETE FROM ${table} WHERE expiresAt < ?`).bind(now))
+    ...['session', 'verification'].map((table) => env.DB.prepare(`DELETE FROM ${table} WHERE expiresAt < ?`).bind(before(0))),
+    // An app that still asks is told that its code has expired, and not that there never was one.
+    env.DB.prepare('DELETE FROM deviceCode WHERE expiresAt < ?').bind(before(60 * 60 * 1000))
   ])
 }
 
