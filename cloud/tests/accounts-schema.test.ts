@@ -19,6 +19,18 @@ it('is migrated once', async () => {
   expect((await env.DB.prepare('PRAGMA foreign_key_check').all()).results).toEqual([])
 })
 
+it('hashes what the page made of a password only once, and mixes it up with no other', async () => {
+  const secret = `v1.${'a'.repeat(43)}`, mine = await hashPassword(secret)
+  expect(mine).toMatch(/^v1:[0-9a-f]{32}:[0-9a-f]{64}$/)
+  expect(mine).not.toBe(await hashPassword(secret))
+  expect(await verifyPassword({ hash: mine, password: secret })).toBe(true)
+  for (const wrong of [`v1.${'b'.repeat(43)}`, 'a'.repeat(43), '', mine]) expect(await verifyPassword({ hash: mine, password: wrong })).toBe(false)
+  for (const broken of ['v1:', 'v1::', 'v1:abc:', mine.slice(0, -2)]) expect(await verifyPassword({ hash: broken, password: secret })).toBe(false)
+  // Something that only looks like it is a password as any other.
+  expect(await hashPassword(`${secret}a`)).not.toMatch(/^v1:/)
+  expect(await verifyPassword({ hash: await hashPassword('pässword one'), password: secret })).toBe(false)
+})
+
 it('hashes passwords as Better Auth does', async () => {
   const mine = await hashPassword('pässword one'), other = await hashPassword('pässword one')
   expect(mine).not.toBe(other)

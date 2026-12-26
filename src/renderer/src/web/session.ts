@@ -4,6 +4,7 @@ import { createAccessControl } from 'better-auth/plugins/access'
 import { adminAc, defaultStatements, memberAc, ownerAc } from 'better-auth/plugins/organization/access'
 import type { CloudConfig, Me, Role } from '../../../shared/cloud'
 import { call, CloudFailure } from './http'
+import { stretched } from './password'
 
 /** Accounts, seen from the page: Better Auth's client and what its failures mean in our words. */
 
@@ -76,7 +77,7 @@ export async function ask<A extends { data: unknown; error: object | null }>(req
 
 /** What a failed Google sign-in or a link from a mail left in the address. */
 export function returned(code: string): { title: string; text: string } {
-  if (code === 'account_not_linked') return { title: 'This address has a password', text: 'There already is an account with this address, and Google is not connected to it. Sign in with the password, then connect Google under Account.' }
+  if (code === 'account_not_linked') return { title: 'This address has a password', text: 'There already is an account with this address, and Google is not connected to it. Sign in with the password, then connect Google under Account. If you have no password, choose one with “Forgot password?”.' }
   if (code === 'access_denied') return { title: 'Google was cancelled', text: 'Nothing was changed. You can try again.' }
   if (code === 'signup_disabled') return { title: 'No account yet', text: 'There is no account for this Google address. Create one first.' }
   if (code === 'email_not_verified' || code === 'email_not_found') return { title: 'Google did not confirm your address', text: 'Confirm it at Google first, or use a password here.' }
@@ -112,6 +113,14 @@ export const go = (to: string) => { location.assign(to); return new Promise<neve
 
 /** Leaves for Google, which comes back to `next`, or to `failed` with `error` in the address. */
 export const withGoogle = (next: string, failed: string) => ask(auth.signIn.social({ provider: 'google', callbackURL: next, errorCallbackURL: failed })).then(() => new Promise<never>(() => {}))
+
+// Every password goes through here, so that none leaves the page.
+export const signInWith = async (email: string, password: string) => ask(auth.signIn.email({ email, password: await stretched(email, password) }))
+export const signUpWith = async (name: string, email: string, password: string, callbackURL: string) => ask(auth.signUp.email({ name, email, password: await stretched(email, password), callbackURL }))
+export const resetTo = async (email: string, password: string, token: string) => ask(auth.resetPassword({ newPassword: await stretched(email, password), token }))
+export const changePassword = async (email: string, current: string, next: string, revokeOtherSessions: boolean) =>
+  ask(auth.changePassword({ currentPassword: await stretched(email, current), newPassword: await stretched(email, next), revokeOtherSessions }))
+export const deleteWith = async (email: string, password: string) => ask(auth.deleteUser({ password: await stretched(email, password), callbackURL: '/sign-in' }))
 
 export const inviteLink = (id: string) => `${location.origin}/invite/${id}`
 export const createWorkspace = async (name: string) => (await ask(auth.organization.create({ name, slug: crypto.randomUUID() }))).id

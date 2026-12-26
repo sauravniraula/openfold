@@ -10,7 +10,7 @@ export default defineConfig(async () => ({
         MIGRATIONS: await readD1Migrations(`${import.meta.dirname}/migrations`),
         APP_URL: 'https://app.test', AUTH_SECRET: 'only-for-tests-only-for-tests-only-for-tests', PASSWORDS: 'on',
         // What is in .dev.vars is for `npm run dev:cloud`, and must not change a test.
-        GOOGLE_CLIENT_ID: '', GOOGLE_CLIENT_SECRET: ''
+        GOOGLE_CLIENT_ID: '', GOOGLE_CLIENT_SECRET: '', RESEND_API_KEY: ''
       }
     }
   })],

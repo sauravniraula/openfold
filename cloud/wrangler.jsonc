@@ -23,5 +23,5 @@
   // Reached only through the website, which passes on what belongs to the app. See website/functions.
   "workers_dev": false,
   "preview_urls": false,
-  "vars": { "APP_URL": "https://openpleat.pages.dev" }
+  "vars": { "APP_URL": "https://openpleat.pages.dev", "PASSWORDS": "on", "EMAIL_FROM": "openpleat@saurav-niraula.com.np" }
 }

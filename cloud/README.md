@@ -26,10 +26,10 @@ The app is at https://openpleat.pages.dev/app. That address is the website (`web
 
 It runs on the free plan, within its limits:
 
-- A request may use 10 ms of CPU time. Checking a password takes about 50 ms on purpose, so `PASSWORDS` is not set and people sign in with Google. Set it to `on` only with Workers Paid.
+- A request may use 10 ms of CPU time. Making a password slow to guess takes longer than that on purpose, so the page does it (`src/renderer/src/web/password.ts`) and the server hashes the result once more. A script that sends a plain password gets the slow hash, which takes about 50 ms.
 - 100,000 requests a day, for the whole account.
 - 10 minutes a day for HTML pages exported as PDF or PNG.
-- There is no mail without a domain of your own. Whoever invites someone passes on the link.
+- Mail goes through [Resend](https://resend.com), which has a free plan of its own and needs a domain of yours.
 
 To set it up in another account:
 
@@ -57,13 +57,14 @@ To set it up in another account:
    openssl rand -base64 32 | npx wrangler secret put AUTH_SECRET --config cloud/wrangler.jsonc
    npx wrangler secret put GOOGLE_CLIENT_ID --config cloud/wrangler.jsonc
    npx wrangler secret put GOOGLE_CLIENT_SECRET --config cloud/wrangler.jsonc
+   npx wrangler secret put RESEND_API_KEY --config cloud/wrangler.jsonc
    ```
 
 5. The website, as in [website/README.md](../website/README.md).
 
 For a new version, apply the migrations as in step 2 and deploy the Worker as in the first line of step 4. The website only has to follow when its own files or the list of routes change.
 
-With a domain on Cloudflare, mail can be switched on: `npx wrangler email sending enable example.com`, then add `"send_email": [{ "name": "EMAIL" }]` and the variable `EMAIL_FROM` to `cloud/wrangler.jsonc`. Accounts with a password then have to confirm their address, and invitations are mailed.
+Mail needs a domain that is verified at Resend, a sender on it in `EMAIL_FROM` (`cloud/wrangler.jsonc`), and an API key as the secret `RESEND_API_KEY`. The key only needs the right to send from that domain. Without the key nothing is mailed: whoever invites someone passes on the link.
 
 ## Settings
 
@@ -71,10 +72,10 @@ With a domain on Cloudflare, mail can be switched on: `npx wrangler email sendin
 | --- | --- | --- |
 | `APP_URL` | variable | Where people reach the app, without a slash at the end. Requests from any other origin are refused |
 | `AUTH_SECRET` | secret | At least 32 characters. Signs the cookies |
-| `PASSWORDS` | variable | `on` lets accounts have a password. `npm run dev:cloud` sets it |
+| `PASSWORDS` | variable | `on` lets accounts have a password. Only with mail on a public server: without it nobody can prove an address or replace a forgotten password. `npm run dev:cloud` sets it |
 | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | secrets | Sign-in with Google. Only with both |
-| `EMAIL` | binding | Cloudflare Email Sending. Only together with `EMAIL_FROM` |
-| `EMAIL_FROM` | variable | The sender, on a domain set up for sending |
+| `RESEND_API_KEY` | secret | Sends mail through Resend. Only together with `EMAIL_FROM` |
+| `EMAIL_FROM` | variable | The sender, on a domain that is verified at Resend |
 
 With mail, a password account has to confirm its address, and invitations are mailed. Without mail, whoever invites copies the link `/invite/<id>` and passes it on.
 

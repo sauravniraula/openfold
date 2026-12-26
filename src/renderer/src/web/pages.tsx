@@ -7,7 +7,7 @@ import { when } from '../components/Dialog'
 import { spell } from '../components/Sync'
 import { Field, Form, GoogleButton, useAction, useLoad } from './forms'
 import { Face } from './Face'
-import { ask, auth, AuthFailure, go, MIN_PASSWORD, returned, ROLES, START, withGoogle, withNext } from './session'
+import { ask, auth, AuthFailure, go, MIN_PASSWORD, returned, ROLES, START, resetTo, signInWith, signUpWith, withGoogle, withNext } from './session'
 
 /** What the web shows instead of the app: signing in and up, a new password, invitations and connecting a computer. */
 
@@ -70,7 +70,7 @@ export function SignIn({ offer, next, error, query }: PageProps) {
     <Page title={offer.password ? 'Sign in' : `Sign in to ${APP_NAME}`} lead={!error && query.has('confirmed') ? 'Your address is confirmed. Sign in to go on.' : (purpose(next) ?? (offer.password ? undefined : GOOGLE))}>
       <Returned error={error} />
       {offer.password && <Form button="Sign in" busy="Signing in…" submit={async ({ email, password }) => {
-        try { await ask(auth.signIn.email({ email, password })) } catch (e) {
+        try { await signInWith(email, password) } catch (e) {
           // The server has sent a new link with this answer.
           if (e instanceof AuthFailure && e.code === 'EMAIL_NOT_VERIFIED') return setUnproven(email)
           throw e
@@ -94,7 +94,7 @@ export function SignUp({ offer, next, error }: PageProps) {
     <Page title="Create an account" lead={purpose(next)}>
       <Returned error={error} />
       <Form button="Create account" busy="Creating…" submit={async ({ name, email, password }) => {
-        const { token } = await ask(auth.signUp.email({ name, email, password, callbackURL: confirmed(next) }))
+        const { token } = await signUpWith(name, email, password, confirmed(next))
         // Without a session the address has to be confirmed first.
         if (token) await go(next)
         else if (offer.email) setWaiting(email)
@@ -112,8 +112,8 @@ export function SignUp({ offer, next, error }: PageProps) {
 
 export function Reset({ offer, next, error, query }: PageProps) {
   // Kept here only: the address is cleaned at once, so the key to the account is in no history and no screenshot.
-  const [token] = useState(() => query.get('token'))
-  const [state, setState] = useState<{ at: 'ask' | 'choose' | 'done' | 'late' } | { at: 'sent'; email: string }>({ at: token ? 'choose' : error ? 'late' : 'ask' })
+  const [[token, email]] = useState(() => [query.get('token'), query.get('email')])
+  const [state, setState] = useState<{ at: 'ask' | 'choose' | 'done' | 'late' } | { at: 'sent'; email: string }>({ at: token && email ? 'choose' : token || error ? 'late' : 'ask' })
   const send = (email: string) => ask(auth.requestPasswordReset({ email, redirectTo: withNext('/reset', next) }))
   useEffect(() => { if (token || error) history.replaceState(null, '', withNext('/reset', next)) }, [])
   const back = <p className="gate-foot"><a href={withNext('/sign-in', next)}>Back to sign in</a></p>
@@ -124,14 +124,15 @@ export function Reset({ offer, next, error, query }: PageProps) {
     </Page>
   )
   if (state.at === 'choose') return (
-    <Page title="Choose a new password">
+    <Page title="Choose a new password" lead={<>For <strong><bdi>{email}</bdi></strong></>}>
       <Form button="Change password" submit={async ({ password }) => {
-        try { await ask(auth.resetPassword({ newPassword: password, token: token! })) } catch (e) {
+        try { await resetTo(email!, password, token!) } catch (e) {
           if (e instanceof AuthFailure && e.code === 'INVALID_TOKEN') return setState({ at: 'late' })
           throw e
         }
         setState({ at: 'done' })
       }}>
+        <input type="email" name="email" autoComplete="username" value={email!} readOnly hidden />
         <Field label="New password" name="password" type="password" autoComplete="new-password" minLength={MIN_PASSWORD} hint={`At least ${MIN_PASSWORD} characters.`} autoFocus />
       </Form>
       {back}

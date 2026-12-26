@@ -11,7 +11,7 @@ import { Account } from './Account'
 import { showInAddress } from './api'
 import { Field, Form, GoogleButton } from './forms'
 import { People } from './People'
-import { ask, auth, createWorkspace, go, ROLES, whoAmI, withNext } from './session'
+import { ask, auth, createWorkspace, go, ROLES, signInWith, whoAmI, withNext } from './session'
 
 /** Where to go once the person agreed to lose what could not be saved. */
 const useLeaving = create<{ then: (() => Promise<unknown>) | null }>(() => ({ then: null }))
@@ -48,7 +48,7 @@ function SignedOut({ me, offer, onBack }: { me: Me; offer: CloudConfig; onBack: 
       <div className="part">
         <p>You have been signed out. Your open documents stay here. Saving goes on once you sign in as <strong><bdi>{me.user.email}</bdi></strong>.</p>
         {other && <div className="notice"><div role="alert"><strong>This is another account</strong><p>Sign in as {me.user.email} to keep what you have open here.</p></div></div>}
-        {offer.password && <Form button="Sign in" busy="Signing in…" submit={async ({ password }) => { await ask(auth.signIn.email({ email: me.user.email, password })); await look() }}>
+        {offer.password && <Form button="Sign in" busy="Signing in…" submit={async ({ password }) => { await signInWith(me.user.email, password); await look() }}>
           <Field label="Email" name="email" type="email" autoComplete="username" value={me.user.email} readOnly />
           <Field label="Password" name="password" type="password" autoComplete="current-password" first />
         </Form>}
