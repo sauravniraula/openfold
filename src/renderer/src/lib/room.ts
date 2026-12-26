@@ -245,7 +245,7 @@ export function openRoom(at: LiveRoom, host: Host, opened: Snap | string, { tell
   let retry: ReturnType<typeof setTimeout> | undefined, pushing: ReturnType<typeof setTimeout> | undefined, pulling: ReturnType<typeof setTimeout> | undefined, asking: ReturnType<typeof setTimeout> | undefined, checking: ReturnType<typeof setTimeout> | undefined
   /** Changes made here, how many of them the server has said to have, and how many it had to have for each question still open. */
   let edits = 0, confirmed = 0
-  let questions: number[] = []
+  let questions: number[] = [], askedAt = -Infinity
 
   const binding = board
     ? bindBoard(doc, board, pictures, () => { if (joined && !over) { pull(); push() } }, (text) => host.say(text, true), opened as Snap)
@@ -277,9 +277,10 @@ export function openRoom(at: LiveRoom, host: Host, opened: Snap | string, { tell
     message(MESSAGE.sync, (e) => writeSyncStep1(e, doc))
   }
   function ask() {
+    // Soon after a single change, and once a second while they go on: the server stores what it holds each time.
     // What a viewer sends is not stored, so there is nothing to ask about until that changes.
     if (!synced || !edit || asking || questions.length || confirmed >= edits) return
-    asking = setTimeout(() => { asking = undefined; if (synced && confirmed < edits) question() }, 300)
+    asking = setTimeout(() => { asking = undefined; if (synced && confirmed < edits) { askedAt = performance.now(); question() } }, Math.max(300, askedAt + 1000 - performance.now()))
   }
 
   let pushedAt = 0, pushCost = 0, pulledAt = 0, pullCost = 0

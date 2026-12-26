@@ -43,6 +43,8 @@ interface Info { peer: Peer; session: string; canEdit: boolean; checked: number;
 
 const SECOND = 1000, MINUTE = 60 * SECOND
 const PAUSE = 2 * SECOND, LONGEST_WAIT = 10 * SECOND, RECHECK = 5 * MINUTE
+/** How long a change can wait to be stored together with the next ones. A page asks about its changes sooner. */
+const HOLD = 2 * SECOND
 export const MAX_CONNECTIONS = 50
 /** Messages of one connection: so many at once, and so many each second after that. */
 const BURST = 1000, RATE = 200
@@ -135,6 +137,9 @@ export class Room extends DurableObject<Env> {
   private notBefore = 0
   private rates = new WeakMap<WebSocket, { left: number; at: number }>()
   private lastRow = 0
+  /** Changes that are in the doc and not in the log yet, see `store`. They stay here until they are. */
+  private held: { update: Uint8Array; by: string }[] = []
+  private storing: ReturnType<typeof setTimeout> | undefined
   /** Changed by tests. */
   blobGrace = BLOB_GRACE
 
@@ -303,6 +308,8 @@ export class Room extends DurableObject<Env> {
     if (step > 2) throw new Error('Unknown step')
     if (!this.doc && !await this.alone(() => this.load())) return
     if (step === 0) {
+      // The answer tells the page that everything it sent before is kept.
+      this.store()
       const theirs = Y.decodeStateVector(content), missing = Y.encodeStateAsUpdate(this.doc!, content), old = foreign(this.doc!, theirs)
       this.send(ws, syncMessage(1, old.size ? Y.mergeUpdates([missing, forgetting(old)]) : missing))
     } else if (this.info(ws).canEdit) await this.edit(ws, content, step === 2)
@@ -318,11 +325,12 @@ export class Room extends DurableObject<Env> {
     }
     // The weighing waited, and the doc is another one if it could not be used.
     if (this.doc !== doc) return this.inDoc(() => this.edit(ws, update, live))
-    const rows = this.lastRow
     if (structs.length || ds.clients.size) {
       const clocks = new Map<number, number>()
       for (const s of structs) clocks.set(s.id.client, Math.max(clocks.get(s.id.client) ?? 0, s.id.clock + s.length))
       const old = foreign(doc, clocks), was = old.size ? fileOfDoc(doc, kind) : ''
+      if (old.size) this.store()
+      const rows = this.lastRow
       try {
         const gone = doc.store.pendingDs
         Y.applyUpdate(doc, old.size ? Y.mergeUpdates([update, forgetting(old)]) : update, ws)
@@ -333,27 +341,48 @@ export class Room extends DurableObject<Env> {
         throw e
       }
       // Of another history, and now deleted in it. This has to be kept, because what the person writes next can refer to it.
+      if (old.size) this.store()
       if (old.size && was === fileOfDoc(doc, kind)) this.ctx.storage.sql.exec('UPDATE log SET edit = 0 WHERE id > ?', rows)
       // It goes on from something that never got here. An answer to this question is no reason to ask again.
       if (live && doc.store.pendingStructs) this.send(ws, syncMessage(0, Y.encodeStateVector(doc)))
     }
     // Nothing new, so everything this person has is stored.
-    if (rows === this.lastRow && !this.dirty && !this.waiting) this.send(ws, noteMessage({ type: 'saved', version: this.file!.version! }))
+    if (!this.dirty && !this.waiting) this.send(ws, noteMessage({ type: 'saved', version: this.file!.version! }))
   }
   private async inDoc(then: () => Promise<void>): Promise<void> { if (this.doc || await this.alone(() => this.load())) await then() }
 
   /** Everything that changes the doc comes through here. */
   private changed(update: Uint8Array, origin: unknown): void {
     if (origin !== STORED) {
-      const by = this.info(origin instanceof Again ? origin.ws : origin as WebSocket).peer.id, id = ++this.lastRow
-      this.ctx.storage.transactionSync(() => {
-        for (let part = 0; part * CHUNK < update.length; part++) this.ctx.storage.sql.exec('INSERT INTO log (id, part, by, edit, data) VALUES (?, ?, ?, 1, ?)', id, part, by, update.slice(part * CHUNK, (part + 1) * CHUNK).buffer)
-      })
+      this.held.push({ update, by: this.info(origin instanceof Again ? origin.ws : origin as WebSocket).peer.id })
+      this.storeSoon()
       this.lastEdit = Date.now()
       this.firstEdit ||= this.lastEdit
       this.arm(Math.min(this.lastEdit + PAUSE, this.firstEdit + LONGEST_WAIT))
     }
     this.tell(syncMessage(2, update), origin)
+  }
+
+  /**
+   * Puts the held changes into the log, as one row. Each row written counts towards a daily limit, and a drag makes twenty changes a second.
+   * If the object stops before, the pages still have them: they send what the room is missing when they connect again.
+   */
+  private store(): void {
+    clearTimeout(this.storing)
+    this.storing = undefined
+    if (!this.held.length) return
+    const update = this.held.length > 1 ? Y.mergeUpdates(this.held.map((h) => h.update)) : this.held[0].update, { by } = this.held.at(-1)!, id = this.lastRow + 1
+    try {
+      this.ctx.storage.transactionSync(() => {
+        for (let part = 0; part * CHUNK < update.length; part++) this.ctx.storage.sql.exec('INSERT INTO log (id, part, by, edit, data) VALUES (?, ?, ?, 1, ?)', id, part, by, update.slice(part * CHUNK, (part + 1) * CHUNK).buffer)
+      })
+    } catch (e) { this.storeSoon(); throw e }
+    this.lastRow = id
+    this.held = []
+  }
+  /** The timer also keeps the object from going to sleep with something held. */
+  private storeSoon(): void {
+    this.storing ??= setTimeout(() => { this.storing = undefined; try { this.store() } catch (e) { console.error('Changes could not be stored. This is tried again.', e) } }, HOLD)
   }
 
   /** What others see of a person. It is only passed on for the one client id a connection has, and always with the person's own name. */
@@ -448,12 +477,12 @@ export class Room extends DurableObject<Env> {
   /** How often the file was written without a picture that still is on its way. 0 when none is missing. */
   private get waiting(): number { return this.isOpen ? this.ctx.storage.sql.exec<{ waiting: number }>('SELECT waiting FROM place').one().waiting : 0 }
   private set waiting(n: number) { if (this.isOpen) this.ctx.storage.sql.exec('UPDATE place SET waiting = ?', n) }
-  private get dirty(): boolean { return this.isOpen && this.ctx.storage.sql.exec('SELECT 1 FROM log LIMIT 1').toArray().length > 0 }
+  private get dirty(): boolean { return this.held.length > 0 || (this.isOpen && this.ctx.storage.sql.exec('SELECT 1 FROM log LIMIT 1').toArray().length > 0) }
   private open(file: CloudFile): void {
     this.ctx.storage.transactionSync(() => {
       this.ctx.storage.sql.exec('CREATE TABLE place (workspace TEXT, id TEXT, waiting INTEGER)')
       // `edit` is 0 for changes of the history that leave the document as it is.
-      this.ctx.storage.sql.exec('CREATE TABLE log (id INTEGER, part INTEGER, by TEXT, edit INTEGER, data BLOB, PRIMARY KEY (id, part))')
+      this.ctx.storage.sql.exec('CREATE TABLE log (id INTEGER, part INTEGER, by TEXT, edit INTEGER, data BLOB, PRIMARY KEY (id, part)) WITHOUT ROWID')
       this.ctx.storage.sql.exec('INSERT INTO place VALUES (?, ?, 0)', file.workspace, file.id)
     })
   }
@@ -494,6 +523,7 @@ export class Room extends DurableObject<Env> {
       }
       use()
       this.lastRow = Math.max(this.lastRow, last)
+      for (const { update } of this.held) { Y.applyUpdate(doc, update); size += update.length }
     }
     doc.on('update', (u: Uint8Array, origin: unknown) => { if (this.doc === doc) this.changed(u, origin) })
     Object.assign(this, { doc, file, size })
@@ -539,6 +569,7 @@ export class Room extends DurableObject<Env> {
     const { waiting } = this
     if (!this.dirty && !waiting) return
     if (!await this.load()) return this.end()
+    this.store()
     const doc = this.doc!, file = this.file!, upTo = this.lastRow, state = Y.encodeStateAsUpdate(doc)
     const [last] = this.ctx.storage.sql.exec<{ by: string }>('SELECT by FROM log WHERE edit = 1 ORDER BY id DESC LIMIT 1').toArray()
     let now = file
@@ -644,6 +675,9 @@ export class Room extends DurableObject<Env> {
     await this.ctx.storage.deleteAlarm()
     await this.ctx.storage.deleteAll()
     this.pictures.clear()
+    clearTimeout(this.storing)
+    this.storing = undefined
+    this.held = []
     this.size = this.lastRow = this.alarmAt = this.firstEdit = this.lastEdit = this.failures = this.notBefore = 0
   }
 }
