@@ -220,11 +220,14 @@ function Shown({ view: { doc, text, board } }: { view: View }) {
 function Shared({ look }: { look: () => Promise<View> }) {
   const [state, setState] = useState<{ view?: View; problem?: unknown }>({}), again = useRef(() => {})
   useEffect(() => {
-    let timer: ReturnType<typeof setTimeout> | undefined, running = false, over = false
+    let timer: ReturnType<typeof setTimeout> | undefined, running = false, asked = false, over = false
     const visible = () => document.visibilityState === 'visible'
     const go = async () => {
-      if (running || over) return
+      if (over) return
+      // What is on its way may be from before whatever made someone look again.
+      if (running) { asked = true; return }
       running = true
+      asked = false
       clearTimeout(timer)
       try { const view = await look(); setState({ view }) } catch (e) {
         over ||= e instanceof Gone
@@ -232,7 +235,7 @@ function Shared({ look }: { look: () => Promise<View> }) {
         setState((s) => (s.view && !(e instanceof Gone) ? s : { problem: e }))
       }
       running = false
-      if (visible() && !over) timer = setTimeout(go, EVERY)
+      if (visible() && !over) timer = setTimeout(go, asked ? 0 : EVERY)
     }
     const wake = () => { if (visible()) void go(); else clearTimeout(timer) }
     again.current = () => void go()

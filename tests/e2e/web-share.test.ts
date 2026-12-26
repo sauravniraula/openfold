@@ -23,6 +23,8 @@ class Server {
   shares: Share[] = []
   files: CloudFile[] = []
   broken = false
+  /** Answers wait for this. What they say is decided before. */
+  hold: Promise<void> | null = null
   /** Method and address of everything the page asked for. */
   readonly calls: string[] = []
   constructor(readonly page: Page, readonly url: string) {}
@@ -33,7 +35,9 @@ class Server {
       const req = route.request(), url = new URL(req.url()), path = url.pathname.replace('/api/v1', ''), method = req.method()
       this.calls.push(`${method} ${path}${url.search}`)
       const json = (value: unknown, status = 200, headers = {}) => route.fulfill({ status, json: value, headers })
-      if (this.broken) return json({ error: { code: 'unavailable', message: 'The server is having a rest.' } }, 503)
+      const { broken } = this
+      await this.hold
+      if (broken) return json({ error: { code: 'unavailable', message: 'The server is having a rest.' } }, 503)
       if (path.startsWith('/shared/')) {
         const [, , token, ...rest] = path.split('/'), what = rest.join('/'), api = url.pathname.startsWith('/api/')
         const known = req.headers()['if-none-match'], doc = token === TOKEN ? this.doc : null
@@ -211,9 +215,16 @@ test('what is changed later shows by itself, and the view stays', async ({ serve
   server.broken = true
   await server.look()
   await expect(page.locator('[data-element="b1"]')).toBeVisible()
+  // Someone looks again while the last question is still open, which has the old answer.
+  let answer = () => {}
+  server.hold = new Promise((done) => { answer = done })
+  server.calls.length = 0
+  await server.look()
+  await expect.poll(() => server.calls.length).toBe(1)
   server.broken = false
   server.doc = null
   await server.look()
+  answer()
   await expect(page.getByRole('heading', { level: 1, name: 'This link does not work' })).toBeVisible()
   await expect(page.locator('[data-element]')).toHaveCount(0)
 })
