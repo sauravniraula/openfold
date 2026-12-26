@@ -87,8 +87,20 @@ export const tauriApi: Api = {
   mcpApprovalReply: (reply) => invoke('mcp_approval_reply', reply),
   mcpOpenPath: (path) => invoke('mcp_open_path', { path }),
   mcpReadFile: (path) => bytes('mcp_read_file', { path }),
-  mcpWritePath: (path, data, overwrite) => invoke('mcp_write_path', typeof data === 'string' ? new TextEncoder().encode(data) : data, { headers: { 'x-path': encodeURIComponent(path), 'x-overwrite': String(overwrite) } })
+  mcpWritePath: (path, data, overwrite) => invoke('mcp_write_path', typeof data === 'string' ? new TextEncoder().encode(data) : data, { headers: { 'x-path': encodeURIComponent(path), 'x-overwrite': String(overwrite) } }),
+  sync: {
+    status: () => invoke('sync_status'),
+    signIn: () => invoke('sync_sign_in'),
+    cancelSignIn: () => invoke('sync_cancel'),
+    signOut: () => invoke('sync_sign_out'),
+    setWorkspace: (id, on) => invoke('sync_set_workspace', { id, on }),
+    now: () => invoke('sync_now'),
+    onStatus: on('sync-status')
+  }
 }
+
+/** The interface to the core, without sync in a build that knows no cloud. */
+export const connectCore = async (): Promise<Api> => (await invoke<boolean>('sync_offered') ? tauriApi : { ...tauriApi, sync: undefined })
 
 const TYPES: Record<string, string> = { png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif', webp: 'image/webp', svg: 'image/svg+xml', avif: 'image/avif', md: 'text/markdown', markdown: 'text/markdown', html: 'text/html', htm: 'text/html' }
 

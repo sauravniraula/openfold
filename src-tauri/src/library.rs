@@ -3,7 +3,7 @@
 //! Changing the place can take the files along. That never replaces anything, and is undone when it fails halfway.
 
 use crate::workspace::{self, rename_new, Workspace};
-use crate::{ask, data_dir, files, recent, renamed, AppState, DialogGuard, Reply};
+use crate::{ask, data_dir, files, recent, renamed, sync, AppState, DialogGuard, Reply};
 use serde::{Deserialize, Serialize};
 use std::fs;
 use std::io::{self, ErrorKind};
@@ -216,6 +216,7 @@ pub async fn library_change(app: AppHandle, window: WebviewWindow, default: bool
             }
         }
     }
+    let _still = sync::hold(&app).await;
     change(&app, to, take).map(Some)
 }
 
@@ -228,6 +229,7 @@ pub async fn mcp_set_library(app: AppHandle, mcp: State<'_, crate::mcp::Mcp>, pa
     } else if !mcp.busy() {
         return Err("Not allowed".into());
     }
+    let _still = sync::hold(&app).await;
     change(&app, to, take)
 }
 

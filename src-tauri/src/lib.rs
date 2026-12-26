@@ -9,6 +9,7 @@ mod mcp;
 mod preview;
 mod recent;
 mod renamed;
+mod sync;
 mod typefaces;
 mod workspace;
 
@@ -525,7 +526,8 @@ pub fn run() {
         mcp::mcp_register, mcp::mcp_reply, mcp::mcp_status, mcp::mcp_set_enabled, mcp::mcp_set_always_on, mcp::mcp_set_port, mcp::mcp_disconnect,
         mcp::mcp_approvals, mcp::mcp_approval_reply, mcp::mcp_open_path, mcp::mcp_read_file, mcp::mcp_write_path,
         library::library_change, library::mcp_set_library, workspace::library, workspace::list_dir, workspace::create_entry, workspace::create_document, workspace::rename_entry,
-        workspace::move_entry, workspace::trash_entry, workspace::confirm_trash, workspace::open_entry, workspace::read_entry, workspace::reveal_entry
+        workspace::move_entry, workspace::trash_entry, workspace::confirm_trash, workspace::open_entry, workspace::read_entry, workspace::reveal_entry,
+        sync::sync_offered, sync::sync_status, sync::sync_sign_in, sync::sync_cancel, sync::sync_sign_out, sync::sync_set_workspace, sync::sync_now
     ];
     #[allow(unused_mut)]
     let mut builder = tauri::Builder::default()
@@ -585,6 +587,7 @@ pub fn run() {
                         }
                     }
                 }
+                WindowEvent::Focused(true) => sync::wake(window.app_handle()),
                 WindowEvent::DragDrop(DragDropEvent::Drop { paths, .. }) => {
                     let state = window.state::<AppState>();
                     paths.iter().filter(|p| p.is_file()).for_each(|p| state.approve(p));
@@ -602,6 +605,7 @@ pub fn run() {
         })
         .setup(move |app| {
             typefaces::start(app.handle());
+            sync::start(app.handle());
             export::warm_up();
             if !background::start(app.handle(), at_login) {
                 app.handle().exit(0);

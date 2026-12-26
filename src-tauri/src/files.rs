@@ -1,3 +1,4 @@
+use crate::workspace::rename_new;
 use serde::Serialize;
 use std::collections::hash_map::{DefaultHasher, RandomState};
 use std::fs;
@@ -109,11 +110,15 @@ pub fn read_document(path: &Path) -> Result<OpenedFile, String> {
 
 /// Writes next to the target and renames, so a crash never leaves a half-written document.
 pub fn write_atomic(path: &Path, data: &[u8]) -> Result<(), String> {
+    write_atomic_if(path, data, || true).map(drop)
+}
+
+/// The same, but `still` is asked right before the file is replaced. False when it said no, and then nothing has changed.
+pub fn write_atomic_if(path: &Path, data: &[u8], still: impl Fn() -> bool) -> Result<bool, String> {
     // Follow symlinks so saving updates the real file instead of replacing the link.
     let target: PathBuf = fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
-    let tag = RandomState::new().build_hasher().finish();
-    let tmp = target.with_file_name(format!(".{}.{tag:016x}.tmp", file_name(&target)));
-    let write = || -> io::Result<()> {
+    let tmp = beside(&target);
+    let write = || -> io::Result<bool> {
         // Starting from a copy keeps permissions and, on macOS, Finder tags. It also makes a
         // read-only file refuse the write, where a plain rename would replace it.
         if target.exists() {
@@ -123,12 +128,56 @@ pub fn write_atomic(path: &Path, data: &[u8]) -> Result<(), String> {
         file.write_all(data)?;
         file.sync_all()?;
         drop(file);
-        fs::rename(&tmp, &target)
+        if !still() {
+            fs::remove_file(&tmp)?;
+            return Ok(false);
+        }
+        fs::rename(&tmp, &target).map(|()| true)
     };
     write().map_err(|e| {
         let _ = fs::remove_file(&tmp);
         explain(&e)
     })
+}
+
+/// Writes a file that must not be there yet, in one step as well. False when something has the name.
+pub fn write_new(path: &Path, data: &[u8]) -> Result<bool, String> {
+    let tmp = beside(path);
+    let write = || -> io::Result<()> {
+        let mut file = fs::OpenOptions::new().write(true).create_new(true).open(&tmp)?;
+        file.write_all(data)?;
+        file.sync_all()?;
+        drop(file);
+        rename_new(&tmp, path)
+    };
+    write().map(|()| true).or_else(|e| {
+        let _ = fs::remove_file(&tmp);
+        if e.kind() == ErrorKind::AlreadyExists { Ok(false) } else { Err(explain(&e)) }
+    })
+}
+
+/// A hidden name in the same folder, for a file that is not finished.
+fn beside(target: &Path) -> PathBuf {
+    let tag = RandomState::new().build_hasher().finish();
+    target.with_file_name(format!(".{}.{tag:016x}.tmp", file_name(target)))
+}
+
+/// For secrets: only this user can read the file, from its first byte on. `write_atomic` is not used because a new
+/// file would briefly have the default permissions.
+pub fn write_private(path: &Path, data: &[u8]) -> io::Result<()> {
+    let tmp = path.with_file_name(format!("{}.tmp", file_name(path)));
+    if let Some(dir) = path.parent() {
+        fs::create_dir_all(dir)?;
+    }
+    let _ = fs::remove_file(&tmp);
+    let mut options = fs::OpenOptions::new();
+    options.write(true).create_new(true);
+    #[cfg(unix)]
+    std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
+    let mut file = options.open(&tmp)?;
+    file.write_all(data)?;
+    file.sync_all()?;
+    fs::rename(&tmp, path)
 }
 
 #[cfg(test)]
@@ -168,6 +217,17 @@ mod tests {
         fs::remove_file(&path).unwrap();
         assert!(refuse_quietly(&path, &doc.version, b"mine").unwrap().contains("deleted"));
         assert!(!changed_since(&path, &doc.version, b"mine"));
+    }
+
+    #[test]
+    fn replaces_only_what_is_expected() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("a.md");
+        assert!(write_new(&path, b"one").unwrap() && !write_new(&path, b"two").unwrap());
+        assert!(!write_atomic_if(&path, b"three", || false).unwrap());
+        assert_eq!(fs::read_to_string(&path).unwrap(), "one");
+        assert!(write_atomic_if(&path, b"three", || true).unwrap());
+        assert_eq!((fs::read_to_string(&path).unwrap().as_str(), fs::read_dir(dir.path()).unwrap().count()), ("three", 1));
     }
 
     #[cfg(unix)]
