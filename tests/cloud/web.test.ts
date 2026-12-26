@@ -80,9 +80,11 @@ test('nothing that was saved is lost when the server is killed, and work goes on
   await expect.poll(() => ada.read(file)).toBe('start before ')
   await server.stop()
   await page.keyboard.type('offline ')
-  await expect(state(page)).toHaveText('Offline', { timeout: 40_000 })
+  // What was typed is only in this tab, so it says so until the server has it.
+  await expect(state(page)).toHaveText('Offline, keep this tab open', { timeout: 40_000 })
   await server.start()
   await expect.poll(() => ada.read(file), { timeout: 40_000 }).toBe('start before offline ')
+  await expect(state(page)).toHaveText('')
   await page.reload()
   await expect(text(page)).toContainText('start before offline')
 })

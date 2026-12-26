@@ -289,6 +289,8 @@ export interface Cloud {
   /** The button that makes a link to the open document. */
   share: (path: string | null) => ReactNode
   openShare: (path: string) => void
+  /** Opens the people of the workspace. Only for those who may invite someone. */
+  invite?: () => void
 }
 
 function Shell({ cloud }: { cloud: Cloud | null }) {
@@ -381,7 +383,7 @@ function Shell({ cloud }: { cloud: Cloud | null }) {
         {active && <Menu label="Export" icon={Download} disabled={!!busy} items={exportItems} wide />}
       </nav>
       <div className="workbench">
-        <Sidebar><Workspace onShare={cloud?.openShare} /></Sidebar>
+        <Sidebar><Workspace onShare={cloud?.openShare} onInvite={cloud?.invite} /></Sidebar>
         <main ref={area}>
           {docs.map((d) => (
             <section key={d.id} data-doc={d.id} id={`panel-${d.id}`} role="tabpanel" aria-labelledby={`tab-${d.id}`} hidden={d.id !== active}>

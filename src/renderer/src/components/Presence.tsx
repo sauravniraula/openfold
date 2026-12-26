@@ -1,7 +1,9 @@
+import { Eye } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { useDocs } from '../lib/docs'
 import { colorOf, initials, useLive, type LiveDoc } from '../lib/live'
 import './presence.css'
+import './sync.css'
 
 const WORDS: Partial<Record<LiveDoc['state'], string>> = { connecting: 'Connecting…', offline: 'Offline', 'signed-out': 'Signed out', forbidden: 'No access', 'too-large': 'Too large to save', broken: 'Not saved here' }
 const MOST = 4
@@ -18,7 +20,9 @@ export function Presence() {
     return () => clearTimeout(t)
   }, [connecting, active])
   if (!window.api.web) return null
-  const people = live?.people ?? [], more = people.length - MOST, words = !live || (connecting && !slow) ? '' : (WORDS[live.state] ?? (live.canEdit ? '' : 'View only'))
+  const people = live?.people ?? [], more = people.length - MOST, words = !live || (connecting && !slow) ? '' : (live.state === 'offline' && live.unsent ? 'Offline, keep this tab open' : (WORDS[live.state] ?? (live.canEdit ? '' : 'View only')))
+  // Each state has a shape of its own, as with sync.
+  const mark = words === 'View only' ? <Eye size={14} /> : words && <i className="status-mark" data-state={live!.state === 'offline' ? 'offline' : live!.state === 'connecting' ? 'busy' : 'error'} aria-hidden="true" />
   return (
     <div className="presence">
       {people.length > 0 && (
@@ -34,7 +38,7 @@ export function Presence() {
         </ul>
       )}
       {/* Always present, so screen readers announce what changes. */}
-      <span className="live-state" role="status" aria-live="polite">{words}</span>
+      <span className="live-state" role="status" aria-live="polite" data-state={live?.state}>{mark}{words}</span>
     </div>
   )
 }

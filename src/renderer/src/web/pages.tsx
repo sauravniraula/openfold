@@ -6,6 +6,7 @@ import { Mark } from '../components/Art'
 import { when } from '../components/Dialog'
 import { spell } from '../components/Sync'
 import { Field, Form, GoogleButton, useAction, useLoad } from './forms'
+import { Face } from './Face'
 import { ask, auth, AuthFailure, go, MIN_PASSWORD, returned, ROLES, START, withGoogle, withNext } from './session'
 
 /** What the web shows instead of the app: signing in and up, a new password, invitations and connecting a computer. */
@@ -30,7 +31,8 @@ export function Page({ title, lead, children }: { title: string; lead?: ReactNod
 function Returned({ error }: { error: string | null }) {
   if (!error) return null
   const { title, text } = returned(error)
-  return <div className="notice"><div role="alert"><strong>{title}</strong><p>{text}</p></div></div>
+  // Changing one's mind is not an error.
+  return <div className={error === 'access_denied' ? 'notice calm' : 'notice'}><div role="alert"><strong>{title}</strong><p>{text}</p></div></div>
 }
 
 function Google({ next, from, alone }: { next: string; from: string; alone: boolean }) {
@@ -58,12 +60,14 @@ function CheckMail({ email, next, send, children }: { email: string; next: strin
 }
 
 const purpose = (next: string) => (next.startsWith('/invite/') ? 'Then you will see your invitation.' : next.startsWith('/device') ? 'Then you can connect the app on your computer.' : undefined)
+/** Google is the only way in, so it is said once what it does. */
+const GOOGLE = 'Use your Google account. If you are new here, this makes your account too.'
 
 export function SignIn({ offer, next, error, query }: PageProps) {
   const [unproven, setUnproven] = useState<string | null>(null)
   if (unproven) return <CheckMail email={unproven} next={next} send={() => ask(auth.sendVerificationEmail({ email: unproven, callbackURL: confirmed(next) }))}>Your address is not confirmed yet. Open the link we sent to</CheckMail>
   return (
-    <Page title="Sign in" lead={!error && query.has('confirmed') ? 'Your address is confirmed. Sign in to go on.' : purpose(next)}>
+    <Page title={offer.password ? 'Sign in' : `Sign in to ${APP_NAME}`} lead={!error && query.has('confirmed') ? 'Your address is confirmed. Sign in to go on.' : (purpose(next) ?? (offer.password ? undefined : GOOGLE))}>
       <Returned error={error} />
       {offer.password && <Form button="Sign in" busy="Signing in…" submit={async ({ email, password }) => {
         try { await ask(auth.signIn.email({ email, password })) } catch (e) {
@@ -77,7 +81,8 @@ export function SignIn({ offer, next, error, query }: PageProps) {
         <Field label="Password" name="password" type="password" autoComplete="current-password" action={offer.email && <a href={withNext('/reset', next)}>Forgot password?</a>} />
       </Form>}
       {offer.google && <Google next={next} from="/sign-in" alone={!offer.password} />}
-      <p className="gate-foot">{offer.password ? <>New here? <a href={withNext('/sign-up', next)}>Create an account</a></> : 'New here? This makes your account too.'}</p>
+      {!offer.password && <p className="gate-note">{APP_NAME} gets your name, address and picture from Google, and nothing else.</p>}
+      <p className="gate-foot">{offer.password ? <>New here? <a href={withNext('/sign-up', next)}>Create an account</a></> : <>No account? <a href="/#download">Get the app for Mac and Linux</a></>}</p>
     </Page>
   )
 }
@@ -148,14 +153,21 @@ const signOutTo = async (next: string) => { await ask(auth.signOut()); await go(
 /** Who is signed in, below what this account is about to do, with the way to another one. */
 function SignedInAs({ me, next }: { me: Me; next: string }) {
   const { busy, problem, run } = useAction()
-  return <p className="gate-foot">Signed in as <bdi>{me.user.email}</bdi>. <button type="button" className="link" aria-disabled={busy} onClick={() => void run(() => signOutTo(next))}>Use another account</button>{problem && <span className="form-error" role="alert">{problem.text}</span>}</p>
+  return (
+    <div className="gate-foot who">
+      <Face name={me.user.name} image={me.user.image} />
+      <p><strong><bdi>{me.user.name}</bdi></strong><small><bdi>{me.user.email}</bdi></small></p>
+      <button type="button" className="quiet plain" aria-disabled={busy} onClick={() => void run(() => signOutTo(next))}>Switch account</button>
+      {problem && <span className="form-error" role="alert">{problem.text}</span>}
+    </div>
+  )
 }
 
 export function Invite({ id, me, next, offer }: PageProps & { id: string }) {
   if (!me) return (
-    <Page title="You have been invited" lead={`Someone wants to work with you in ${APP_NAME}. Use the address the invitation was sent to, and you will see who and where.`}>
-      <a className="button-link primary" href={withNext('/sign-in', next)}>Sign in</a>
-      {offer.password && <a className="button-link button" href={withNext('/sign-up', next)}>Create an account</a>}
+    <Page title="You have been invited" lead={`Someone wants to work with you in ${APP_NAME}. Continue with the address the invitation was made for, and you will see who it is and what you would join.`}>
+      {offer.password ? <><a className="button-link primary" href={withNext('/sign-in', next)}>Sign in</a><a className="button-link button" href={withNext('/sign-up', next)}>Create an account</a></> : <Google next={next} from="/sign-in" alone />}
+      {!offer.password && <p className="gate-foot">If you are new here, this makes your account too.</p>}
     </Page>
   )
   return <Invitation id={id} me={me} next={next} />
@@ -167,7 +179,7 @@ function Invitation({ id, me, next }: { id: string; me: Me; next: string }) {
   const code = problem instanceof AuthFailure ? problem.code : ''
   if (declined) return <Page title="Invitation declined" lead="Nobody was added to anything."><a className="button-link button" href={START}>Go to your workspace</a></Page>
   if (code === 'YOU_ARE_NOT_THE_RECIPIENT_OF_THE_INVITATION') return (
-    <Page title="This invitation is for someone else" lead={<>It was sent to another address than <strong><bdi>{me.user.email}</bdi></strong>, which you are signed in with. Switch to the account it was sent to, or ask for an invitation to this address.</>}>
+    <Page title="This invitation is for another address" lead={<>It was made for another address than <strong><bdi>{me.user.email}</bdi></strong>, which you are signed in with. Switch to the account it was made for, or ask for an invitation to this address.</>}>
       <Form button="Use another account" submit={() => signOutTo(next)} />
       <p className="gate-foot"><a href={START}>Go to your workspace</a></p>
     </Page>
@@ -188,8 +200,10 @@ function Invitation({ id, me, next }: { id: string; me: Me; next: string }) {
         <dt>Your role</dt><dd><strong>{role?.name ?? data.role}</strong>{role && <small>{role.can}</small>}</dd>
         <dt>Valid</dt><dd>Ends {when(new Date(data.expiresAt).getTime())}</dd>
       </dl>
-      <Form button="Join" busy="Joining…" submit={async () => { await ask(auth.organization.acceptInvitation({ invitationId: id })); await go(`/w/${data.organizationId}`) }} />
+      <div className="answers">
       <button type="button" className="button" aria-disabled={decline.busy} onClick={() => void decline.run(async () => { await ask(auth.organization.rejectInvitation({ invitationId: id })); setDeclined(true) })}>Decline</button>
+      <Form button="Join" busy="Joining…" submit={async () => { await ask(auth.organization.acceptInvitation({ invitationId: id })); await go(`/w/${data.organizationId}`) }} />
+      </div>
       {decline.problem && <p className="form-error" role="alert">{decline.problem.text}</p>}
       <SignedInAs me={me} next={next} />
     </Page>
@@ -208,12 +222,12 @@ const GUARD = 1000
 export function Device({ me, query }: PageProps & { me: Me }) {
   const [code, setCode] = useState(() => query.get('user_code') ?? ''), [answer, setAnswer] = useState<boolean | null>(null)
   if (answer !== null) return answer
-    ? <Page title="This computer is connected" lead={`You can go back to ${APP_NAME}. This page can be closed.`} />
+    ? <Page title="This computer is connected" lead={`Go back to ${APP_NAME} on your computer and choose which workspaces to keep there. This page can be closed.`}><a className="button-link button" href={START}>Go to your workspace</a></Page>
     : <Page title="Nothing was allowed" lead="The app was not connected to your account. This page can be closed." />
   if (!code) return (
     <Page title="Connect a computer" lead={`Type the code that ${APP_NAME} shows on your computer.`}>
-      <Form button="Go on" submit={async ({ code }) => { await ask(auth.device({ query: { user_code: code } })); setCode(code) }}>
-        <Field label="Code" name="code" autoComplete="one-time-code" autoCapitalize="characters" spellCheck={false} className="code-input" autoFocus />
+      <Form button="Continue" submit={async ({ code }) => { await ask(auth.device({ query: { user_code: code } })); setCode(code) }}>
+        <Field label="Code" name="code" autoComplete="one-time-code" autoCapitalize="characters" spellCheck={false} className="code-input" maxLength={9} hint="8 letters and numbers, such as BCDF-2345." autoFocus />
       </Form>
       <SignedInAs me={me} next="/device" />
     </Page>

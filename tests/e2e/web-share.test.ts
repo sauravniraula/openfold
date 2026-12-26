@@ -306,7 +306,7 @@ test('fits a narrow screen in both themes', async ({ server, page }) => {
     await server.open()
     await expect(page.locator('html')).toHaveAttribute('data-theme', scheme)
     await expect(page.locator(name === 'board' ? '[data-element="a1"]' : '.markdown-body h1')).toBeVisible()
-    for (const part of await page.locator('.shared-bar > *, .zoombar').all()) { const b = (await part.boundingBox())!; expect(b.x > 0 && b.x + b.width < 320 && (b.y < 44 || name === 'board'), String(await part.getAttribute('class'))).toBe(true) }
+    for (const part of await page.locator('.shared-bar > *:not(.shared-made), .zoombar').all()) { const b = (await part.boundingBox())!; expect(b.x > 0 && b.x + b.width < 320 && (b.y < 44 || name === 'board'), String(await part.getAttribute('class'))).toBe(true) }
     expect((await page.getByRole('heading', { level: 1 }).first().boundingBox())!.width).toBeGreaterThan(80)
     await page.waitForTimeout(400)
     await shot(page, `narrow-${name}-${scheme}`)
@@ -327,8 +327,10 @@ test('a member makes a link, copies it and turns it off', async ({ server, page 
   await server.goto('/w/w1/f/f1')
   await page.getByRole('button', { name: 'Share', exact: true }).press('Enter')
   const dialog = page.getByRole('dialog', { name: 'Share “Plan.md”' })
-  await expect(dialog).toContainText('Anyone with the link can view the whole document')
-  await expect(dialog).toContainText('changed in it later')
+  await expect(dialog).toContainText('Make a link that anyone can open, without an account.')
+  await expect(dialog).toContainText('changes in it later')
+  // Whoever makes a link has to know that it gives out more than the text.
+  await expect(dialog).toContainText('the pictures and other files it uses')
   await expect(dialog).toContainText('They can’t edit it')
   await shot(page, 'dialog-off')
 
@@ -351,11 +353,11 @@ test('a member makes a link, copies it and turns it off', async ({ server, page 
   // It is still there the next time, also from the sidebar.
   await page.keyboard.press('Escape')
   await expect(dialog).toHaveCount(0)
-  await expect(page.getByRole('button', { name: 'Share', exact: true })).toBeFocused()
+  await expect(page.getByRole('button', { name: 'Shared', exact: true })).toBeFocused()
   await page.getByRole('treeitem', { name: 'Plan.md' }).click({ button: 'right' })
   await page.getByRole('menuitem', { name: 'Share…' }).click()
   await expect(link).toHaveValue(server.shares[0].url)
-  await expect(dialog).toContainText('will not work again')
+  await expect(dialog).toContainText('this link never works again')
   await dialog.getByRole('button', { name: 'Turn off link' }).click()
   await expect(dialog.getByRole('button', { name: 'Create link' })).toBeVisible()
   await expect(link).toHaveCount(0)

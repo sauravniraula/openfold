@@ -2,6 +2,7 @@ import { useState } from 'react'
 import type { CloudConfig, Me } from '../../../shared/cloud'
 import { Dialog, when } from '../components/Dialog'
 import { leave } from './CloudMenu'
+import { Face } from './Face'
 import { Field, Form, GoogleButton, useAction, useLoad } from './forms'
 import { ask, auth, AuthFailure, go, MIN_PASSWORD, returned, withNext } from './session'
 
@@ -42,9 +43,12 @@ export function Account({ me, offer, error, onClose }: { me: Me; offer: CloudCon
       {error && <div className="notice"><div role="alert"><strong>{returned(error).title}</strong><p>{returned(error).text}</p></div></div>}
       <section className="part" aria-labelledby="you-title">
         <h3 id="you-title">You</h3>
+        <div className="you">
+        <Face name={user.name} image={user.image} />
         <Form className="form line" kind="button" button="Save" submit={async ({ name }) => { await ask(auth.updateUser({ name })); setUser({ ...user, name }); say('name', 'Saved. Others see it when you open a document again.') }}>
-          <Field label="Name" name="name" maxLength={80} autoComplete="name" defaultValue={user.name} hint={said.name} />
+          <Field label="Name" name="name" maxLength={80} autoComplete="name" defaultValue={user.name} hint={said.name ?? 'Others see your name and picture beside what you do.'} />
         </Form>
+        </div>
       </section>
 
       <section className="part" aria-labelledby="ways-title">
@@ -61,13 +65,13 @@ export function Account({ me, offer, error, onClose }: { me: Me; offer: CloudCon
           <Field label="New password" name="newPassword" type="password" autoComplete="new-password" minLength={MIN_PASSWORD} hint={said.password ?? `At least ${MIN_PASSWORD} characters.`} />
           <label className="check"><input type="checkbox" name="others" defaultChecked />Sign out all other devices</label>
         </Form>}
-        {ways.data && !password && <div className="way">
+        {ways.data && !password && offer.password && <div className="way">
           <p>{said.password ?? 'You sign in with Google and have no password.'}</p>
           {offer.password && offer.email && <button type="button" className="button" aria-disabled={link.busy} onClick={() => void link.run(async () => { await ask(auth.requestPasswordReset({ email: user.email, redirectTo: '/reset' })); say('password', 'We sent you a link to set a password.') })}>Set a password</button>}
         </div>}
         {ways.data && (google
           ? <div className="way">
-              <p><strong>Google</strong> is connected.{!password && offer.password && ' It is your only way to sign in.'}</p>
+              <p>{offer.password ? <><strong>Google</strong> is connected.{!password && ' It is your only way to sign in.'}</> : <>You sign in with Google as <strong><bdi>{user.email}</bdi></strong>.</>}</p>
               {password && <button type="button" className="quiet" aria-disabled={link.busy} onClick={() => void link.run(async () => { await ask(auth.unlinkAccount({ accountId: google.id })); await ways.again() })}>Disconnect Google</button>}
             </div>
           : offer.google && <GoogleButton disabled={link.busy} onClick={() => void link.run(() => leave(() => ask(auth.linkSocial({ provider: 'google', callbackURL: back, errorCallbackURL: back }))))}>Connect Google</GoogleButton>)}
@@ -90,11 +94,12 @@ export function Account({ me, offer, error, onClose }: { me: Me; offer: CloudCon
 
       <section className="part" aria-labelledby="delete-title">
         <h3 id="delete-title">Delete account</h3>
+        {!deleting && <p>You lose access to every workspace. Those that only you are in are deleted.</p>}
         {!deleting
           ? <button type="button" className="danger start" onClick={() => setDeleting(true)}>Delete account…</button>
           : <div className="notice">
               <div><strong>Delete your account?</strong><p>You are signed out everywhere and lose access to all workspaces. Workspaces that only you are in are deleted with everything in them. In the others your work stays, so make someone else an owner first. This can’t be undone.</p></div>
-              <Form className="form line" kind="danger" button="Delete for good" busy="Deleting…" submit={async ({ password: typed, confirm }) => {
+              <Form className="form" kind="danger" button="Delete for good" busy="Deleting…" back={{ label: 'Keep it', run: () => setDeleting(false) }} submit={async ({ password: typed, confirm }) => {
                 if (!password && confirm !== user.email) throw new Error('This is not your address.')
                 const { message } = await ask(auth.deleteUser(password ? { password: typed, callbackURL: '/sign-in' } : { callbackURL: '/sign-in' }))
                 if (/sent/i.test(message)) return say('delete', 'We sent you a mail. Your account is deleted once you open the link in it.')
@@ -104,7 +109,6 @@ export function Account({ me, offer, error, onClose }: { me: Me; offer: CloudCon
                   ? <Field label="Password" name="password" type="password" autoComplete="current-password" hint={said.delete} first />
                   : <Field label={`Type ${user.email} to confirm`} name="confirm" autoComplete="off" hint={said.delete} first />}
               </Form>
-              <div className="actions"><button type="button" className="button" onClick={() => setDeleting(false)}>Keep it</button></div>
             </div>}
       </section>
     </Dialog>

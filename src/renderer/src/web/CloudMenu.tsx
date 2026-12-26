@@ -44,9 +44,9 @@ function SignedOut({ me, offer, onBack }: { me: Me; offer: CloudConfig; onBack: 
   // Google and other ways to sign in need a page, so they get a tab of their own and this one notices the result.
   useEffect(() => { const check = () => void look(); window.addEventListener('focus', check); return () => window.removeEventListener('focus', check) }, [])
   return (
-    <Dialog title="Sign in again" onClose={onBack}>
+    <Dialog title="Sign in again" className="short" onClose={onBack}>
       <div className="part">
-        <p>You have been signed out. Your open documents stay here, and saving goes on once you are back.</p>
+        <p>You have been signed out. Your open documents stay here. Saving goes on once you sign in as <strong><bdi>{me.user.email}</bdi></strong>.</p>
         {other && <div className="notice"><div role="alert"><strong>This is another account</strong><p>Sign in as {me.user.email} to keep what you have open here.</p></div></div>}
         {offer.password && <Form button="Sign in" busy="Signing in…" submit={async ({ password }) => { await ask(auth.signIn.email({ email: me.user.email, password })); await look() }}>
           <Field label="Email" name="email" type="email" autoComplete="username" value={me.user.email} readOnly />
@@ -60,10 +60,10 @@ function SignedOut({ me, offer, onBack }: { me: Me; offer: CloudConfig; onBack: 
 
 function NewWorkspace({ onClose }: { onClose: () => void }) {
   return (
-    <Dialog title="New workspace" onClose={onClose}>
+    <Dialog title="New workspace" className="short" onClose={onClose}>
       <div className="part">
-        <p>For a team, a project or yourself. Only people you invite can see what is in it.</p>
-        <Form button="Create workspace" busy="Creating…" submit={async ({ name }) => { const id = await createWorkspace(name); onClose(); await leave(() => go(`/w/${id}`)) }}>
+        <p>For a team, a project or yourself. Only the people you invite can see what is in it.</p>
+        <Form button="Create workspace" busy="Creating…" back={{ label: 'Cancel', run: onClose }} submit={async ({ name }) => { const id = await createWorkspace(name); onClose(); await leave(() => go(`/w/${id}`)) }}>
           <Field label="Name" name="name" maxLength={80} autoComplete="off" first />
         </Form>
       </div>
@@ -78,8 +78,10 @@ export function CloudMenu({ me, workspace, offer, account }: { me: Me; workspace
   const then = useLeaving((s) => s.then)
   useEffect(() => {
     const ended = () => setSignedOut(true)
+    const people = () => setDialog('people')
     window.addEventListener('openpleat:signed-out', ended)
-    return () => window.removeEventListener('openpleat:signed-out', ended)
+    window.addEventListener('openpleat:people', people)
+    return () => { window.removeEventListener('openpleat:signed-out', ended); window.removeEventListener('openpleat:people', people) }
   }, [])
   // The address names the document in front, so it can be bookmarked and sent to someone.
   const path = useDocs((s) => s.docs.find((d) => d.id === s.active)?.path ?? null)
@@ -93,11 +95,11 @@ export function CloudMenu({ me, workspace, offer, account }: { me: Me; workspace
   const signOut = () => leave(async () => { await ask(auth.signOut()); await go('/sign-in') }).catch((e: Error) => toast(e.message, true))
   const items = (): (Item | null)[] => [
     ...me.workspaces.map((w): Item => [w.name, () => { if (w.id !== workspace.id) void leave(() => go(`/w/${w.id}`)) }, undefined, undefined, w.id === workspace.id, ROLES[w.role].name]),
-    null,
     ['New workspace…', () => setDialog('new'), undefined, <Plus size={15} />],
-    ['People…', () => setDialog('people'), undefined, <Users size={15} />],
     null,
-    ['Account…', () => setDialog('account'), undefined, <User size={15} />],
+    [`People in ${workspace.name}…`, () => setDialog('people'), undefined, <Users size={15} />],
+    null,
+    ['Account…', () => setDialog('account'), undefined, <User size={15} />, undefined, me.user.email],
     ['Sign out', () => void signOut(), undefined, <LogOut size={15} />]
   ]
   const close = () => setDialog(null)

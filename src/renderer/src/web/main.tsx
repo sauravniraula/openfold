@@ -1,6 +1,6 @@
 import { useEffect, type ReactNode } from 'react'
 import { createRoot } from 'react-dom/client'
-import type { Me } from '../../../shared/cloud'
+import { canManage, type Me } from '../../../shared/cloud'
 import type { Cloud } from '../App'
 import { useTheme } from '../lib/theme'
 import { Device, Invite, NotFound, Reset, SignedIn, SignIn, SignUp, Unreachable, type PageProps } from './pages'
@@ -74,6 +74,7 @@ export async function startWeb(): Promise<Cloud | null> {
   return {
     menu: <CloudMenu me={me} workspace={workspace} offer={offer} account={account} />,
     share: (path) => <ShareButton path={path} />,
-    openShare
+    openShare,
+    invite: canManage(workspace.role) ? () => window.dispatchEvent(new Event('openpleat:people')) : undefined
   }
 }

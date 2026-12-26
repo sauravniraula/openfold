@@ -1,9 +1,9 @@
 import { X } from 'lucide-react'
-import { useEffect, useId, useLayoutEffect, useRef, type ReactNode } from 'react'
+import { useEffect, useId, useLayoutEffect, useRef, type CSSProperties, type ReactNode } from 'react'
 import { shield } from './McpApproval'
 
 /** A dialog as described in design/DESIGN.md. `state` goes below the title, `foot` holds the buttons that stay while the body scrolls. */
-export function Dialog({ title, state, foot, onClose, className = '', children }: { title: string; state?: ReactNode; foot?: ReactNode; onClose: () => void; className?: string; children: ReactNode }) {
+export function Dialog({ title, state, foot, onClose, className = '', style, children }: { title: string; state?: ReactNode; foot?: ReactNode; onClose: () => void; className?: string; style?: CSSProperties; children: ReactNode }) {
   const dialog = useRef<HTMLDialogElement>(null), id = useId()
   useLayoutEffect(() => {
     const el = dialog.current!
@@ -15,7 +15,7 @@ export function Dialog({ title, state, foot, onClose, className = '', children }
   // The button that was pressed can be gone with its view. The keyboard then stays with the dialog instead of the board.
   useEffect(() => { if (document.activeElement === document.body) dialog.current!.focus() })
   return (
-    <dialog {...shield} ref={dialog} className={`dialog ${className}`} tabIndex={-1} aria-labelledby={id} onCancel={(e) => { e.preventDefault(); onClose() }}>
+    <dialog {...shield} ref={dialog} className={`dialog ${className}`} style={style} tabIndex={-1} onClick={(e) => { if (className.includes('popover') && e.target === e.currentTarget) onClose() }} aria-labelledby={id} onCancel={(e) => { e.preventDefault(); onClose() }}>
       <header className="dialog-head">
         <h2><span id={id}>{title}</span>{state}</h2>
         <button type="button" aria-label="Close" title="Close" onClick={onClose}><X size={16} /></button>

@@ -1,4 +1,4 @@
-import { Moon, Sun } from 'lucide-react'
+import { Eye, Moon, Sun } from 'lucide-react'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { createRoot } from 'react-dom/client'
 import { useStore } from 'zustand'
@@ -206,8 +206,9 @@ function Shown({ view: { doc, text, board } }: { view: View }) {
         <a href="/" aria-label={`${APP_NAME}, start page`} title={APP_NAME}><Mark size={18} /></a>
         <KindIcon kind={doc.kind} size={15} />
         <h1 title={doc.name}>{doc.name}</h1>
-        <span className="muted">View only</span>
+        <span className="muted"><Eye size={14} />View only</span>
         {board && <PagePicker board={board} />}
+        <a className="shared-made" href="/">Made with {APP_NAME}</a>
         <ThemeButton />
       </header>
       <main>

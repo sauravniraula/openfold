@@ -43,8 +43,8 @@ function check(form: HTMLFormElement): (Problem & { field: string }) | null {
   return null
 }
 
-export function Form({ button, busy: words = 'One moment…', submit, className = 'form', kind = 'primary', children }: {
-  button: string; busy?: string; submit: (values: Record<string, string>, form: HTMLFormElement) => Promise<unknown>; className?: string; kind?: 'primary' | 'button' | 'danger'; children?: ReactNode
+export function Form({ button, busy: words = 'One moment…', submit, className = 'form', kind = 'primary', back, children }: {
+  button: string; busy?: string; submit: (values: Record<string, string>, form: HTMLFormElement) => Promise<unknown>; className?: string; kind?: 'primary' | 'button' | 'danger'; /** The way out, left of the button. */ back?: { label: string; run: () => void }; children?: ReactNode
 }) {
   const { busy, problem, setProblem, run } = useAction()
   const form = useRef<HTMLFormElement>(null)
@@ -65,7 +65,9 @@ export function Form({ button, busy: words = 'One moment…', submit, className 
         {children}
         {problem && !placed && <p className="form-error" role="alert">{problem.text}</p>}
         {/* Not disabled while busy, or it would lose the focus. A second press does nothing. */}
-        <button type="submit" className={kind} aria-disabled={busy}>{busy ? words : button}</button>
+        {back
+          ? <div className="form-foot"><button type="button" className="button" onClick={back.run}>{back.label}</button><button type="submit" className={kind} aria-disabled={busy}>{busy ? words : button}</button></div>
+          : <button type="submit" className={kind} aria-disabled={busy}>{busy ? words : button}</button>}
       </form>
     </Trouble.Provider>
   )
@@ -100,7 +102,7 @@ export function GoogleButton({ children, onClick, disabled }: { children: ReactN
 }
 
 /** Copies an address. `label` names it for screen readers where several are in a list. */
-export function CopyButton({ text, label, quiet }: { text: string; label?: string; quiet?: boolean }) {
+export function CopyButton({ text, label, quiet, primary }: { text: string; label?: string; quiet?: boolean; /** The one thing to do next. */ primary?: boolean }) {
   const [state, setState] = useState<'idle' | 'copied' | 'failed'>('idle')
   useEffect(() => {
     if (state === 'idle') return
@@ -109,7 +111,7 @@ export function CopyButton({ text, label, quiet }: { text: string; label?: strin
   }, [state])
   const words = { idle: 'Copy link', copied: 'Copied', failed: 'Could not copy' }[state]
   return (
-    <button type="button" className={quiet ? 'quiet plain' : 'button'} aria-label={state === 'idle' ? label : undefined} onClick={() => void navigator.clipboard.writeText(text).then(() => setState('copied'), () => setState('failed'))}>
+    <button type="button" className={quiet ? 'quiet plain' : primary ? 'primary' : 'button'} aria-label={state === 'idle' ? label : undefined} onClick={() => void navigator.clipboard.writeText(text).then(() => setState('copied'), () => setState('failed'))}>
       {!quiet && (state === 'copied' ? <Check size={14} /> : <Copy size={14} />)}<span aria-live="polite">{words}</span>
     </button>
   )

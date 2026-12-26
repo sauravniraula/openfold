@@ -10,11 +10,11 @@ import type { El } from './model'
 const NOBODY = createStore<Other[]>(() => [])
 
 /** Outlines of elements, measured from the first one, so that places far away keep their precision. */
-function outlineOf(els: El[]): { x: number; y: number; d: string } | null {
+function outlineOf(els: El[]): { x: number; y: number; d: string; left: number; top: number } | null {
   if (!els.length) return null
-  const { x, y } = els[0], around = (points: { x: number; y: number }[]) => `M${points.map((p) => `${p.x - x} ${p.y - y}`).join('L')}Z`
+  const { x, y } = els[0], box = boxOf(els), around = (points: { x: number; y: number }[]) => `M${points.map((p) => `${p.x - x} ${p.y - y}`).join('L')}Z`
   // Around many, one box says as much.
-  return { x, y, d: els.length > 20 ? around(corners({ ...boxOf(els), rotation: 0 })) : els.map((e) => around(corners(e))).join('') }
+  return { x, y, left: box.x, top: box.y, d: els.length > 20 ? around(corners({ ...boxOf(els), rotation: 0 })) : els.map((e) => around(corners(e))).join('') }
 }
 
 /** Pointers and selections of the others on the page. Over the board and not in it, so panning only moves them. */
@@ -50,6 +50,8 @@ function Shown({ board, here }: { board: Board; here: Other[] }) {
           <g key={here[i].client} data-person={colorOf(here[i].user.id)}>{['casing', 'line'].map((k) => <path key={k} className={k} d={o.d} data-x={o.x} data-y={o.y} vectorEffect="non-scaling-stroke" />)}</g>
         ))}
       </svg>
+      {/* A colour alone does not say who it is, and the pointer can be somewhere else. */}
+      {outlines.map((o, i) => o && <div key={`tag-${here[i].client}`} className="peer-tag" data-person={colorOf(here[i].user.id)} data-x={o.left} data-y={o.top}><span>{here[i].user.name}</span></div>)}
       {here.map((o) => o.pointer && (
         <div key={o.client} className="peer" data-person={colorOf(o.user.id)} data-x={o.pointer.x} data-y={o.pointer.y}>
           <svg width="22" height="25" viewBox="0 0 16 18"><path d="M1.500 1.500v13l3.700-3.300h5.600z" /></svg>

@@ -1,4 +1,4 @@
-import { ChevronRight, CodeXml, Ellipsis, File, FilePlus, FileText, Folder, FolderOpen, FolderPlus, Image } from 'lucide-react'
+import { ChevronRight, CodeXml, Ellipsis, File, FilePlus, FileText, Folder, FolderOpen, FolderPlus, Image, UserPlus } from 'lucide-react'
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent } from 'react'
 import { APP_NAME, type Entry } from '../../../shared/api'
 import { canEdit } from '../../../shared/cloud'
@@ -98,7 +98,7 @@ function NameInput({ value, label, submit, done }: { value: string; label: strin
 }
 
 /** `onShare` makes a link to a document, which only the web version can. */
-export function Workspace({ onShare }: { onShare?: (path: string) => void }) {
+export function Workspace({ onShare, onInvite }: { onShare?: (path: string) => void; onInvite?: () => void }) {
   const { root, dirs, expanded, selected, cut, edit, error, collapsed } = useWorkspace()
   const openPath = useDocs((s) => s.docs.find((d) => d.id === s.active)?.path)
   const tree = useRef<HTMLDivElement>(null)
@@ -357,7 +357,7 @@ export function Workspace({ onShare }: { onShare?: (path: string) => void }) {
           })}
         </div>
         {!rows.length && (dirs[root.path]
-          ? <div className="workspace-state"><strong>Nothing here yet</strong><p>{!web ? 'Everything you make is saved in this folder.' : changes ? 'Everything made here is saved in this workspace, for everyone in it.' : 'Documents show up here once someone adds them.'}</p></div>
+          ? <div className="workspace-state"><strong>Nothing here yet</strong><p>{!web ? 'Everything you make is saved in this folder.' : changes ? `Everything you make is saved here, for everyone in ${root.name}.` : 'Documents show up here once someone adds them.'}</p>{onInvite && <div className="actions"><button className="button" onClick={onInvite}><UserPlus size={14} />Invite people…</button></div>}</div>
           : <p className="workspace-loading">Loading…</p>)}
       </div>
       {drag && <div className={`workspace-ghost ${drag.to || drag.canvas ? '' : 'is-refused'}`} style={{ left: drag.x + 12, top: drag.y + 8 }}>{drag.entry.name}</div>}
