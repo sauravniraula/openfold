@@ -12,7 +12,7 @@ import { acting, atPage, boardOf, checkGroup, DOCUMENT, editable, elementOf, eve
 import { build, change, checkColor, color, describe, FIELDS, fontFor, load, placed, roundBox, same, SNAP, snapTo, TYPES, type Fields, type Given, type Loaded, type NewElement, type Snap } from './elements'
 import { checkFolder, checkPart, checkTransform, describeFolder, LINK_ACTIONS, LINK_HELP, runLink } from './links'
 import { SHAPE_OF, typeOf } from './names'
-import { choice, command, flag, integer, list, number, object, text, type Command } from './schema'
+import { choice, command, flag, integer, list, number, object, READS, text, type Command } from './schema'
 import { named, namedColor, namedSize, suggest, withVariables } from './variables'
 
 export const REGION = object({ x: number('Left.'), y: number('Top.'), width: number('Width.', 1), height: number('Height.', 1) }, ['x', 'y', 'width', 'height'])
@@ -87,7 +87,7 @@ const GAP = 40
 
 export const boardCommands: Command[] = [
   command<OnBoard>('get_board', 'Overview of a board: its pages, its variables (named colors, sizes and fonts, with how many elements use each), active tool, snapping and default style, and of one page the element counts by type, content bounds, folders (layer groups, which can nest), selection, camera and background. Start here, then use read_elements.',
-    object({ document: DOCUMENT, page: PAGE }), (a) => boardState(a), true),
+    object({ document: DOCUMENT, page: PAGE }), (a) => boardState(a), READS),
 
   command<OnBoard & { ids?: string[]; types?: string[]; search?: string; folder?: string; region?: Region; visible_only?: boolean; detail?: string; offset?: number; limit?: number }>(
     'read_elements', 'Lists the elements of one page of a board from the bottom of the stack to the top. Filters combine. Coordinates are board units: x grows right, y grows down, and there are no edges. Fields have the same names as in create_elements; z is the stacking position. A frame holds whatever has its centre on it, and one with layout the elements whose in_frame names it. An instance of a component is a folder; copy_of is the element of the main component that a part follows, overrides are the fields it has of its own.',
@@ -117,7 +117,7 @@ export const boardCommands: Command[] = [
         ...(full && e.type === 'frame' ? { contents: idList([...withFrameContents(all, [e.id])].filter((id) => id !== e.id)) } : {})
       }))
       return { page: board.get().page, total: matches.length, elements, next_offset: offset + limit < matches.length ? offset + limit : null }
-    }), true),
+    }), READS),
 
   command<OnBoard & { elements: Given<NewElement>[]; snap?: Snap }>(
     'create_elements', 'Adds up to 1000 elements in one undo step and returns their ids, sizes and positions in the same order. Later elements stack above earlier ones; frames go beneath what they surround. Only type is required, plus: text for text, points for drawing and path, from and to for line and arrow, src or path for image. Besides the shapes, path draws any outline of straight and curved pieces, and route makes a line or arrow curved or an elbow connector. Without x and y an element is placed to the right of everything else. Shapes and stickies without a height grow to fit their text; text is always measured; an image keeps its proportions if you give one dimension. Unset styling uses the board default style. A color, size or font can also be "$Name", a variable of the board, and then follows it.',
@@ -420,7 +420,7 @@ export const boardCommands: Command[] = [
 
   command<OnBoard & { ids: string[] }>('select_elements', 'Sets what is selected on screen, for example to point something out to the person. Other commands never need a selection. An empty list clears it. The page must be on screen.',
     object({ document: DOCUMENT, page: PAGE, ids: { ...IDS, minItems: 0 } }, ['ids']),
-    (a) => atPage(a, a.ids, (board, away) => { onScreen(board, away, 'ids'); board.select(expand(board, a.ids)); return { selection: idList(board.get().selection) } })),
+    (a) => atPage(a, a.ids, (board, away) => { onScreen(board, away, 'ids'); board.select(expand(board, a.ids)); return { selection: idList(board.get().selection) } }), { look: true }),
 
   command<OnBoard & { background?: string; camera?: { x?: number; y?: number; zoom?: number }; fit?: string[]; tool?: string; snap_to_objects?: boolean; snap_to_grid?: boolean; pen_curved?: boolean; style?: { fill?: string; stroke?: string; stroke_width?: number | string; dash?: 'solid' | 'dashed' | 'dotted'; opacity?: number }; open_card?: string | null }>(
     'set_board', 'Changes a board’s background, what the person sees of it, and their drawing settings. Only the background is part of the document and can be undone. On a page that is not on screen, camera and fit are kept for when it is shown. Returns the same as get_board.',

@@ -1,15 +1,16 @@
 import { Laptop, RotateCcw, ShieldAlert } from 'lucide-react'
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
 import { APP_NAME } from '../../../shared/api'
-import type { CloudConfig, Me, Role } from '../../../shared/cloud'
+import { canEdit, type CloudConfig, type McpAccess, type McpDecision, type McpRequest, type Me, type Role } from '../../../shared/cloud'
 import { Mark } from '../components/Art'
 import { when } from '../components/Dialog'
 import { spell } from '../components/Sync'
 import { Field, Form, GoogleButton, useAction, useLoad } from './forms'
 import { Face } from './Face'
-import { ask, auth, AuthFailure, go, MIN_PASSWORD, returned, ROLES, START, resetTo, signInWith, signUpWith, withGoogle, withNext } from './session'
+import { call, CloudFailure, json } from './http'
+import { appsChanged, ask, auth, AuthFailure, go, LAST, MIN_PASSWORD, returned, ROLES, START, resetTo, signInWith, signUpWith, withGoogle, withNext } from './session'
 
-/** What the web shows instead of the app: signing in and up, a new password, invitations and connecting a computer. */
+/** What the web shows instead of the app: signing in and up, a new password, invitations, connecting a computer or an AI app. */
 
 /** `next` is where the person wanted to go, already checked. `error` is what Google or a link from a mail came back with. */
 export interface PageProps { me: Me | null; offer: CloudConfig; next: string; error: string | null; query: URLSearchParams }
@@ -59,7 +60,7 @@ function CheckMail({ email, next, send, children }: { email: string; next: strin
   )
 }
 
-const purpose = (next: string) => (next.startsWith('/invite/') ? 'Then you will see your invitation.' : next.startsWith('/device') ? 'Then you can connect the app on your computer.' : undefined)
+const purpose = (next: string) => (next.startsWith('/invite/') ? 'Then you will see your invitation.' : next.startsWith('/device') ? 'Then you can connect the app on your computer.' : next.startsWith('/connect') ? 'Then you can connect the AI app.' : undefined)
 /** Google is the only way in, so it is said once what it does. */
 const GOOGLE = 'Use your Google account. If you are new here, this makes your account too.'
 
@@ -216,8 +217,23 @@ function Confirm({ email, next }: { email: string; next: string }) {
   return <Form button={sent ? 'Sent. Send it again' : 'Send link'} busy="Sending…" submit={async () => { await ask(auth.sendVerificationEmail({ email, callbackURL: next })); setSent(true) }} />
 }
 
-/** Time to notice what the page asks, so a click meant for something else can't connect a computer. As in the permission dialog. */
+/** Time to notice what the page asks, so a click meant for something else can't connect a computer or an app. As in the permission dialog. */
 const GUARD = 1000
+/** Whether the question has been on screen for long enough to be answered, and the button that changes nothing, which then has the keyboard. */
+function useGuard(asking: boolean) {
+  const [ready, setReady] = useState(false), refuse = useRef<HTMLButtonElement>(null)
+  useEffect(() => {
+    if (!asking) return
+    let timer = 0
+    const arm = () => { clearTimeout(timer); setReady(false); timer = window.setTimeout(() => setReady(true), GUARD) }
+    arm()
+    window.addEventListener('focus', arm)
+    return () => { clearTimeout(timer); window.removeEventListener('focus', arm) }
+  }, [asking])
+  // Whoever is choosing something meanwhile stays where they are.
+  useEffect(() => { if (ready && document.activeElement === document.body) refuse.current?.focus() }, [ready])
+  return { ready, refuse }
+}
 
 /** Lets the desktop app sign in. It shows a code, and the person says here whether it is theirs. */
 export function Device({ me, query }: PageProps & { me: Me }) {
@@ -239,17 +255,8 @@ export function Device({ me, query }: PageProps & { me: Me }) {
 function DeviceRequest({ code, me, onAnswer, onOther }: { code: string; me: Me; onAnswer: (allowed: boolean) => void; onOther: () => void }) {
   // Asking for it also binds the code to this account, without which it can't be answered.
   const { data, problem, again } = useLoad(() => ask(auth.device({ query: { user_code: code } })))
-  const [ready, setReady] = useState(false), refuse = useRef<HTMLButtonElement>(null), action = useAction()
   const pending = data?.status === 'pending'
-  useEffect(() => {
-    if (!pending) return
-    let timer = 0
-    const arm = () => { clearTimeout(timer); setReady(false); timer = window.setTimeout(() => setReady(true), GUARD) }
-    arm()
-    window.addEventListener('focus', arm)
-    return () => { clearTimeout(timer); window.removeEventListener('focus', arm) }
-  }, [pending])
-  useEffect(() => { if (ready) refuse.current?.focus() }, [ready])
+  const { ready, refuse } = useGuard(pending), action = useAction()
 
   const other = <button type="button" className="button" onClick={onOther}>Type another code</button>
   if (problem) return problem instanceof AuthFailure && /^(invalid_request|expired_token|access_denied)$/.test(problem.code)
@@ -272,6 +279,78 @@ function DeviceRequest({ code, me, onAnswer, onOther }: { code: string; me: Me; 
         <button type="button" className="button" disabled={off} onClick={() => reply(true)}>Allow</button>
       </div>
       <SignedInAs me={me} next={`/device?user_code=${encodeURIComponent(code)}`} />
+    </Page>
+  )
+}
+
+/** An address that an app gave runs nothing here. The server has checked it already. */
+const opens = (to: string) => { try { return !/^(javascript|data|vbscript|file|blob|about):$/.test(new URL(to).protocol) } catch { return false } }
+
+/** Lets an AI app work in one workspace. The app sends people here, with a request that only the server can read and check. */
+export function Connect({ me }: PageProps & { me: Me }) {
+  const { search } = location, here = location.pathname + search
+  const { data, problem, again } = useLoad(() => call<McpRequest>(`/mcp/request${search}`))
+  const [chosen, setChosen] = useState(() => localStorage.getItem(LAST)), [wish, setWish] = useState<McpAccess>('edit')
+  const [done, setDone] = useState<{ allow: boolean; to: string } | null>(null), [late, setLate] = useState<string | null>(null)
+  const { ready, refuse } = useGuard(!!data && !done && !late), action = useAction(), id = useId()
+  // An app on this computer can take the answer without showing a page of its own, and then this one stays.
+  useEffect(() => { if (done) location.assign(done.to) }, [done])
+
+  const workspace = me.workspaces.find((w) => w.id === chosen) ?? me.workspaces[0]
+  if (!workspace) return <NotFound me={me} workspace next={here} />
+  const start = <a className="button-link button" href={START}>Go to your workspace</a>, code = problem instanceof CloudFailure ? problem.code : ''
+  if (code === 'signed-out') return <Page title="You are signed out" lead="Sign in again to go on."><a className="button-link primary" href={withNext('/sign-in', here)}>Sign in</a></Page>
+  if (late !== null || /^(bad-request|not-found|conflict|forbidden)$/.test(code)) return (
+    <Page title="This request does not work" lead={<>{late ?? (problem as CloudFailure).message} Nothing was allowed. To try again, start connecting from the app.</>}>{start}</Page>
+  )
+  if (problem) return <Unreachable problem={problem} again={again} />
+  if (!data) return <Page title="Connect an AI app" lead="Loading…" />
+  if (done) return done.allow
+    ? <Page title="The app is connected" lead={<>You can go back to it. It works in a browser tab where <strong><bdi>{workspace.name}</bdi></strong> is open, so keep one open.</>}><a className="button-link primary" href={`/w/${workspace.id}`}><span>Open <bdi>{workspace.name}</bdi></span></a></Page>
+    : <Page title="Nothing was allowed" lead="The app was not connected. This page can be closed." />
+
+  const edits = canEdit(workspace.role), access = edits ? wish : 'read', off = !ready || action.busy
+  // The server has compared this address with those of the app. One with a scheme of its own opens an app here.
+  const near = data.local || !/^https?:/i.test(new URLSearchParams(search).get('redirect_uri') ?? 'https:')
+  const reply = (allow: boolean) => void action.run(async () => {
+    let to: string
+    try { ({ to } = await call<{ to: string }>('/mcp/decide', json('POST', { query: search.slice(1), allow, ...(allow ? { workspace: workspace.id, access } : {}) } satisfies McpDecision))) } catch (e) {
+      if (e instanceof CloudFailure && /^(bad-request|not-found)$/.test(e.code)) return setLate(e.message)
+      throw e
+    }
+    if (allow) appsChanged()
+    if (!opens(to)) throw new Error('The app gave an address that can’t be opened.')
+    if (!near) await go(to)
+    setDone({ allow: allow && new URL(to).searchParams.has('code'), to })
+  })
+  return (
+    <Page title="Connect this AI app?" lead={`It wants to work in ${APP_NAME} with you.`}>
+      {/* What the app says about itself only appears here, as a fact. */}
+      <dl className="facts selectable">
+        <dt>App</dt><dd><strong><bdi>{data.name}</bdi></strong><small>The app gave this name. {APP_NAME} has not checked it.</small></dd>
+        <dt>Returns to</dt><dd><strong className="address"><bdi>{data.host}</bdi></strong><small>{near ? 'An app on this computer' : 'A website, not this computer'}</small></dd>
+      </dl>
+      <div className="field">
+        <label htmlFor={`${id}w`}>Workspace</label>
+        <select id={`${id}w`} className="select" value={workspace.id} onChange={(e) => setChosen(e.target.value)}>{me.workspaces.map((w) => <option key={w.id} value={w.id}>{w.name}</option>)}</select>
+      </div>
+      <div className="field">
+        <span id={`${id}a`}>Access</span>
+        <div className="segmented" role="group" aria-labelledby={`${id}a`} aria-describedby={`${id}h`}>
+          {([['edit', 'Can edit'], ['read', 'Can only view']] as const).map(([a, label]) => <button key={a} type="button" aria-pressed={a === access} disabled={a === 'edit' && !edits} onClick={() => setWish(a)}>{label}</button>)}
+        </div>
+        <small id={`${id}h`} aria-live="polite">
+          {!edits && 'You can only view this workspace, so the app can’t do more. '}
+          {access === 'edit' ? 'It can read, create, change and delete documents and files in this workspace, as you can.' : 'It can open and read every document in this workspace, but change nothing.'} You can disconnect it at any time under Account.
+        </small>
+      </div>
+      <p className="caution"><ShieldAlert /><span>Only allow it if you started this a moment ago{near ? '' : <> and trust <bdi>{data.host}</bdi></>}.</span></p>
+      {action.problem && <p className="form-error" role="alert">{action.problem.text}</p>}
+      <div className="approval-actions">
+        <button ref={refuse} type="button" className="button" disabled={off} onClick={() => reply(false)}>Deny</button>
+        <button type="button" className="button" disabled={off} onClick={() => reply(true)}>Allow</button>
+      </div>
+      <SignedInAs me={me} next={here} />
     </Page>
   )
 }

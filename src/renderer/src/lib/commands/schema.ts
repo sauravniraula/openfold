@@ -15,13 +15,24 @@ export interface Schema {
   pattern?: string
 }
 
-export interface Command {
+/** What a command may do, for callers that may not do everything. */
+export interface Traits {
+  /** Changes nothing at all. */
+  readOnly?: boolean
+  /** Changes nothing that is stored, only what the person sees, such as which document is open. True for all that is `readOnly`. */
+  look?: boolean
+  /** Works with a document, but does not change it, such as saving it. */
+  keeps?: boolean
+  /** What is different in the browser. False leaves the command out there. */
+  web?: false | { description?: string; inputSchema?: Schema }
+}
+export interface Command extends Traits {
   name: string
   description: string
-  inputSchema: object
-  readOnly?: boolean
+  inputSchema: Schema
   run(args: never): Promise<unknown>
 }
+export const READS: Traits = { readOnly: true, look: true }
 
 export const object = (properties: Record<string, Schema>, required: string[] = [], description?: string): Schema =>
   ({ type: 'object', ...(description ? { description } : {}), properties, ...(required.length ? { required } : {}), additionalProperties: false })
@@ -35,7 +46,7 @@ export const number = (description: string, minimum = -LIMIT, maximum = LIMIT): 
 /** A number, or the name of a size of the board to follow. */
 export const size = (description: string, minimum?: number, maximum?: number): Schema => ({ ...number(`${description} Or "$Name", a size.`, minimum, maximum), type: ['number', 'string'], pattern: '^\\$.{1,200}$' })
 export const integer = (description: string, minimum: number, maximum: number): Schema => ({ type: 'integer', description, minimum, maximum })
-export const absolutePath = (description: string): Schema => text(`${description} An absolute path.`, { pattern: '^(/|[A-Za-z]:[\\\\/]|\\\\\\\\)' })
+export const absolutePath = (description: string): Schema => text(`${description} An absolute path, as get_status and list_folder give them.`, { pattern: '^(/|[A-Za-z]:[\\\\/]|\\\\\\\\)' })
 
 const typeName = (v: unknown) => (v === null ? 'null' : Array.isArray(v) ? 'array' : typeof v)
 const matches = (v: unknown, type: string) =>
@@ -79,5 +90,5 @@ export function validate(value: unknown, schema: Schema) {
 }
 
 /** Ties a command's argument type to its body. Checking against the schema is what makes the type true at run time. */
-export const command = <A>(name: string, description: string, inputSchema: Schema, run: (args: A) => unknown, readOnly = false): Command =>
-  ({ name, description, inputSchema, readOnly, run: async (args: never) => { validate(args, inputSchema); return run(args) } })
+export const command = <A>(name: string, description: string, inputSchema: Schema, run: (args: A) => unknown, traits: Traits = {}): Command =>
+  ({ name, description, inputSchema, ...traits, run: async (args: never) => { validate(args, (window.api.web && traits.web && traits.web.inputSchema) || inputSchema); return run(args) } })

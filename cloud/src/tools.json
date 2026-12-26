@@ -1,0 +1,3463 @@
+[
+  {
+    "name": "get_design_guide",
+    "description": "How to build a board like an experienced designer: structure, variables, auto layout, components, type, color and checks, with examples for these tools. Read the overview before designing a screen, a flow or a set of components, and a topic before that part of the work. Not needed for a single change or a quick sketch.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "topic": {
+          "type": "string",
+          "description": "overview when left out. structure: pages, frames, folders and names. variables: named colors, sizes and fonts. layout: rows, columns, cards and spacing. type_and_color: text sizes, weights, contrast and choosing colors. components: parts that repeat, instances and variants. diagrams: boxes, connectors and flows. documents: Markdown and HTML, on a board or as files, and images. checking: what to look for before saying it is done. all: everything at once, which is long.",
+          "enum": [
+            "overview",
+            "structure",
+            "variables",
+            "layout",
+            "type_and_color",
+            "components",
+            "diagrams",
+            "documents",
+            "checking",
+            "all"
+          ]
+        }
+      },
+      "additionalProperties": false
+    },
+    "readOnly": true,
+    "look": true
+  },
+  {
+    "name": "get_status",
+    "description": "Lists the documents that are open in the browser tab of the person with their ids, kind, path and unsaved state, the library (the workspace of the person; every path starts with its path), which panels show, and the theme. read_only is true when the person can only view the workspace. A document that has a path saves itself, and unsaved is true until its latest changes have arrived. For a board, page is the one on screen; get_board lists them all. selection is what the person has selected on the board in front, which is what they mean by \"this\"; its ids work in read_elements and every other command. Call this first. Documents are boards (.board, a drawing canvas without edges), markdown (.md) or html (.html).",
+    "inputSchema": {
+      "type": "object",
+      "properties": {},
+      "additionalProperties": false
+    },
+    "readOnly": true,
+    "look": true
+  },
+  {
+    "name": "set_theme",
+    "description": "Sets the look of the interface. It does not change documents.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "theme": {
+          "type": "string",
+          "description": "system follows the device.",
+          "enum": [
+            "system",
+            "light",
+            "dark"
+          ]
+        }
+      },
+      "required": [
+        "theme"
+      ],
+      "additionalProperties": false
+    },
+    "readOnly": false,
+    "look": false
+  },
+  {
+    "name": "create_document",
+    "description": "Creates a document in a new tab and makes it active. Give a path inside the library (see get_status): the document is then kept in the workspace, where others can open it, and saves itself from there on. Without one it is only in this browser tab until save_document gives it a path. Returns its id.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "type": "string",
+          "description": "Kind of document.",
+          "enum": [
+            "board",
+            "markdown",
+            "html"
+          ]
+        },
+        "text": {
+          "type": "string",
+          "description": "Full text of a markdown or html document. Fill a board with create_elements."
+        },
+        "path": {
+          "type": "string",
+          "description": "File to create, ending in .board, .md or .html. An absolute path, as get_status and list_folder give them.",
+          "pattern": "^(/|[A-Za-z]:[\\\\/]|\\\\\\\\)"
+        },
+        "overwrite": {
+          "type": "boolean",
+          "description": "Replace a file that already exists. Without it, an existing file is an error."
+        }
+      },
+      "required": [
+        "kind"
+      ],
+      "additionalProperties": false
+    },
+    "readOnly": false,
+    "look": false
+  },
+  {
+    "name": "open_document",
+    "description": "Opens a .board, .md or .html file in a tab and makes it active. If it is already open, switches to that tab and keeps its unsaved changes; without any, it shows what is in the file now.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "path": {
+          "type": "string",
+          "description": "File to open. An absolute path, as get_status and list_folder give them.",
+          "pattern": "^(/|[A-Za-z]:[\\\\/]|\\\\\\\\)"
+        }
+      },
+      "required": [
+        "path"
+      ],
+      "additionalProperties": false
+    },
+    "readOnly": false,
+    "look": true
+  },
+  {
+    "name": "show_document",
+    "description": "Switches to an open tab. For markdown and html, and for a board with a card open in the large editor (open_card in set_board), view also chooses what the editor shows. Commands work on background tabs too, so this is only needed for the person.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "document": {
+          "type": "string",
+          "description": "Id of an open document, from get_status."
+        },
+        "view": {
+          "type": "string",
+          "description": "Source editor, both side by side, or the rendered page.",
+          "enum": [
+            "editor",
+            "split",
+            "preview"
+          ]
+        }
+      },
+      "required": [
+        "document"
+      ],
+      "additionalProperties": false
+    },
+    "readOnly": false,
+    "look": true
+  },
+  {
+    "name": "close_document",
+    "description": "Closes a tab. If it has unsaved changes you must say what happens to them; discard loses them for good.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "document": {
+          "type": "string",
+          "description": "Id of an open document, from get_status. Leave out for the active one."
+        },
+        "unsaved": {
+          "type": "string",
+          "description": "What to do with unsaved changes.",
+          "enum": [
+            "save",
+            "discard"
+          ]
+        }
+      },
+      "additionalProperties": false
+    },
+    "readOnly": false,
+    "look": false
+  },
+  {
+    "name": "read_text",
+    "description": "Reads the source of a markdown or html document, or of a card on a board. Long text comes in parts.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "document": {
+          "type": "string",
+          "description": "Id of an open document, from get_status. Leave out for the active one."
+        },
+        "page": {
+          "type": "string",
+          "description": "Id or name of a page of the board. Left out, it is the page the given ids are on, or else the one on screen."
+        },
+        "element": {
+          "type": "string",
+          "description": "Id of a markdown or html card, when the document is a board."
+        },
+        "offset": {
+          "type": "integer",
+          "description": "Characters to skip; use next_offset from the last part.",
+          "minimum": 0,
+          "maximum": 1000000000
+        },
+        "limit": {
+          "type": "integer",
+          "description": "Most characters to return, default 50000.",
+          "minimum": 100,
+          "maximum": 200000
+        }
+      },
+      "additionalProperties": false
+    },
+    "readOnly": true,
+    "look": true
+  },
+  {
+    "name": "edit_text",
+    "description": "Changes the source of a markdown or html document, or of a card on a board, in one undo step. Pass text to replace everything, or edits for targeted changes. If any edit fails, nothing changes.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "document": {
+          "type": "string",
+          "description": "Id of an open document, from get_status. Leave out for the active one."
+        },
+        "page": {
+          "type": "string",
+          "description": "Id or name of a page of the board. Left out, it is the page the given ids are on, or else the one on screen."
+        },
+        "element": {
+          "type": "string",
+          "description": "Id of a markdown or html card, when the document is a board."
+        },
+        "text": {
+          "type": "string",
+          "description": "The complete new source."
+        },
+        "edits": {
+          "type": "array",
+          "description": "Replacements, applied in order.",
+          "items": {
+            "type": "object",
+            "properties": {
+              "old": {
+                "type": "string",
+                "description": "Exact text to find, including line breaks. Must occur exactly once unless all is true."
+              },
+              "new": {
+                "type": "string",
+                "description": "Replacement. Empty deletes."
+              },
+              "all": {
+                "type": "boolean",
+                "description": "Replace every occurrence."
+              }
+            },
+            "required": [
+              "old",
+              "new"
+            ],
+            "additionalProperties": false
+          },
+          "minItems": 1,
+          "maxItems": 1000
+        }
+      },
+      "additionalProperties": false
+    },
+    "readOnly": false,
+    "look": false
+  },
+  {
+    "name": "save_document",
+    "description": "Makes sure that a document is saved. One that has a path saves itself while it is edited, so this only waits until all of it has arrived, and is an error when it does not. With another path, saves it there and keeps working on that file (save as). A document that was never saved needs a path.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "document": {
+          "type": "string",
+          "description": "Id of an open document, from get_status. Leave out for the active one."
+        },
+        "path": {
+          "type": "string",
+          "description": "New file, ending in .board, .md or .html to match the document. An absolute path, as get_status and list_folder give them.",
+          "pattern": "^(/|[A-Za-z]:[\\\\/]|\\\\\\\\)"
+        },
+        "overwrite": {
+          "type": "boolean",
+          "description": "Replace a file that already exists. Without it, an existing file is an error."
+        }
+      },
+      "additionalProperties": false
+    },
+    "readOnly": false,
+    "look": false
+  },
+  {
+    "name": "export_document",
+    "description": "Writes a document as PDF, PNG, SVG or a self-contained HTML page, chosen by the ending of the path. Of a board it is one page. Cards on it stay live in HTML. Hidden elements are left out.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "document": {
+          "type": "string",
+          "description": "Id of an open document, from get_status. Leave out for the active one."
+        },
+        "page": {
+          "type": "string",
+          "description": "Id or name of a page of the board. Left out, it is the page the given ids are on, or else the one on screen."
+        },
+        "path": {
+          "type": "string",
+          "description": "File to write, ending in .pdf, .png, .svg or .html. An absolute path, as get_status and list_folder give them.",
+          "pattern": "^(/|[A-Za-z]:[\\\\/]|\\\\\\\\)"
+        },
+        "overwrite": {
+          "type": "boolean",
+          "description": "Replace a file that already exists. Without it, an existing file is an error."
+        },
+        "ids": {
+          "type": "array",
+          "description": "For a board: export only these elements or folders. A frame brings what is on it.",
+          "items": {
+            "type": "string"
+          },
+          "minItems": 1,
+          "maxItems": 10000
+        }
+      },
+      "required": [
+        "path"
+      ],
+      "additionalProperties": false
+    },
+    "readOnly": false,
+    "look": false
+  },
+  {
+    "name": "take_picture",
+    "description": "Returns a PNG image of a document so you can check your work. A page of a board is drawn from its elements, cropped to them plus a margin of 32 units, or to the region you give; selection and tools are not shown.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "document": {
+          "type": "string",
+          "description": "Id of an open document, from get_status. Leave out for the active one."
+        },
+        "page": {
+          "type": "string",
+          "description": "Id or name of a page of the board. Left out, it is the page the given ids are on, or else the one on screen."
+        },
+        "ids": {
+          "type": "array",
+          "description": "For a board: draw only these elements or folders. A frame brings what is on it.",
+          "items": {
+            "type": "string"
+          },
+          "minItems": 1,
+          "maxItems": 10000
+        },
+        "region": {
+          "type": "object",
+          "properties": {
+            "x": {
+              "type": "number",
+              "description": "Left.",
+              "minimum": -1000000000,
+              "maximum": 1000000000
+            },
+            "y": {
+              "type": "number",
+              "description": "Top.",
+              "minimum": -1000000000,
+              "maximum": 1000000000
+            },
+            "width": {
+              "type": "number",
+              "description": "Width.",
+              "minimum": 1,
+              "maximum": 1000000000
+            },
+            "height": {
+              "type": "number",
+              "description": "Height.",
+              "minimum": 1,
+              "maximum": 1000000000
+            }
+          },
+          "required": [
+            "x",
+            "y",
+            "width",
+            "height"
+          ],
+          "additionalProperties": false,
+          "description": "Part to draw: board units for a board, pixels from the top left for a page (840 wide for markdown, 1280 for html)."
+        },
+        "max_size": {
+          "type": "integer",
+          "description": "Longest side of the image in pixels, default 1600.",
+          "minimum": 64,
+          "maximum": 4096
+        }
+      },
+      "additionalProperties": false
+    },
+    "readOnly": true,
+    "look": true
+  },
+  {
+    "name": "undo_redo",
+    "description": "Undoes or redoes changes to a document, including the person’s own. Every command that changes a document is one step. The steps of a board are those of all its pages, and changed_pages in the reply are the ids of those that look different now.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "document": {
+          "type": "string",
+          "description": "Id of an open document, from get_status. Leave out for the active one."
+        },
+        "action": {
+          "type": "string",
+          "description": "Direction.",
+          "enum": [
+            "undo",
+            "redo"
+          ]
+        },
+        "steps": {
+          "type": "integer",
+          "description": "How many steps, default 1.",
+          "minimum": 1,
+          "maximum": 200
+        }
+      },
+      "required": [
+        "action"
+      ],
+      "additionalProperties": false
+    },
+    "readOnly": false,
+    "look": false
+  },
+  {
+    "name": "get_board",
+    "description": "Overview of a board: its pages, its variables (named colors, sizes and fonts, with how many elements use each), active tool, snapping and default style, and of one page the element counts by type, content bounds, folders (layer groups, which can nest), selection, camera and background. Start here, then use read_elements.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "document": {
+          "type": "string",
+          "description": "Id of an open document, from get_status. Leave out for the active one."
+        },
+        "page": {
+          "type": "string",
+          "description": "Id or name of a page of the board. Left out, it is the page the given ids are on, or else the one on screen."
+        }
+      },
+      "additionalProperties": false
+    },
+    "readOnly": true,
+    "look": true
+  },
+  {
+    "name": "read_elements",
+    "description": "Lists the elements of one page of a board from the bottom of the stack to the top. Filters combine. Coordinates are board units: x grows right, y grows down, and there are no edges. Fields have the same names as in create_elements; z is the stacking position. A frame holds whatever has its centre on it, and one with layout the elements whose in_frame names it. An instance of a component is a folder; copy_of is the element of the main component that a part follows, overrides are the fields it has of its own.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "document": {
+          "type": "string",
+          "description": "Id of an open document, from get_status. Leave out for the active one."
+        },
+        "page": {
+          "type": "string",
+          "description": "Id or name of a page of the board. Left out, it is the page the given ids are on, or else the one on screen."
+        },
+        "ids": {
+          "type": "array",
+          "description": "Ids of elements or folders. A folder stands for everything in it. Only these.",
+          "items": {
+            "type": "string"
+          },
+          "minItems": 1,
+          "maxItems": 10000
+        },
+        "types": {
+          "type": "array",
+          "description": "Only these types.",
+          "items": {
+            "type": "string",
+            "description": "Type",
+            "enum": [
+              "rectangle",
+              "ellipse",
+              "diamond",
+              "triangle",
+              "star",
+              "right-triangle",
+              "pentagon",
+              "hexagon",
+              "octagon",
+              "parallelogram",
+              "trapezoid",
+              "cylinder",
+              "cloud",
+              "speech-bubble",
+              "heart",
+              "cross",
+              "block-arrow",
+              "sticky",
+              "text",
+              "frame",
+              "drawing",
+              "path",
+              "line",
+              "arrow",
+              "image",
+              "markdown",
+              "html"
+            ]
+          },
+          "minItems": 1,
+          "maxItems": 1000
+        },
+        "search": {
+          "type": "string",
+          "description": "Only elements whose text, name or card content contains this, ignoring case.",
+          "minLength": 1
+        },
+        "folder": {
+          "type": "string",
+          "description": "Only what is in this folder, at any depth."
+        },
+        "region": {
+          "type": "object",
+          "properties": {
+            "x": {
+              "type": "number",
+              "description": "Left.",
+              "minimum": -1000000000,
+              "maximum": 1000000000
+            },
+            "y": {
+              "type": "number",
+              "description": "Top.",
+              "minimum": -1000000000,
+              "maximum": 1000000000
+            },
+            "width": {
+              "type": "number",
+              "description": "Width.",
+              "minimum": 1,
+              "maximum": 1000000000
+            },
+            "height": {
+              "type": "number",
+              "description": "Height.",
+              "minimum": 1,
+              "maximum": 1000000000
+            }
+          },
+          "required": [
+            "x",
+            "y",
+            "width",
+            "height"
+          ],
+          "additionalProperties": false,
+          "description": "Only elements touching this rectangle."
+        },
+        "visible_only": {
+          "type": "boolean",
+          "description": "Leave out hidden elements."
+        },
+        "detail": {
+          "type": "string",
+          "description": "summary (default) gives position, text and connections. full adds all styling, points, small images and longer card content, and gives \"$Name\" for what follows a variable; long strokes and paths only have all their points when read alone.",
+          "enum": [
+            "summary",
+            "full"
+          ]
+        },
+        "offset": {
+          "type": "integer",
+          "description": "Matches to skip; use next_offset from the last reply.",
+          "minimum": 0,
+          "maximum": 1000000000
+        },
+        "limit": {
+          "type": "integer",
+          "description": "Most elements to return, default 100.",
+          "minimum": 1,
+          "maximum": 500
+        }
+      },
+      "additionalProperties": false
+    },
+    "readOnly": true,
+    "look": true
+  },
+  {
+    "name": "create_elements",
+    "description": "Adds up to 1000 elements in one undo step and returns their ids, sizes and positions in the same order. Later elements stack above earlier ones; frames go beneath what they surround. Only type is required, plus: text for text, points for drawing and path, from and to for line and arrow, src or path for image. Besides the shapes, path draws any outline of straight and curved pieces, and route makes a line or arrow curved or an elbow connector. Without x and y an element is placed to the right of everything else. Shapes and stickies without a height grow to fit their text; text is always measured; an image keeps its proportions if you give one dimension. Unset styling uses the board default style. A color, size or font can also be \"$Name\", a variable of the board, and then follows it.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "document": {
+          "type": "string",
+          "description": "Id of an open document, from get_status. Leave out for the active one."
+        },
+        "page": {
+          "type": "string",
+          "description": "Id or name of a page of the board. Left out, it is the page the given ids are on, or else the one on screen."
+        },
+        "snap": {
+          "type": "object",
+          "description": "Nudge the result into alignment, as when dragging. Everything placed or moved by the call keeps its arrangement. The reply says what it snapped to.",
+          "properties": {
+            "to": {
+              "type": "string",
+              "description": "objects: edges, centres and equal gaps of nearby elements. grid: multiples of 20.",
+              "enum": [
+                "objects",
+                "grid",
+                "both"
+              ]
+            },
+            "distance": {
+              "type": "number",
+              "description": "Furthest to move to reach another element. Default 8.",
+              "minimum": 0,
+              "maximum": 200
+            }
+          },
+          "required": [
+            "to"
+          ],
+          "additionalProperties": false
+        },
+        "elements": {
+          "type": "array",
+          "description": "Elements to add, bottom to top.",
+          "items": {
+            "type": "object",
+            "properties": {
+              "type": {
+                "type": "string",
+                "description": "Kind of element. markdown and html are live document cards.",
+                "enum": [
+                  "rectangle",
+                  "ellipse",
+                  "diamond",
+                  "triangle",
+                  "star",
+                  "right-triangle",
+                  "pentagon",
+                  "hexagon",
+                  "octagon",
+                  "parallelogram",
+                  "trapezoid",
+                  "cylinder",
+                  "cloud",
+                  "speech-bubble",
+                  "heart",
+                  "cross",
+                  "block-arrow",
+                  "sticky",
+                  "text",
+                  "frame",
+                  "drawing",
+                  "path",
+                  "line",
+                  "arrow",
+                  "image",
+                  "markdown",
+                  "html"
+                ]
+              },
+              "ref": {
+                "type": "string",
+                "description": "A name of your choice that from and to in this call can use as the element id.",
+                "minLength": 1
+              },
+              "name": {
+                "type": "string",
+                "description": "Name in the layer list. Title of a card or frame. Empty goes back to the automatic name, except for cards, which need one."
+              },
+              "x": {
+                "type": "number",
+                "description": "Left edge, before rotation.",
+                "minimum": -1000000000,
+                "maximum": 1000000000
+              },
+              "y": {
+                "type": "number",
+                "description": "Top edge, before rotation. Down is positive.",
+                "minimum": -1000000000,
+                "maximum": 1000000000
+              },
+              "width": {
+                "type": [
+                  "number",
+                  "string"
+                ],
+                "description": "Width. Or \"$Name\", a size.",
+                "minimum": 0.01,
+                "maximum": 1000000000,
+                "pattern": "^\\$.{1,200}$"
+              },
+              "height": {
+                "type": [
+                  "number",
+                  "string"
+                ],
+                "description": "Height. Ignored for text, which is always measured. Or \"$Name\", a size.",
+                "minimum": 0.01,
+                "maximum": 1000000000,
+                "pattern": "^\\$.{1,200}$"
+              },
+              "rotation": {
+                "type": "number",
+                "description": "Degrees clockwise around the centre.",
+                "minimum": -1000000000,
+                "maximum": 1000000000
+              },
+              "opacity": {
+                "type": "number",
+                "description": "0 to 1.",
+                "minimum": 0,
+                "maximum": 1
+              },
+              "locked": {
+                "type": "boolean",
+                "description": "Locked elements cannot be changed or selected by clicking."
+              },
+              "hidden": {
+                "type": "boolean",
+                "description": "Hidden elements are not drawn or exported."
+              },
+              "text": {
+                "type": "string",
+                "description": "Text of a shape, sticky or text element. It wraps to the width."
+              },
+              "text_runs": {
+                "type": "array",
+                "description": "The text in parts, of which some look different, such as a bold word or a link: [{text: \"Read \"}, {text: \"more\", underline: true, text_color: \"#2f5bea\"}]. Used instead of text. Whatever a part does not set is that of the element.",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "text": {
+                      "type": "string",
+                      "description": "Words of this part, with the spaces around them."
+                    },
+                    "font_weight": {
+                      "type": "number",
+                      "description": "Weight.",
+                      "minimum": 1,
+                      "maximum": 1000
+                    },
+                    "text_color": {
+                      "type": "string",
+                      "description": "Color.",
+                      "pattern": "^(#[0-9a-fA-F]{3,8}|[a-zA-Z]{3,20}|(rgb|hsl)a?\\([-0-9.,%/ ]+\\)|\\$.{1,200})$"
+                    },
+                    "underline": {
+                      "type": "boolean",
+                      "description": "A line under it."
+                    },
+                    "strikethrough": {
+                      "type": "boolean",
+                      "description": "A line through it."
+                    }
+                  },
+                  "required": [
+                    "text"
+                  ],
+                  "additionalProperties": false
+                },
+                "minItems": 1,
+                "maxItems": 2000
+              },
+              "font_size": {
+                "type": [
+                  "number",
+                  "string"
+                ],
+                "description": "Text size. Or \"$Name\", a size.",
+                "minimum": 1,
+                "maximum": 2000,
+                "pattern": "^\\$.{1,200}$"
+              },
+              "text_color": {
+                "type": "string",
+                "description": "Text color, such as \"#1f2430\".",
+                "pattern": "^(#[0-9a-fA-F]{3,8}|[a-zA-Z]{3,20}|(rgb|hsl)a?\\([-0-9.,%/ ]+\\)|\\$.{1,200})$"
+              },
+              "text_align": {
+                "type": "string",
+                "description": "Text alignment.",
+                "enum": [
+                  "left",
+                  "center",
+                  "right"
+                ]
+              },
+              "bold": {
+                "type": "boolean",
+                "description": "Bold text, the same as font_weight 600. false is 400."
+              },
+              "font_weight": {
+                "type": "number",
+                "description": "Weight of the text: 400 regular, 500 medium, 600 bold, up to 1000. Counts over bold. A font without this weight shows its closest one.",
+                "minimum": 1,
+                "maximum": 1000
+              },
+              "line_height": {
+                "type": "number",
+                "description": "Distance of the lines as a multiple of font_size. 1.35 when new.",
+                "minimum": 0.5,
+                "maximum": 10
+              },
+              "letter_spacing": {
+                "type": "number",
+                "description": "Space added between characters as a share of font_size, such as -0.02 for tight headings. 0 when new.",
+                "minimum": -1,
+                "maximum": 10
+              },
+              "max_lines": {
+                "type": "integer",
+                "description": "Shows only this many lines of the text and ends the last one in \"…\". The element keeps all of its text. 0 shows every line, as when new.",
+                "minimum": 0,
+                "maximum": 1000
+              },
+              "font": {
+                "type": "string",
+                "description": "Font family of the text, such as \"Georgia\". list_fonts has the names, change_fonts adds more. Empty for the usual font. Or \"$Name\", a font of the board."
+              },
+              "fill": {
+                "type": "string",
+                "description": "Fill color of a shape, path, sticky or frame, such as \"#dbe7ff\". Shapes and paths also accept \"none\". A path only shows it while closed.",
+                "pattern": "^(#[0-9a-fA-F]{3,8}|[a-zA-Z]{3,20}|(rgb|hsl)a?\\([-0-9.,%/ ]+\\)|\\$.{1,200})$"
+              },
+              "hide_title": {
+                "type": "boolean",
+                "description": "Leaves out the name that is shown above a frame, on the board and in exports."
+              },
+              "stroke": {
+                "type": "string",
+                "description": "Color of an outline, line, path or drawing.",
+                "pattern": "^(#[0-9a-fA-F]{3,8}|[a-zA-Z]{3,20}|(rgb|hsl)a?\\([-0-9.,%/ ]+\\)|\\$.{1,200})$"
+              },
+              "stroke_width": {
+                "type": [
+                  "number",
+                  "string"
+                ],
+                "description": "In board units. 0 removes the outline of a shape, closed path or frame; anything else is at least 0.5. Or \"$Name\", a size.",
+                "minimum": 0,
+                "maximum": 1000,
+                "pattern": "^\\$.{1,200}$"
+              },
+              "dash": {
+                "type": "string",
+                "description": "Line style of shapes, paths, lines and arrows.",
+                "enum": [
+                  "solid",
+                  "dashed",
+                  "dotted"
+                ]
+              },
+              "cap": {
+                "type": "string",
+                "description": "Ends of a line, arrow or open path, and of its dashes: butt stops at the end, square goes on by half the stroke width. Until set, ends are round and dashes butt, and read_elements leaves it out.",
+                "enum": [
+                  "butt",
+                  "round",
+                  "square"
+                ]
+              },
+              "join": {
+                "type": "string",
+                "description": "Corners of a path or elbow line. Until set they are round, and read_elements leaves it out.",
+                "enum": [
+                  "miter",
+                  "round",
+                  "bevel"
+                ]
+              },
+              "radius": {
+                "type": [
+                  "number",
+                  "string"
+                ],
+                "description": "Corner radius in board units, of a rectangle, frame, image, path or any shape with straight sides. A rectangle has 6 when new; use 24 for a rounded one like in the toolbar. Or \"$Name\", a size.",
+                "minimum": 0,
+                "maximum": 1000000000,
+                "pattern": "^\\$.{1,200}$"
+              },
+              "corner_radii": {
+                "type": "array",
+                "description": "A radius for each corner of a rectangle, frame or image: top left, top right, bottom right, bottom left. Setting radius makes them equal again.",
+                "items": {
+                  "type": "number",
+                  "description": "Radius.",
+                  "minimum": 0,
+                  "maximum": 1000000000
+                },
+                "minItems": 4,
+                "maxItems": 4
+              },
+              "stroke_align": {
+                "type": "string",
+                "description": "Which side of its outline the stroke of a shape, closed path or frame is on. center when new.",
+                "enum": [
+                  "inside",
+                  "center",
+                  "outside"
+                ]
+              },
+              "stroke_widths": {
+                "type": "array",
+                "description": "A stroke width for each side of a rectangle or frame: top, right, bottom, left. [0, 0, 1, 0] is a divider at the bottom. Setting stroke_width makes them equal again.",
+                "items": {
+                  "type": "number",
+                  "description": "Width.",
+                  "minimum": 0,
+                  "maximum": 1000
+                },
+                "minItems": 4,
+                "maxItems": 4
+              },
+              "strokes": {
+                "type": "array",
+                "description": "More strokes on the outline of a shape, closed path or frame, replacing all there are. Each lies beneath stroke and those before it, so it shows where it is wider, such as a focus ring around a border. An empty list removes them.",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "color": {
+                      "type": "string",
+                      "description": "Color.",
+                      "pattern": "^(#[0-9a-fA-F]{3,8}|[a-zA-Z]{3,20}|(rgb|hsl)a?\\([-0-9.,%/ ]+\\)|\\$.{1,200})$"
+                    },
+                    "width": {
+                      "type": "number",
+                      "description": "Width.",
+                      "minimum": 0,
+                      "maximum": 1000
+                    },
+                    "dash": {
+                      "type": "string",
+                      "description": "solid when left out.",
+                      "enum": [
+                        "solid",
+                        "dashed",
+                        "dotted"
+                      ]
+                    },
+                    "align": {
+                      "type": "string",
+                      "description": "center when left out.",
+                      "enum": [
+                        "inside",
+                        "center",
+                        "outside"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "color",
+                    "width"
+                  ],
+                  "additionalProperties": false
+                },
+                "minItems": 0,
+                "maxItems": 8
+              },
+              "gradient": {
+                "type": "object",
+                "description": "Fills a shape, closed path or frame instead of fill. Setting fill removes it.",
+                "properties": {
+                  "type": {
+                    "type": "string",
+                    "description": "linear when left out.",
+                    "enum": [
+                      "linear",
+                      "radial"
+                    ]
+                  },
+                  "angle": {
+                    "type": "number",
+                    "description": "For linear, as in CSS: 0 goes up, 90 to the right, 180 (default) down.",
+                    "minimum": -1000000000,
+                    "maximum": 1000000000
+                  },
+                  "stops": {
+                    "type": "array",
+                    "description": "Colors along the gradient.",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "at": {
+                          "type": "number",
+                          "description": "From 0 to 1.",
+                          "minimum": 0,
+                          "maximum": 1
+                        },
+                        "color": {
+                          "type": "string",
+                          "description": "Color.",
+                          "pattern": "^(#[0-9a-fA-F]{3,8}|[a-zA-Z]{3,20}|(rgb|hsl)a?\\([-0-9.,%/ ]+\\)|\\$.{1,200})$"
+                        }
+                      },
+                      "required": [
+                        "at",
+                        "color"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "minItems": 2,
+                    "maxItems": 16
+                  }
+                },
+                "required": [
+                  "stops"
+                ],
+                "additionalProperties": false
+              },
+              "effects": {
+                "type": "array",
+                "description": "Shadows and blurs, replacing all there are. An empty list removes them. Not for cards.",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "type": {
+                      "type": "string",
+                      "description": "background_blur blurs what is behind the element, so its fill should be translucent, such as \"#ffffff66\".",
+                      "enum": [
+                        "drop_shadow",
+                        "inner_shadow",
+                        "layer_blur",
+                        "background_blur"
+                      ]
+                    },
+                    "x": {
+                      "type": "number",
+                      "description": "Shadow offset to the right.",
+                      "minimum": -1000000000,
+                      "maximum": 1000000000
+                    },
+                    "y": {
+                      "type": "number",
+                      "description": "Shadow offset down.",
+                      "minimum": -1000000000,
+                      "maximum": 1000000000
+                    },
+                    "blur": {
+                      "type": "number",
+                      "description": "Blur radius.",
+                      "minimum": 0,
+                      "maximum": 500
+                    },
+                    "spread": {
+                      "type": "number",
+                      "description": "Grows a shadow, or shrinks it when negative.",
+                      "minimum": -500,
+                      "maximum": 500
+                    },
+                    "color": {
+                      "type": "string",
+                      "description": "Shadow color.",
+                      "pattern": "^(#[0-9a-fA-F]{3,8}|[a-zA-Z]{3,20}|(rgb|hsl)a?\\([-0-9.,%/ ]+\\)|\\$.{1,200})$"
+                    },
+                    "opacity": {
+                      "type": "number",
+                      "description": "Shadow opacity, 0.25 when left out.",
+                      "minimum": 0,
+                      "maximum": 1
+                    }
+                  },
+                  "required": [
+                    "type"
+                  ],
+                  "additionalProperties": false
+                },
+                "minItems": 0,
+                "maxItems": 8
+              },
+              "blend": {
+                "type": "string",
+                "description": "How the element mixes with the elements beneath it.",
+                "enum": [
+                  "normal",
+                  "darken",
+                  "multiply",
+                  "color-burn",
+                  "lighten",
+                  "screen",
+                  "color-dodge",
+                  "overlay",
+                  "soft-light",
+                  "hard-light",
+                  "difference",
+                  "exclusion",
+                  "hue",
+                  "saturation",
+                  "color",
+                  "luminosity"
+                ]
+              },
+              "flip": {
+                "type": "string",
+                "description": "Mirrors the drawing of a shape or image inside its box: horizontal swaps left and right. Text in it stays readable. No effect where a shape is symmetric. To mirror several elements together, use arrange_elements.",
+                "enum": [
+                  "none",
+                  "horizontal",
+                  "vertical",
+                  "both"
+                ]
+              },
+              "points": {
+                "type": "array",
+                "description": "In board units, before rotation. For a drawing: the freehand stroke, as [x, y] or [x, y, pressure 0-1]. For a path: at least 2 points, each a corner [x, y], or {x, y, in, out} where the line curves. Replaces all points; x, y, width and height, when given too, then move and scale the result.",
+                "items": {
+                  "type": [
+                    "array",
+                    "object"
+                  ],
+                  "description": "A point.",
+                  "items": {
+                    "type": "number",
+                    "description": "Coordinate",
+                    "minimum": -1000000000,
+                    "maximum": 1000000000
+                  },
+                  "minItems": 2,
+                  "maxItems": 3,
+                  "properties": {
+                    "x": {
+                      "type": "number",
+                      "description": "Right.",
+                      "minimum": -1000000000,
+                      "maximum": 1000000000
+                    },
+                    "y": {
+                      "type": "number",
+                      "description": "Down.",
+                      "minimum": -1000000000,
+                      "maximum": 1000000000
+                    },
+                    "in": {
+                      "type": "object",
+                      "description": "Control point of the cubic curve that arrives here, in board units.",
+                      "properties": {
+                        "x": {
+                          "type": "number",
+                          "description": "Right.",
+                          "minimum": -1000000000,
+                          "maximum": 1000000000
+                        },
+                        "y": {
+                          "type": "number",
+                          "description": "Down.",
+                          "minimum": -1000000000,
+                          "maximum": 1000000000
+                        }
+                      },
+                      "required": [
+                        "x",
+                        "y"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "out": {
+                      "type": "object",
+                      "description": "Control point of the cubic curve that leaves here, in board units.",
+                      "properties": {
+                        "x": {
+                          "type": "number",
+                          "description": "Right.",
+                          "minimum": -1000000000,
+                          "maximum": 1000000000
+                        },
+                        "y": {
+                          "type": "number",
+                          "description": "Down.",
+                          "minimum": -1000000000,
+                          "maximum": 1000000000
+                        }
+                      },
+                      "required": [
+                        "x",
+                        "y"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "smooth": {
+                      "type": "boolean",
+                      "description": "Instead of in and out: choose them so the line passes this point without a kink."
+                    }
+                  },
+                  "required": [
+                    "x",
+                    "y"
+                  ],
+                  "additionalProperties": false
+                },
+                "minItems": 1,
+                "maxItems": 10000
+              },
+              "subpaths": {
+                "type": "array",
+                "description": "More outlines of a path, such as holes and separate parts, each a list of points as in points. A hole must run the other way round than the outline around it. Replaces all; an empty list removes them. When only points is given, they stay.",
+                "items": {
+                  "type": "array",
+                  "description": "Points of one outline.",
+                  "items": {
+                    "type": [
+                      "array",
+                      "object"
+                    ],
+                    "description": "A point.",
+                    "items": {
+                      "type": "number",
+                      "description": "Coordinate",
+                      "minimum": -1000000000,
+                      "maximum": 1000000000
+                    },
+                    "minItems": 2,
+                    "maxItems": 3,
+                    "properties": {
+                      "x": {
+                        "type": "number",
+                        "description": "Right.",
+                        "minimum": -1000000000,
+                        "maximum": 1000000000
+                      },
+                      "y": {
+                        "type": "number",
+                        "description": "Down.",
+                        "minimum": -1000000000,
+                        "maximum": 1000000000
+                      },
+                      "in": {
+                        "type": "object",
+                        "description": "Control point of the cubic curve that arrives here, in board units.",
+                        "properties": {
+                          "x": {
+                            "type": "number",
+                            "description": "Right.",
+                            "minimum": -1000000000,
+                            "maximum": 1000000000
+                          },
+                          "y": {
+                            "type": "number",
+                            "description": "Down.",
+                            "minimum": -1000000000,
+                            "maximum": 1000000000
+                          }
+                        },
+                        "required": [
+                          "x",
+                          "y"
+                        ],
+                        "additionalProperties": false
+                      },
+                      "out": {
+                        "type": "object",
+                        "description": "Control point of the cubic curve that leaves here, in board units.",
+                        "properties": {
+                          "x": {
+                            "type": "number",
+                            "description": "Right.",
+                            "minimum": -1000000000,
+                            "maximum": 1000000000
+                          },
+                          "y": {
+                            "type": "number",
+                            "description": "Down.",
+                            "minimum": -1000000000,
+                            "maximum": 1000000000
+                          }
+                        },
+                        "required": [
+                          "x",
+                          "y"
+                        ],
+                        "additionalProperties": false
+                      },
+                      "smooth": {
+                        "type": "boolean",
+                        "description": "Instead of in and out: choose them so the line passes this point without a kink."
+                      }
+                    },
+                    "required": [
+                      "x",
+                      "y"
+                    ],
+                    "additionalProperties": false
+                  },
+                  "minItems": 2,
+                  "maxItems": 5000
+                },
+                "minItems": 0,
+                "maxItems": 2000
+              },
+              "closed": {
+                "type": "boolean",
+                "description": "Whether a path returns to its first point, which lets it have a fill. To close a drawing, use arrange_elements with close_shape."
+              },
+              "from": {
+                "type": "object",
+                "description": "Where a line or arrow starts: {element, side?} or {x, y}.",
+                "properties": {
+                  "element": {
+                    "type": "string",
+                    "description": "Id (or ref) of the element to attach to. The connector then follows it. Not a line, arrow or drawing."
+                  },
+                  "side": {
+                    "type": "string",
+                    "description": "Side of that element. Left out, the closest sides are chosen now.",
+                    "enum": [
+                      "top",
+                      "right",
+                      "bottom",
+                      "left"
+                    ]
+                  },
+                  "x": {
+                    "type": "number",
+                    "description": "For a loose end.",
+                    "minimum": -1000000000,
+                    "maximum": 1000000000
+                  },
+                  "y": {
+                    "type": "number",
+                    "description": "For a loose end.",
+                    "minimum": -1000000000,
+                    "maximum": 1000000000
+                  }
+                },
+                "additionalProperties": false
+              },
+              "to": {
+                "type": "object",
+                "description": "Where a line or arrow ends: {element, side?} or {x, y}.",
+                "properties": {
+                  "element": {
+                    "type": "string",
+                    "description": "Id (or ref) of the element to attach to. The connector then follows it. Not a line, arrow or drawing."
+                  },
+                  "side": {
+                    "type": "string",
+                    "description": "Side of that element. Left out, the closest sides are chosen now.",
+                    "enum": [
+                      "top",
+                      "right",
+                      "bottom",
+                      "left"
+                    ]
+                  },
+                  "x": {
+                    "type": "number",
+                    "description": "For a loose end.",
+                    "minimum": -1000000000,
+                    "maximum": 1000000000
+                  },
+                  "y": {
+                    "type": "number",
+                    "description": "For a loose end.",
+                    "minimum": -1000000000,
+                    "maximum": 1000000000
+                  }
+                },
+                "additionalProperties": false
+              },
+              "arrows": {
+                "type": "string",
+                "description": "Arrowheads of a line or arrow.",
+                "enum": [
+                  "none",
+                  "start",
+                  "end",
+                  "both"
+                ]
+              },
+              "route": {
+                "type": "string",
+                "description": "How a line or arrow gets to its end. elbow uses horizontal and vertical pieces that go around the elements it is attached to.",
+                "enum": [
+                  "straight",
+                  "curve",
+                  "elbow"
+                ]
+              },
+              "bend": {
+                "type": "object",
+                "description": "Point that the middle of a curved line passes through, in board units. It keeps its place relative to the ends when they move. Turns a line without route into a curve.",
+                "properties": {
+                  "x": {
+                    "type": "number",
+                    "description": "Right.",
+                    "minimum": -1000000000,
+                    "maximum": 1000000000
+                  },
+                  "y": {
+                    "type": "number",
+                    "description": "Down.",
+                    "minimum": -1000000000,
+                    "maximum": 1000000000
+                  }
+                },
+                "required": [
+                  "x",
+                  "y"
+                ],
+                "additionalProperties": false
+              },
+              "content": {
+                "type": "string",
+                "description": "Source of a markdown or html card."
+              },
+              "src": {
+                "type": "string",
+                "description": "Image as a data URL, such as \"data:image/png;base64,...\".",
+                "pattern": "^data:image/[a-zA-Z0-9.+-]+[;,]"
+              },
+              "path": {
+                "type": "string",
+                "description": "File to copy in: an image, or the content of a markdown or html card. An absolute path, as get_status and list_folder give them.",
+                "pattern": "^(/|[A-Za-z]:[\\\\/]|\\\\\\\\)"
+              },
+              "clip_content": {
+                "type": "boolean",
+                "description": "Whether a frame shows what is on it only inside its outline."
+              },
+              "image_fit": {
+                "type": "string",
+                "description": "How a picture lies in its box. stretch (when new) ignores its proportions. fill keeps them and cuts off what sticks out, fit keeps them and leaves space. crop shows one part; without crop it starts with the same as fill, and read_elements then gives you the numbers to change.",
+                "enum": [
+                  "stretch",
+                  "fill",
+                  "fit",
+                  "crop"
+                ]
+              },
+              "crop": {
+                "type": "object",
+                "description": "The part of a picture that fills its box, as shares of the size of the picture from 0 to 1. The stored picture stays whole. Keep width and height in the same ratio to move or zoom without distorting.",
+                "properties": {
+                  "x": {
+                    "type": "number",
+                    "description": "Left.",
+                    "minimum": 0,
+                    "maximum": 1
+                  },
+                  "y": {
+                    "type": "number",
+                    "description": "Top.",
+                    "minimum": 0,
+                    "maximum": 1
+                  },
+                  "width": {
+                    "type": "number",
+                    "description": "Width.",
+                    "minimum": 0.001,
+                    "maximum": 1
+                  },
+                  "height": {
+                    "type": "number",
+                    "description": "Height.",
+                    "minimum": 0.001,
+                    "maximum": 1
+                  }
+                },
+                "required": [
+                  "x",
+                  "y",
+                  "width",
+                  "height"
+                ],
+                "additionalProperties": false
+              },
+              "theme": {
+                "type": "string",
+                "description": "Which values board colors have on a frame: light, dark, or inherit (when new) for those of the frame around it.",
+                "enum": [
+                  "light",
+                  "dark",
+                  "inherit"
+                ]
+              },
+              "layout": {
+                "type": [
+                  "object",
+                  "null"
+                ],
+                "properties": {
+                  "direction": {
+                    "type": "string",
+                    "description": "Which way the children follow each other. vertical when new.",
+                    "enum": [
+                      "horizontal",
+                      "vertical"
+                    ]
+                  },
+                  "gap": {
+                    "type": [
+                      "number",
+                      "string"
+                    ],
+                    "description": "Space between children, 10 when new. Or \"$Name\", a size.",
+                    "minimum": 0,
+                    "maximum": 10000,
+                    "pattern": "^\\$.{1,200}$"
+                  },
+                  "padding": {
+                    "type": [
+                      "number",
+                      "array",
+                      "string"
+                    ],
+                    "description": "Space inside the edges, 16 when new: one number, or [top, right, bottom, left]. Or \"$Name\", a size.",
+                    "minimum": 0,
+                    "maximum": 10000,
+                    "pattern": "^\\$.{1,200}$",
+                    "items": {
+                      "type": "number",
+                      "description": "Padding.",
+                      "minimum": 0,
+                      "maximum": 10000
+                    },
+                    "minItems": 4,
+                    "maxItems": 4
+                  },
+                  "align": {
+                    "type": "string",
+                    "description": "Placement across the direction.",
+                    "enum": [
+                      "start",
+                      "center",
+                      "end"
+                    ]
+                  },
+                  "distribute": {
+                    "type": "string",
+                    "description": "Placement along the direction. space-between ignores gap and spreads the children over the frame.",
+                    "enum": [
+                      "start",
+                      "center",
+                      "end",
+                      "space-between"
+                    ]
+                  },
+                  "width": {
+                    "type": "string",
+                    "description": "hug makes the frame as wide as its content. fixed keeps its width. Giving the frame a width sets fixed.",
+                    "enum": [
+                      "fixed",
+                      "hug"
+                    ]
+                  },
+                  "height": {
+                    "type": "string",
+                    "description": "The same for the height.",
+                    "enum": [
+                      "fixed",
+                      "hug"
+                    ]
+                  }
+                },
+                "additionalProperties": false,
+                "description": "Auto layout of a frame: it arranges its children in a row or column, in layer order from bottom to top, and again after every change. Settings you leave out stay as they are. What is on the frame becomes its children. Elements join when created on or moved onto it, take the place they were moved to, and leave when moved off it. null turns it off."
+              },
+              "in_frame": {
+                "type": "string",
+                "description": "Id (or ref) of a frame with layout to put the element in, after its other children. It needs no x and y then. To change the order, use edit_layers with move."
+              },
+              "fill_width": {
+                "type": "boolean",
+                "description": "For an element in a frame with layout: it is as wide as the frame has room, or shares what is left of a row with the others that fill it. No effect along a row that hugs its content. Text wraps to it. Giving the element a width, or false, ends it. Not for curved lines and elements turned differently from the frame."
+              },
+              "fill_height": {
+                "type": "boolean",
+                "description": "The same for the height. Not for text, whose height is always measured."
+              }
+            },
+            "required": [
+              "type"
+            ],
+            "additionalProperties": false
+          },
+          "minItems": 1,
+          "maxItems": 1000
+        }
+      },
+      "required": [
+        "elements"
+      ],
+      "additionalProperties": false
+    },
+    "readOnly": false,
+    "look": false
+  },
+  {
+    "name": "update_elements",
+    "description": "Sets fields on existing elements in one undo step: position, size, rotation, mirroring, text, styling, connector ends and route, points and closing of a path, card content, name, locked, hidden. Each update applies its fields to all of its ids. A color, size or font can also be \"$Name\", a variable of the board, and then follows it until the field gets a plain value. Fields you leave out stay as they are, except that a shape or sticky without a new height grows when its new text needs room. x and y on a frame move only the frame; use transform_elements to take its contents along. Use edit_text to change part of a card.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "document": {
+          "type": "string",
+          "description": "Id of an open document, from get_status. Leave out for the active one."
+        },
+        "page": {
+          "type": "string",
+          "description": "Id or name of a page of the board. Left out, it is the page the given ids are on, or else the one on screen."
+        },
+        "updates": {
+          "type": "array",
+          "description": "Changes, applied in order.",
+          "items": {
+            "type": "object",
+            "properties": {
+              "ids": {
+                "type": "array",
+                "description": "Element ids (not folders).",
+                "items": {
+                  "type": "string"
+                },
+                "minItems": 1,
+                "maxItems": 10000
+              },
+              "name": {
+                "type": "string",
+                "description": "Name in the layer list. Title of a card or frame. Empty goes back to the automatic name, except for cards, which need one."
+              },
+              "x": {
+                "type": "number",
+                "description": "Left edge, before rotation.",
+                "minimum": -1000000000,
+                "maximum": 1000000000
+              },
+              "y": {
+                "type": "number",
+                "description": "Top edge, before rotation. Down is positive.",
+                "minimum": -1000000000,
+                "maximum": 1000000000
+              },
+              "width": {
+                "type": [
+                  "number",
+                  "string"
+                ],
+                "description": "Width. Or \"$Name\", a size.",
+                "minimum": 0.01,
+                "maximum": 1000000000,
+                "pattern": "^\\$.{1,200}$"
+              },
+              "height": {
+                "type": [
+                  "number",
+                  "string"
+                ],
+                "description": "Height. Ignored for text, which is always measured. Or \"$Name\", a size.",
+                "minimum": 0.01,
+                "maximum": 1000000000,
+                "pattern": "^\\$.{1,200}$"
+              },
+              "rotation": {
+                "type": "number",
+                "description": "Degrees clockwise around the centre.",
+                "minimum": -1000000000,
+                "maximum": 1000000000
+              },
+              "opacity": {
+                "type": "number",
+                "description": "0 to 1.",
+                "minimum": 0,
+                "maximum": 1
+              },
+              "locked": {
+                "type": "boolean",
+                "description": "Locked elements cannot be changed or selected by clicking."
+              },
+              "hidden": {
+                "type": "boolean",
+                "description": "Hidden elements are not drawn or exported."
+              },
+              "text": {
+                "type": "string",
+                "description": "Text of a shape, sticky or text element. It wraps to the width."
+              },
+              "text_runs": {
+                "type": "array",
+                "description": "The text in parts, of which some look different, such as a bold word or a link: [{text: \"Read \"}, {text: \"more\", underline: true, text_color: \"#2f5bea\"}]. Used instead of text. Whatever a part does not set is that of the element.",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "text": {
+                      "type": "string",
+                      "description": "Words of this part, with the spaces around them."
+                    },
+                    "font_weight": {
+                      "type": "number",
+                      "description": "Weight.",
+                      "minimum": 1,
+                      "maximum": 1000
+                    },
+                    "text_color": {
+                      "type": "string",
+                      "description": "Color.",
+                      "pattern": "^(#[0-9a-fA-F]{3,8}|[a-zA-Z]{3,20}|(rgb|hsl)a?\\([-0-9.,%/ ]+\\)|\\$.{1,200})$"
+                    },
+                    "underline": {
+                      "type": "boolean",
+                      "description": "A line under it."
+                    },
+                    "strikethrough": {
+                      "type": "boolean",
+                      "description": "A line through it."
+                    }
+                  },
+                  "required": [
+                    "text"
+                  ],
+                  "additionalProperties": false
+                },
+                "minItems": 1,
+                "maxItems": 2000
+              },
+              "font_size": {
+                "type": [
+                  "number",
+                  "string"
+                ],
+                "description": "Text size. Or \"$Name\", a size.",
+                "minimum": 1,
+                "maximum": 2000,
+                "pattern": "^\\$.{1,200}$"
+              },
+              "text_color": {
+                "type": "string",
+                "description": "Text color, such as \"#1f2430\".",
+                "pattern": "^(#[0-9a-fA-F]{3,8}|[a-zA-Z]{3,20}|(rgb|hsl)a?\\([-0-9.,%/ ]+\\)|\\$.{1,200})$"
+              },
+              "text_align": {
+                "type": "string",
+                "description": "Text alignment.",
+                "enum": [
+                  "left",
+                  "center",
+                  "right"
+                ]
+              },
+              "bold": {
+                "type": "boolean",
+                "description": "Bold text, the same as font_weight 600. false is 400."
+              },
+              "font_weight": {
+                "type": "number",
+                "description": "Weight of the text: 400 regular, 500 medium, 600 bold, up to 1000. Counts over bold. A font without this weight shows its closest one.",
+                "minimum": 1,
+                "maximum": 1000
+              },
+              "line_height": {
+                "type": "number",
+                "description": "Distance of the lines as a multiple of font_size. 1.35 when new.",
+                "minimum": 0.5,
+                "maximum": 10
+              },
+              "letter_spacing": {
+                "type": "number",
+                "description": "Space added between characters as a share of font_size, such as -0.02 for tight headings. 0 when new.",
+                "minimum": -1,
+                "maximum": 10
+              },
+              "max_lines": {
+                "type": "integer",
+                "description": "Shows only this many lines of the text and ends the last one in \"…\". The element keeps all of its text. 0 shows every line, as when new.",
+                "minimum": 0,
+                "maximum": 1000
+              },
+              "font": {
+                "type": "string",
+                "description": "Font family of the text, such as \"Georgia\". list_fonts has the names, change_fonts adds more. Empty for the usual font. Or \"$Name\", a font of the board."
+              },
+              "fill": {
+                "type": "string",
+                "description": "Fill color of a shape, path, sticky or frame, such as \"#dbe7ff\". Shapes and paths also accept \"none\". A path only shows it while closed.",
+                "pattern": "^(#[0-9a-fA-F]{3,8}|[a-zA-Z]{3,20}|(rgb|hsl)a?\\([-0-9.,%/ ]+\\)|\\$.{1,200})$"
+              },
+              "hide_title": {
+                "type": "boolean",
+                "description": "Leaves out the name that is shown above a frame, on the board and in exports."
+              },
+              "stroke": {
+                "type": "string",
+                "description": "Color of an outline, line, path or drawing.",
+                "pattern": "^(#[0-9a-fA-F]{3,8}|[a-zA-Z]{3,20}|(rgb|hsl)a?\\([-0-9.,%/ ]+\\)|\\$.{1,200})$"
+              },
+              "stroke_width": {
+                "type": [
+                  "number",
+                  "string"
+                ],
+                "description": "In board units. 0 removes the outline of a shape, closed path or frame; anything else is at least 0.5. Or \"$Name\", a size.",
+                "minimum": 0,
+                "maximum": 1000,
+                "pattern": "^\\$.{1,200}$"
+              },
+              "dash": {
+                "type": "string",
+                "description": "Line style of shapes, paths, lines and arrows.",
+                "enum": [
+                  "solid",
+                  "dashed",
+                  "dotted"
+                ]
+              },
+              "cap": {
+                "type": "string",
+                "description": "Ends of a line, arrow or open path, and of its dashes: butt stops at the end, square goes on by half the stroke width. Until set, ends are round and dashes butt, and read_elements leaves it out.",
+                "enum": [
+                  "butt",
+                  "round",
+                  "square"
+                ]
+              },
+              "join": {
+                "type": "string",
+                "description": "Corners of a path or elbow line. Until set they are round, and read_elements leaves it out.",
+                "enum": [
+                  "miter",
+                  "round",
+                  "bevel"
+                ]
+              },
+              "radius": {
+                "type": [
+                  "number",
+                  "string"
+                ],
+                "description": "Corner radius in board units, of a rectangle, frame, image, path or any shape with straight sides. A rectangle has 6 when new; use 24 for a rounded one like in the toolbar. Or \"$Name\", a size.",
+                "minimum": 0,
+                "maximum": 1000000000,
+                "pattern": "^\\$.{1,200}$"
+              },
+              "corner_radii": {
+                "type": "array",
+                "description": "A radius for each corner of a rectangle, frame or image: top left, top right, bottom right, bottom left. Setting radius makes them equal again.",
+                "items": {
+                  "type": "number",
+                  "description": "Radius.",
+                  "minimum": 0,
+                  "maximum": 1000000000
+                },
+                "minItems": 4,
+                "maxItems": 4
+              },
+              "stroke_align": {
+                "type": "string",
+                "description": "Which side of its outline the stroke of a shape, closed path or frame is on. center when new.",
+                "enum": [
+                  "inside",
+                  "center",
+                  "outside"
+                ]
+              },
+              "stroke_widths": {
+                "type": "array",
+                "description": "A stroke width for each side of a rectangle or frame: top, right, bottom, left. [0, 0, 1, 0] is a divider at the bottom. Setting stroke_width makes them equal again.",
+                "items": {
+                  "type": "number",
+                  "description": "Width.",
+                  "minimum": 0,
+                  "maximum": 1000
+                },
+                "minItems": 4,
+                "maxItems": 4
+              },
+              "strokes": {
+                "type": "array",
+                "description": "More strokes on the outline of a shape, closed path or frame, replacing all there are. Each lies beneath stroke and those before it, so it shows where it is wider, such as a focus ring around a border. An empty list removes them.",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "color": {
+                      "type": "string",
+                      "description": "Color.",
+                      "pattern": "^(#[0-9a-fA-F]{3,8}|[a-zA-Z]{3,20}|(rgb|hsl)a?\\([-0-9.,%/ ]+\\)|\\$.{1,200})$"
+                    },
+                    "width": {
+                      "type": "number",
+                      "description": "Width.",
+                      "minimum": 0,
+                      "maximum": 1000
+                    },
+                    "dash": {
+                      "type": "string",
+                      "description": "solid when left out.",
+                      "enum": [
+                        "solid",
+                        "dashed",
+                        "dotted"
+                      ]
+                    },
+                    "align": {
+                      "type": "string",
+                      "description": "center when left out.",
+                      "enum": [
+                        "inside",
+                        "center",
+                        "outside"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "color",
+                    "width"
+                  ],
+                  "additionalProperties": false
+                },
+                "minItems": 0,
+                "maxItems": 8
+              },
+              "gradient": {
+                "type": "object",
+                "description": "Fills a shape, closed path or frame instead of fill. Setting fill removes it.",
+                "properties": {
+                  "type": {
+                    "type": "string",
+                    "description": "linear when left out.",
+                    "enum": [
+                      "linear",
+                      "radial"
+                    ]
+                  },
+                  "angle": {
+                    "type": "number",
+                    "description": "For linear, as in CSS: 0 goes up, 90 to the right, 180 (default) down.",
+                    "minimum": -1000000000,
+                    "maximum": 1000000000
+                  },
+                  "stops": {
+                    "type": "array",
+                    "description": "Colors along the gradient.",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "at": {
+                          "type": "number",
+                          "description": "From 0 to 1.",
+                          "minimum": 0,
+                          "maximum": 1
+                        },
+                        "color": {
+                          "type": "string",
+                          "description": "Color.",
+                          "pattern": "^(#[0-9a-fA-F]{3,8}|[a-zA-Z]{3,20}|(rgb|hsl)a?\\([-0-9.,%/ ]+\\)|\\$.{1,200})$"
+                        }
+                      },
+                      "required": [
+                        "at",
+                        "color"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "minItems": 2,
+                    "maxItems": 16
+                  }
+                },
+                "required": [
+                  "stops"
+                ],
+                "additionalProperties": false
+              },
+              "effects": {
+                "type": "array",
+                "description": "Shadows and blurs, replacing all there are. An empty list removes them. Not for cards.",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "type": {
+                      "type": "string",
+                      "description": "background_blur blurs what is behind the element, so its fill should be translucent, such as \"#ffffff66\".",
+                      "enum": [
+                        "drop_shadow",
+                        "inner_shadow",
+                        "layer_blur",
+                        "background_blur"
+                      ]
+                    },
+                    "x": {
+                      "type": "number",
+                      "description": "Shadow offset to the right.",
+                      "minimum": -1000000000,
+                      "maximum": 1000000000
+                    },
+                    "y": {
+                      "type": "number",
+                      "description": "Shadow offset down.",
+                      "minimum": -1000000000,
+                      "maximum": 1000000000
+                    },
+                    "blur": {
+                      "type": "number",
+                      "description": "Blur radius.",
+                      "minimum": 0,
+                      "maximum": 500
+                    },
+                    "spread": {
+                      "type": "number",
+                      "description": "Grows a shadow, or shrinks it when negative.",
+                      "minimum": -500,
+                      "maximum": 500
+                    },
+                    "color": {
+                      "type": "string",
+                      "description": "Shadow color.",
+                      "pattern": "^(#[0-9a-fA-F]{3,8}|[a-zA-Z]{3,20}|(rgb|hsl)a?\\([-0-9.,%/ ]+\\)|\\$.{1,200})$"
+                    },
+                    "opacity": {
+                      "type": "number",
+                      "description": "Shadow opacity, 0.25 when left out.",
+                      "minimum": 0,
+                      "maximum": 1
+                    }
+                  },
+                  "required": [
+                    "type"
+                  ],
+                  "additionalProperties": false
+                },
+                "minItems": 0,
+                "maxItems": 8
+              },
+              "blend": {
+                "type": "string",
+                "description": "How the element mixes with the elements beneath it.",
+                "enum": [
+                  "normal",
+                  "darken",
+                  "multiply",
+                  "color-burn",
+                  "lighten",
+                  "screen",
+                  "color-dodge",
+                  "overlay",
+                  "soft-light",
+                  "hard-light",
+                  "difference",
+                  "exclusion",
+                  "hue",
+                  "saturation",
+                  "color",
+                  "luminosity"
+                ]
+              },
+              "flip": {
+                "type": "string",
+                "description": "Mirrors the drawing of a shape or image inside its box: horizontal swaps left and right. Text in it stays readable. No effect where a shape is symmetric. To mirror several elements together, use arrange_elements.",
+                "enum": [
+                  "none",
+                  "horizontal",
+                  "vertical",
+                  "both"
+                ]
+              },
+              "points": {
+                "type": "array",
+                "description": "In board units, before rotation. For a drawing: the freehand stroke, as [x, y] or [x, y, pressure 0-1]. For a path: at least 2 points, each a corner [x, y], or {x, y, in, out} where the line curves. Replaces all points; x, y, width and height, when given too, then move and scale the result.",
+                "items": {
+                  "type": [
+                    "array",
+                    "object"
+                  ],
+                  "description": "A point.",
+                  "items": {
+                    "type": "number",
+                    "description": "Coordinate",
+                    "minimum": -1000000000,
+                    "maximum": 1000000000
+                  },
+                  "minItems": 2,
+                  "maxItems": 3,
+                  "properties": {
+                    "x": {
+                      "type": "number",
+                      "description": "Right.",
+                      "minimum": -1000000000,
+                      "maximum": 1000000000
+                    },
+                    "y": {
+                      "type": "number",
+                      "description": "Down.",
+                      "minimum": -1000000000,
+                      "maximum": 1000000000
+                    },
+                    "in": {
+                      "type": "object",
+                      "description": "Control point of the cubic curve that arrives here, in board units.",
+                      "properties": {
+                        "x": {
+                          "type": "number",
+                          "description": "Right.",
+                          "minimum": -1000000000,
+                          "maximum": 1000000000
+                        },
+                        "y": {
+                          "type": "number",
+                          "description": "Down.",
+                          "minimum": -1000000000,
+                          "maximum": 1000000000
+                        }
+                      },
+                      "required": [
+                        "x",
+                        "y"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "out": {
+                      "type": "object",
+                      "description": "Control point of the cubic curve that leaves here, in board units.",
+                      "properties": {
+                        "x": {
+                          "type": "number",
+                          "description": "Right.",
+                          "minimum": -1000000000,
+                          "maximum": 1000000000
+                        },
+                        "y": {
+                          "type": "number",
+                          "description": "Down.",
+                          "minimum": -1000000000,
+                          "maximum": 1000000000
+                        }
+                      },
+                      "required": [
+                        "x",
+                        "y"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "smooth": {
+                      "type": "boolean",
+                      "description": "Instead of in and out: choose them so the line passes this point without a kink."
+                    }
+                  },
+                  "required": [
+                    "x",
+                    "y"
+                  ],
+                  "additionalProperties": false
+                },
+                "minItems": 1,
+                "maxItems": 10000
+              },
+              "subpaths": {
+                "type": "array",
+                "description": "More outlines of a path, such as holes and separate parts, each a list of points as in points. A hole must run the other way round than the outline around it. Replaces all; an empty list removes them. When only points is given, they stay.",
+                "items": {
+                  "type": "array",
+                  "description": "Points of one outline.",
+                  "items": {
+                    "type": [
+                      "array",
+                      "object"
+                    ],
+                    "description": "A point.",
+                    "items": {
+                      "type": "number",
+                      "description": "Coordinate",
+                      "minimum": -1000000000,
+                      "maximum": 1000000000
+                    },
+                    "minItems": 2,
+                    "maxItems": 3,
+                    "properties": {
+                      "x": {
+                        "type": "number",
+                        "description": "Right.",
+                        "minimum": -1000000000,
+                        "maximum": 1000000000
+                      },
+                      "y": {
+                        "type": "number",
+                        "description": "Down.",
+                        "minimum": -1000000000,
+                        "maximum": 1000000000
+                      },
+                      "in": {
+                        "type": "object",
+                        "description": "Control point of the cubic curve that arrives here, in board units.",
+                        "properties": {
+                          "x": {
+                            "type": "number",
+                            "description": "Right.",
+                            "minimum": -1000000000,
+                            "maximum": 1000000000
+                          },
+                          "y": {
+                            "type": "number",
+                            "description": "Down.",
+                            "minimum": -1000000000,
+                            "maximum": 1000000000
+                          }
+                        },
+                        "required": [
+                          "x",
+                          "y"
+                        ],
+                        "additionalProperties": false
+                      },
+                      "out": {
+                        "type": "object",
+                        "description": "Control point of the cubic curve that leaves here, in board units.",
+                        "properties": {
+                          "x": {
+                            "type": "number",
+                            "description": "Right.",
+                            "minimum": -1000000000,
+                            "maximum": 1000000000
+                          },
+                          "y": {
+                            "type": "number",
+                            "description": "Down.",
+                            "minimum": -1000000000,
+                            "maximum": 1000000000
+                          }
+                        },
+                        "required": [
+                          "x",
+                          "y"
+                        ],
+                        "additionalProperties": false
+                      },
+                      "smooth": {
+                        "type": "boolean",
+                        "description": "Instead of in and out: choose them so the line passes this point without a kink."
+                      }
+                    },
+                    "required": [
+                      "x",
+                      "y"
+                    ],
+                    "additionalProperties": false
+                  },
+                  "minItems": 2,
+                  "maxItems": 5000
+                },
+                "minItems": 0,
+                "maxItems": 2000
+              },
+              "closed": {
+                "type": "boolean",
+                "description": "Whether a path returns to its first point, which lets it have a fill. To close a drawing, use arrange_elements with close_shape."
+              },
+              "from": {
+                "type": "object",
+                "description": "Where a line or arrow starts: {element, side?} or {x, y}.",
+                "properties": {
+                  "element": {
+                    "type": "string",
+                    "description": "Id (or ref) of the element to attach to. The connector then follows it. Not a line, arrow or drawing."
+                  },
+                  "side": {
+                    "type": "string",
+                    "description": "Side of that element. Left out, the closest sides are chosen now.",
+                    "enum": [
+                      "top",
+                      "right",
+                      "bottom",
+                      "left"
+                    ]
+                  },
+                  "x": {
+                    "type": "number",
+                    "description": "For a loose end.",
+                    "minimum": -1000000000,
+                    "maximum": 1000000000
+                  },
+                  "y": {
+                    "type": "number",
+                    "description": "For a loose end.",
+                    "minimum": -1000000000,
+                    "maximum": 1000000000
+                  }
+                },
+                "additionalProperties": false
+              },
+              "to": {
+                "type": "object",
+                "description": "Where a line or arrow ends: {element, side?} or {x, y}.",
+                "properties": {
+                  "element": {
+                    "type": "string",
+                    "description": "Id (or ref) of the element to attach to. The connector then follows it. Not a line, arrow or drawing."
+                  },
+                  "side": {
+                    "type": "string",
+                    "description": "Side of that element. Left out, the closest sides are chosen now.",
+                    "enum": [
+                      "top",
+                      "right",
+                      "bottom",
+                      "left"
+                    ]
+                  },
+                  "x": {
+                    "type": "number",
+                    "description": "For a loose end.",
+                    "minimum": -1000000000,
+                    "maximum": 1000000000
+                  },
+                  "y": {
+                    "type": "number",
+                    "description": "For a loose end.",
+                    "minimum": -1000000000,
+                    "maximum": 1000000000
+                  }
+                },
+                "additionalProperties": false
+              },
+              "arrows": {
+                "type": "string",
+                "description": "Arrowheads of a line or arrow.",
+                "enum": [
+                  "none",
+                  "start",
+                  "end",
+                  "both"
+                ]
+              },
+              "route": {
+                "type": "string",
+                "description": "How a line or arrow gets to its end. elbow uses horizontal and vertical pieces that go around the elements it is attached to.",
+                "enum": [
+                  "straight",
+                  "curve",
+                  "elbow"
+                ]
+              },
+              "bend": {
+                "type": "object",
+                "description": "Point that the middle of a curved line passes through, in board units. It keeps its place relative to the ends when they move. Turns a line without route into a curve.",
+                "properties": {
+                  "x": {
+                    "type": "number",
+                    "description": "Right.",
+                    "minimum": -1000000000,
+                    "maximum": 1000000000
+                  },
+                  "y": {
+                    "type": "number",
+                    "description": "Down.",
+                    "minimum": -1000000000,
+                    "maximum": 1000000000
+                  }
+                },
+                "required": [
+                  "x",
+                  "y"
+                ],
+                "additionalProperties": false
+              },
+              "content": {
+                "type": "string",
+                "description": "Source of a markdown or html card."
+              },
+              "src": {
+                "type": "string",
+                "description": "Image as a data URL, such as \"data:image/png;base64,...\".",
+                "pattern": "^data:image/[a-zA-Z0-9.+-]+[;,]"
+              },
+              "path": {
+                "type": "string",
+                "description": "File to copy in: an image, or the content of a markdown or html card. An absolute path, as get_status and list_folder give them.",
+                "pattern": "^(/|[A-Za-z]:[\\\\/]|\\\\\\\\)"
+              },
+              "clip_content": {
+                "type": "boolean",
+                "description": "Whether a frame shows what is on it only inside its outline."
+              },
+              "image_fit": {
+                "type": "string",
+                "description": "How a picture lies in its box. stretch (when new) ignores its proportions. fill keeps them and cuts off what sticks out, fit keeps them and leaves space. crop shows one part; without crop it starts with the same as fill, and read_elements then gives you the numbers to change.",
+                "enum": [
+                  "stretch",
+                  "fill",
+                  "fit",
+                  "crop"
+                ]
+              },
+              "crop": {
+                "type": "object",
+                "description": "The part of a picture that fills its box, as shares of the size of the picture from 0 to 1. The stored picture stays whole. Keep width and height in the same ratio to move or zoom without distorting.",
+                "properties": {
+                  "x": {
+                    "type": "number",
+                    "description": "Left.",
+                    "minimum": 0,
+                    "maximum": 1
+                  },
+                  "y": {
+                    "type": "number",
+                    "description": "Top.",
+                    "minimum": 0,
+                    "maximum": 1
+                  },
+                  "width": {
+                    "type": "number",
+                    "description": "Width.",
+                    "minimum": 0.001,
+                    "maximum": 1
+                  },
+                  "height": {
+                    "type": "number",
+                    "description": "Height.",
+                    "minimum": 0.001,
+                    "maximum": 1
+                  }
+                },
+                "required": [
+                  "x",
+                  "y",
+                  "width",
+                  "height"
+                ],
+                "additionalProperties": false
+              },
+              "theme": {
+                "type": "string",
+                "description": "Which values board colors have on a frame: light, dark, or inherit (when new) for those of the frame around it.",
+                "enum": [
+                  "light",
+                  "dark",
+                  "inherit"
+                ]
+              },
+              "layout": {
+                "type": [
+                  "object",
+                  "null"
+                ],
+                "properties": {
+                  "direction": {
+                    "type": "string",
+                    "description": "Which way the children follow each other. vertical when new.",
+                    "enum": [
+                      "horizontal",
+                      "vertical"
+                    ]
+                  },
+                  "gap": {
+                    "type": [
+                      "number",
+                      "string"
+                    ],
+                    "description": "Space between children, 10 when new. Or \"$Name\", a size.",
+                    "minimum": 0,
+                    "maximum": 10000,
+                    "pattern": "^\\$.{1,200}$"
+                  },
+                  "padding": {
+                    "type": [
+                      "number",
+                      "array",
+                      "string"
+                    ],
+                    "description": "Space inside the edges, 16 when new: one number, or [top, right, bottom, left]. Or \"$Name\", a size.",
+                    "minimum": 0,
+                    "maximum": 10000,
+                    "pattern": "^\\$.{1,200}$",
+                    "items": {
+                      "type": "number",
+                      "description": "Padding.",
+                      "minimum": 0,
+                      "maximum": 10000
+                    },
+                    "minItems": 4,
+                    "maxItems": 4
+                  },
+                  "align": {
+                    "type": "string",
+                    "description": "Placement across the direction.",
+                    "enum": [
+                      "start",
+                      "center",
+                      "end"
+                    ]
+                  },
+                  "distribute": {
+                    "type": "string",
+                    "description": "Placement along the direction. space-between ignores gap and spreads the children over the frame.",
+                    "enum": [
+                      "start",
+                      "center",
+                      "end",
+                      "space-between"
+                    ]
+                  },
+                  "width": {
+                    "type": "string",
+                    "description": "hug makes the frame as wide as its content. fixed keeps its width. Giving the frame a width sets fixed.",
+                    "enum": [
+                      "fixed",
+                      "hug"
+                    ]
+                  },
+                  "height": {
+                    "type": "string",
+                    "description": "The same for the height.",
+                    "enum": [
+                      "fixed",
+                      "hug"
+                    ]
+                  }
+                },
+                "additionalProperties": false,
+                "description": "Auto layout of a frame: it arranges its children in a row or column, in layer order from bottom to top, and again after every change. Settings you leave out stay as they are. What is on the frame becomes its children. Elements join when created on or moved onto it, take the place they were moved to, and leave when moved off it. null turns it off."
+              },
+              "in_frame": {
+                "type": "string",
+                "description": "Id (or ref) of a frame with layout to put the element in, after its other children. It needs no x and y then. To change the order, use edit_layers with move."
+              },
+              "fill_width": {
+                "type": "boolean",
+                "description": "For an element in a frame with layout: it is as wide as the frame has room, or shares what is left of a row with the others that fill it. No effect along a row that hugs its content. Text wraps to it. Giving the element a width, or false, ends it. Not for curved lines and elements turned differently from the frame."
+              },
+              "fill_height": {
+                "type": "boolean",
+                "description": "The same for the height. Not for text, whose height is always measured."
+              }
+            },
+            "required": [
+              "ids"
+            ],
+            "additionalProperties": false
+          },
+          "minItems": 1,
+          "maxItems": 1000
+        }
+      },
+      "required": [
+        "updates"
+      ],
+      "additionalProperties": false
+    },
+    "readOnly": false,
+    "look": false
+  },
+  {
+    "name": "transform_elements",
+    "description": "Moves, resizes and rotates elements together as one block, in one undo step. Moving or rotating a frame takes its contents along (resizing it does not), and attached connectors follow. A connector moved without the elements it is attached to comes loose. x, y, width and height describe the rectangle around the whole block.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "document": {
+          "type": "string",
+          "description": "Id of an open document, from get_status. Leave out for the active one."
+        },
+        "page": {
+          "type": "string",
+          "description": "Id or name of a page of the board. Left out, it is the page the given ids are on, or else the one on screen."
+        },
+        "ids": {
+          "type": "array",
+          "description": "Ids of elements or folders. A folder stands for everything in it.",
+          "items": {
+            "type": "string"
+          },
+          "minItems": 1,
+          "maxItems": 10000
+        },
+        "dx": {
+          "type": "number",
+          "description": "Move right by this much.",
+          "minimum": -1000000000,
+          "maximum": 1000000000
+        },
+        "dy": {
+          "type": "number",
+          "description": "Move down by this much.",
+          "minimum": -1000000000,
+          "maximum": 1000000000
+        },
+        "x": {
+          "type": "number",
+          "description": "Move so the left edge is here.",
+          "minimum": -1000000000,
+          "maximum": 1000000000
+        },
+        "y": {
+          "type": "number",
+          "description": "Move so the top edge is here.",
+          "minimum": -1000000000,
+          "maximum": 1000000000
+        },
+        "width": {
+          "type": "number",
+          "description": "New width. Give only width or only height to keep proportions, which also scales the font size of text elements. An instance only changes the side you give, and its parts keep their font size.",
+          "minimum": 1,
+          "maximum": 1000000000
+        },
+        "height": {
+          "type": "number",
+          "description": "New height.",
+          "minimum": 1,
+          "maximum": 1000000000
+        },
+        "rotate_by": {
+          "type": "number",
+          "description": "Degrees clockwise around the centre of the block.",
+          "minimum": -1000000000,
+          "maximum": 1000000000
+        },
+        "snap": {
+          "type": "object",
+          "description": "Nudge the result into alignment, as when dragging. Everything placed or moved by the call keeps its arrangement. The reply says what it snapped to.",
+          "properties": {
+            "to": {
+              "type": "string",
+              "description": "objects: edges, centres and equal gaps of nearby elements. grid: multiples of 20.",
+              "enum": [
+                "objects",
+                "grid",
+                "both"
+              ]
+            },
+            "distance": {
+              "type": "number",
+              "description": "Furthest to move to reach another element. Default 8.",
+              "minimum": 0,
+              "maximum": 200
+            }
+          },
+          "required": [
+            "to"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "required": [
+        "ids"
+      ],
+      "additionalProperties": false
+    },
+    "readOnly": false,
+    "look": false
+  },
+  {
+    "name": "arrange_elements",
+    "description": "Aligns, evenly spaces, mirrors, turns, matches the size of, or restacks elements in one undo step. A folder, or a frame with its contents, counts as one item. Aligning and matching sizes need 2 items, distributing needs 3. Restacking happens within each folder.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "document": {
+          "type": "string",
+          "description": "Id of an open document, from get_status. Leave out for the active one."
+        },
+        "page": {
+          "type": "string",
+          "description": "Id or name of a page of the board. Left out, it is the page the given ids are on, or else the one on screen."
+        },
+        "ids": {
+          "type": "array",
+          "description": "Ids of elements or folders. A folder stands for everything in it.",
+          "items": {
+            "type": "string"
+          },
+          "minItems": 1,
+          "maxItems": 10000
+        },
+        "action": {
+          "type": "string",
+          "description": "align_center_x puts centres on one vertical line, align_center_y on one horizontal line. distribute_x makes horizontal gaps equal. flip_horizontal swaps left and right of the whole block, flip_vertical top and bottom; text stays readable. rotate_90 turns the block clockwise. auto_layout turns on layout for a single frame, which keeps its size, or puts the elements into a new frame that hugs them; it returns the frame. remove_auto_layout leaves the children where they are. create_component makes a main component, which is a folder, and returns its id; copies of it made with duplicate_elements are instances. combine_variants makes main components, such as the states of a button, variants of each other in one folder, named after what their names have before a slash; switch_variant makes instances follow another one, named in variant, and keeps their overrides where they fit. When all of it is in one frame with layout, an instance can have its own width and height, in which its parts are arranged again: set them on the instance with transform_elements, or fill_width and fill_height on its frame. detach_instance turns instances into ordinary elements, reset_overrides makes them, or the given parts, look like the main component again, with its size. same_width and same_height match the largest item. close_shape turns drawings into closed paths that can be filled, keeping their ids. shape_to_path turns shapes into paths, keeping their ids, so that update_elements can bend their sides through points; text on a shape becomes a text element grouped with it. curve_path makes paths flow smoothly through their points, straighten_path makes them straight between them.",
+          "enum": [
+            "align_left",
+            "align_center_x",
+            "align_right",
+            "align_top",
+            "align_center_y",
+            "align_bottom",
+            "distribute_x",
+            "distribute_y",
+            "flip_horizontal",
+            "flip_vertical",
+            "rotate_90",
+            "same_width",
+            "same_height",
+            "close_shape",
+            "shape_to_path",
+            "curve_path",
+            "straighten_path",
+            "bring_to_front",
+            "bring_forward",
+            "send_backward",
+            "send_to_back",
+            "auto_layout",
+            "remove_auto_layout",
+            "create_component",
+            "combine_variants",
+            "switch_variant",
+            "detach_instance",
+            "reset_overrides"
+          ]
+        },
+        "variant": {
+          "type": "string",
+          "description": "For switch_variant: name or id of the variant, such as \"Hover\"."
+        }
+      },
+      "required": [
+        "ids",
+        "action"
+      ],
+      "additionalProperties": false
+    },
+    "readOnly": false,
+    "look": false
+  },
+  {
+    "name": "duplicate_elements",
+    "description": "Copies elements and folders, on the same page, to another page or to another open board, in one undo step. Frames bring their contents, and connectors between copied elements stay attached to the copies. Copies go on top. A copy of a main component or of an instance is an instance, which follows the main component; on another board it becomes ordinary elements, or with its main component a component of its own.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "document": {
+          "type": "string",
+          "description": "Id of an open document, from get_status. Leave out for the active one."
+        },
+        "page": {
+          "type": "string",
+          "description": "Id or name of a page of the board. Left out, it is the page the given ids are on, or else the one on screen."
+        },
+        "ids": {
+          "type": "array",
+          "description": "Ids of elements or folders. A folder stands for everything in it.",
+          "items": {
+            "type": "string"
+          },
+          "minItems": 1,
+          "maxItems": 10000
+        },
+        "dx": {
+          "type": "integer",
+          "description": "Distance right from the original. Left out, it is 20 on the same page and 0 on another.",
+          "minimum": -1000000000,
+          "maximum": 1000000000
+        },
+        "dy": {
+          "type": "integer",
+          "description": "Distance down from the original, like dx.",
+          "minimum": -1000000000,
+          "maximum": 1000000000
+        },
+        "to_document": {
+          "type": "string",
+          "description": "Id of the board to copy to. Defaults to the same board."
+        },
+        "to_page": {
+          "type": "string",
+          "description": "Id or name of the page to copy to. Left out, it is the same page, or on another board the one on screen."
+        }
+      },
+      "required": [
+        "ids"
+      ],
+      "additionalProperties": false
+    },
+    "readOnly": false,
+    "look": false
+  },
+  {
+    "name": "delete_elements",
+    "description": "Deletes elements and folders in one undo step. Deleting a frame also deletes the unlocked elements on it. Connectors attached to a deleted element stay, with a loose end. Deleting a main component leaves its instances as ordinary elements; a deleted part of an instance is hidden instead.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "document": {
+          "type": "string",
+          "description": "Id of an open document, from get_status. Leave out for the active one."
+        },
+        "page": {
+          "type": "string",
+          "description": "Id or name of a page of the board. Left out, it is the page the given ids are on, or else the one on screen."
+        },
+        "ids": {
+          "type": "array",
+          "description": "Ids of elements or folders. A folder stands for everything in it.",
+          "items": {
+            "type": "string"
+          },
+          "minItems": 1,
+          "maxItems": 10000
+        }
+      },
+      "required": [
+        "ids"
+      ],
+      "additionalProperties": false
+    },
+    "readOnly": false,
+    "look": false
+  },
+  {
+    "name": "edit_layers",
+    "description": "Changes the layer tree in one undo step. group: put ids in a new folder (folders in ids are nested in it). ungroup: dissolve one level, keeping the contents: either exactly the given folder, or for ids the outermost folders they completely fill, else the folder directly around them. rename: name one id; an empty name gives an element its automatic one back. move: put ids in folder and/or directly beneath the row \"below\". lock, unlock, hide, show: apply to elements or whole folders. Folders cannot be empty; one that loses its last element disappears.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "document": {
+          "type": "string",
+          "description": "Id of an open document, from get_status. Leave out for the active one."
+        },
+        "page": {
+          "type": "string",
+          "description": "Id or name of a page of the board. Left out, it is the page the given ids are on, or else the one on screen."
+        },
+        "action": {
+          "type": "string",
+          "description": "What to do.",
+          "enum": [
+            "group",
+            "ungroup",
+            "rename",
+            "move",
+            "lock",
+            "unlock",
+            "hide",
+            "show"
+          ]
+        },
+        "ids": {
+          "type": "array",
+          "description": "Ids of elements or folders. A folder stands for everything in it.",
+          "items": {
+            "type": "string"
+          },
+          "minItems": 1,
+          "maxItems": 10000
+        },
+        "name": {
+          "type": "string",
+          "description": "New name, for group and rename."
+        },
+        "folder": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "For ungroup: the folder to dissolve. For move: the folder to move into; null is the top level."
+        },
+        "below": {
+          "type": "string",
+          "description": "For move: id of the element or folder that ends up directly above the moved ones. Left out, they go to the top of the folder."
+        }
+      },
+      "required": [
+        "action"
+      ],
+      "additionalProperties": false
+    },
+    "readOnly": false,
+    "look": false
+  },
+  {
+    "name": "change_variables",
+    "description": "Adds, changes and removes the variables of a board, which are named colors, sizes and fonts, in one undo step. Fields of elements follow one given as \"$Name\": colors wherever there is a color, sizes in width, height, radius, stroke_width, font_size, gap and padding, fonts in font. Changing it here changes everything that follows it, on every page. To stop following, give the field a plain value. get_board lists the variables and how many elements use each.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "document": {
+          "type": "string",
+          "description": "Id of an open document, from get_status. Leave out for the active one."
+        },
+        "kind": {
+          "type": "string",
+          "description": "Which kind to change.",
+          "enum": [
+            "color",
+            "size",
+            "font"
+          ]
+        },
+        "set": {
+          "type": "array",
+          "description": "Variables to add, or to change when there is one with the name.",
+          "items": {
+            "type": "object",
+            "properties": {
+              "name": {
+                "type": "string",
+                "description": "Name, such as \"Accent\", or \"Accent / Hover\" for Hover in the group Accent. Case does not matter.",
+                "minLength": 1
+              },
+              "new_name": {
+                "type": "string",
+                "description": "Renames it. Another group moves it there.",
+                "minLength": 1
+              },
+              "light": {
+                "type": "string",
+                "description": "Value of a color, needed for a new one.",
+                "pattern": "^(#[0-9a-fA-F]{3,8}|[a-zA-Z]{3,20}|(rgb|hsl)a?\\([-0-9.,%/ ]+\\)|\\$.{1,200})$"
+              },
+              "dark": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "Value of a color on frames whose theme is dark. null uses the light one there too."
+              },
+              "value": {
+                "type": "number",
+                "description": "Value of a size, needed for a new one.",
+                "minimum": 0,
+                "maximum": 100000
+              },
+              "font": {
+                "type": "string",
+                "description": "Font family of a font, needed for a new one. list_fonts has the names. Empty for the usual font."
+              }
+            },
+            "required": [
+              "name"
+            ],
+            "additionalProperties": false
+          },
+          "minItems": 1,
+          "maxItems": 1000
+        },
+        "remove": {
+          "type": "array",
+          "description": "Names of variables to remove. What follows one keeps the value it has.",
+          "items": {
+            "type": "string"
+          },
+          "minItems": 1,
+          "maxItems": 1000
+        }
+      },
+      "required": [
+        "kind"
+      ],
+      "additionalProperties": false
+    },
+    "readOnly": false,
+    "look": false
+  },
+  {
+    "name": "select_elements",
+    "description": "Sets what is selected on screen, for example to point something out to the person. Other commands never need a selection. An empty list clears it. The page must be on screen.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "document": {
+          "type": "string",
+          "description": "Id of an open document, from get_status. Leave out for the active one."
+        },
+        "page": {
+          "type": "string",
+          "description": "Id or name of a page of the board. Left out, it is the page the given ids are on, or else the one on screen."
+        },
+        "ids": {
+          "type": "array",
+          "description": "Ids of elements or folders. A folder stands for everything in it.",
+          "items": {
+            "type": "string"
+          },
+          "minItems": 0,
+          "maxItems": 10000
+        }
+      },
+      "required": [
+        "ids"
+      ],
+      "additionalProperties": false
+    },
+    "readOnly": false,
+    "look": true
+  },
+  {
+    "name": "set_board",
+    "description": "Changes a board’s background, what the person sees of it, and their drawing settings. Only the background is part of the document and can be undone. On a page that is not on screen, camera and fit are kept for when it is shown. Returns the same as get_board.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "document": {
+          "type": "string",
+          "description": "Id of an open document, from get_status. Leave out for the active one."
+        },
+        "page": {
+          "type": "string",
+          "description": "Id or name of a page of the board. Left out, it is the page the given ids are on, or else the one on screen."
+        },
+        "background": {
+          "type": "string",
+          "description": "Background color, such as \"#f6f7f9\".",
+          "pattern": "^(#[0-9a-fA-F]{3,8}|[a-zA-Z]{3,20}|(rgb|hsl)a?\\([-0-9.,%/ ]+\\)|\\$.{1,200})$"
+        },
+        "camera": {
+          "type": "object",
+          "description": "Where to look. Parts you leave out stay the same.",
+          "properties": {
+            "x": {
+              "type": "number",
+              "description": "Board x at the centre of the view.",
+              "minimum": -1000000000,
+              "maximum": 1000000000
+            },
+            "y": {
+              "type": "number",
+              "description": "Board y at the centre of the view.",
+              "minimum": -1000000000,
+              "maximum": 1000000000
+            },
+            "zoom": {
+              "type": "number",
+              "description": "1 is 100%.",
+              "minimum": 0.02,
+              "maximum": 64
+            }
+          },
+          "additionalProperties": false
+        },
+        "fit": {
+          "type": "array",
+          "description": "Zoom to show these elements or folders. An empty list shows the whole page.",
+          "items": {
+            "type": "string"
+          },
+          "minItems": 0,
+          "maxItems": 10000
+        },
+        "tool": {
+          "type": "string",
+          "description": "Active tool. drawing is the freehand pencil, pen draws paths point by point, round-rect is a rectangle with a large corner radius. New elements get the style below.",
+          "enum": [
+            "select",
+            "hand",
+            "frame",
+            "rectangle",
+            "ellipse",
+            "diamond",
+            "triangle",
+            "star",
+            "right-triangle",
+            "pentagon",
+            "hexagon",
+            "octagon",
+            "parallelogram",
+            "trapezoid",
+            "cylinder",
+            "cloud",
+            "speech-bubble",
+            "heart",
+            "cross",
+            "block-arrow",
+            "round-rect",
+            "line",
+            "arrow",
+            "curve",
+            "elbow",
+            "pen",
+            "drawing",
+            "eraser",
+            "text",
+            "sticky"
+          ]
+        },
+        "snap_to_objects": {
+          "type": "boolean",
+          "description": "Snap to other elements while dragging."
+        },
+        "snap_to_grid": {
+          "type": "boolean",
+          "description": "Snap to the 20 unit grid while dragging."
+        },
+        "pen_curved": {
+          "type": "boolean",
+          "description": "Whether the pen draws one flowing curve through the points a person clicks, instead of straight pieces."
+        },
+        "style": {
+          "type": "object",
+          "description": "Default style of new shapes, paths, lines and drawings.",
+          "properties": {
+            "fill": {
+              "type": "string",
+              "description": "Fill color of a shape, path, sticky or frame, such as \"#dbe7ff\". Shapes and paths also accept \"none\". A path only shows it while closed.",
+              "pattern": "^(#[0-9a-fA-F]{3,8}|[a-zA-Z]{3,20}|(rgb|hsl)a?\\([-0-9.,%/ ]+\\)|\\$.{1,200})$"
+            },
+            "stroke": {
+              "type": "string",
+              "description": "Color of an outline, line, path or drawing.",
+              "pattern": "^(#[0-9a-fA-F]{3,8}|[a-zA-Z]{3,20}|(rgb|hsl)a?\\([-0-9.,%/ ]+\\)|\\$.{1,200})$"
+            },
+            "stroke_width": {
+              "type": [
+                "number",
+                "string"
+              ],
+              "description": "In board units. 0 removes the outline of a shape, closed path or frame; anything else is at least 0.5. Or \"$Name\", a size.",
+              "minimum": 0,
+              "maximum": 1000,
+              "pattern": "^\\$.{1,200}$"
+            },
+            "dash": {
+              "type": "string",
+              "description": "Line style of shapes, paths, lines and arrows.",
+              "enum": [
+                "solid",
+                "dashed",
+                "dotted"
+              ]
+            },
+            "opacity": {
+              "type": "number",
+              "description": "0 to 1.",
+              "minimum": 0,
+              "maximum": 1
+            }
+          },
+          "additionalProperties": false
+        },
+        "open_card": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Id of a markdown or html card to open in the large editor, or null to close it."
+        }
+      },
+      "additionalProperties": false
+    },
+    "readOnly": false,
+    "look": false
+  },
+  {
+    "name": "edit_pages",
+    "description": "Changes the pages of a board, each a canvas of its own; variables and components are shared by all of them. Each action is one undo step, except show, which changes nothing in the document. Returns the pages in order. The person keeps looking at the page they are on: only show, and deleting that page, open another. Other commands work on any page through their page field, so show is only needed for the person.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "document": {
+          "type": "string",
+          "description": "Id of an open document, from get_status. Leave out for the active one."
+        },
+        "action": {
+          "type": "string",
+          "description": "add: a new empty page after the others. rename. duplicate: a copy with everything on it, right after the page. delete: the page and everything on it; a board keeps at least one. move: to another position in the list. show: open it on screen. move_elements: take ids from their page to this one, to the same coordinates, on top; frames bring their contents.",
+          "enum": [
+            "add",
+            "rename",
+            "duplicate",
+            "delete",
+            "move",
+            "show",
+            "move_elements"
+          ]
+        },
+        "page": {
+          "type": "string",
+          "description": "Id or name of the page to change, or for move_elements the one to move to. Needed for all actions but add."
+        },
+        "name": {
+          "type": "string",
+          "description": "New name, for add, rename and duplicate.",
+          "minLength": 1
+        },
+        "position": {
+          "type": "integer",
+          "description": "For move: place in the list, 1 is first.",
+          "minimum": 1,
+          "maximum": 200
+        },
+        "ids": {
+          "type": "array",
+          "description": "For move_elements. Ids of elements or folders. A folder stands for everything in it.",
+          "items": {
+            "type": "string"
+          },
+          "minItems": 1,
+          "maxItems": 10000
+        }
+      },
+      "required": [
+        "action"
+      ],
+      "additionalProperties": false
+    },
+    "readOnly": false,
+    "look": false
+  },
+  {
+    "name": "combine_elements",
+    "description": "Combines closed shapes and paths into one path, or masks elements with a shape, in one undo step. Combining keeps the id, look, folder and stacking place of the lowest element, and curves stay curves. The other shapes go; words on them stay as text elements, and connectors stay attached. The result can have holes and separate parts, which read_elements returns as subpaths.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "document": {
+          "type": "string",
+          "description": "Id of an open document, from get_status. Leave out for the active one."
+        },
+        "page": {
+          "type": "string",
+          "description": "Id or name of a page of the board. Left out, it is the page the given ids are on, or else the one on screen."
+        },
+        "ids": {
+          "type": "array",
+          "description": "Ids of elements or folders. A folder stands for everything in it. In any order: the stacking on the board decides which one is lowest.",
+          "items": {
+            "type": "string"
+          },
+          "minItems": 1,
+          "maxItems": 10000
+        },
+        "action": {
+          "type": "string",
+          "description": "union: one outline around all. subtract: cut the upper ones out of the lowest. intersect: only what all share. exclude: what an odd number of them cover. flatten: one path with the outlines of all, or a single shape as a path with its rounded corners as points. mask: show the others only inside the outline of the lowest, which must be a shape, closed path or image and is no longer drawn itself; they get a folder unless they have one to themselves, and everything later put above the mask in that folder is masked too. unmask: ids of masks, or of folders with masks in them, to show everything again.",
+          "enum": [
+            "union",
+            "subtract",
+            "intersect",
+            "exclude",
+            "flatten",
+            "mask",
+            "unmask"
+          ]
+        }
+      },
+      "required": [
+        "ids",
+        "action"
+      ],
+      "additionalProperties": false
+    },
+    "readOnly": false,
+    "look": false
+  },
+  {
+    "name": "add_svg",
+    "description": "Turns SVG into ordinary elements in a new folder, in one undo step, so that every part can be recolored and edited: give svg to add markup, or image to replace an SVG image on the board. Paths, basic shapes, groups, use, transforms, style sheets, strokes, and gradients become paths, shapes and lines. not_converted names what a board has no equivalent for, such as filters, patterns and text; it was left out or simplified. To keep an SVG exactly as it is, add it as an image with create_elements.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "document": {
+          "type": "string",
+          "description": "Id of an open document, from get_status. Leave out for the active one."
+        },
+        "page": {
+          "type": "string",
+          "description": "Id or name of a page of the board. Left out, it is the page the given ids are on, or else the one on screen."
+        },
+        "svg": {
+          "type": "string",
+          "description": "SVG markup, from <svg to </svg>.",
+          "minLength": 1
+        },
+        "image": {
+          "type": "string",
+          "description": "Id of an SVG image. The shapes take its place, size, folder and rotation. Connectors attached to it stay where they are, with a loose end."
+        },
+        "x": {
+          "type": "number",
+          "description": "Left edge of the picture, with y. Without both it goes to the right of everything else.",
+          "minimum": -1000000000,
+          "maximum": 1000000000
+        },
+        "y": {
+          "type": "number",
+          "description": "Top edge of the picture.",
+          "minimum": -1000000000,
+          "maximum": 1000000000
+        },
+        "width": {
+          "type": "number",
+          "description": "Width of the picture. Giving only width or only height keeps its proportions. Without both it has the size the SVG asks for, up to 800.",
+          "minimum": 0.01,
+          "maximum": 1000000000
+        },
+        "height": {
+          "type": "number",
+          "description": "Height of the picture.",
+          "minimum": 0.01,
+          "maximum": 1000000000
+        },
+        "name": {
+          "type": "string",
+          "description": "Name of the folder. The title in the SVG when left out."
+        },
+        "color": {
+          "type": "string",
+          "description": "What currentColor in the SVG stands for, which most icons use. Black when left out.",
+          "pattern": "^(#[0-9a-fA-F]{3,8}|[a-zA-Z]{3,20}|(rgb|hsl)a?\\([-0-9.,%/ ]+\\)|\\$.{1,200})$"
+        }
+      },
+      "additionalProperties": false
+    },
+    "readOnly": false,
+    "look": false
+  },
+  {
+    "name": "list_fonts",
+    "description": "Lists font families for the font field of elements. \"available\" are those that can be used now, the ones that were added first. \"google\" are families of Google Fonts, most used first, which change_fonts has to add before they can be used.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "from": {
+          "type": "string",
+          "description": "Which list. available when left out.",
+          "enum": [
+            "available",
+            "google"
+          ]
+        },
+        "search": {
+          "type": "string",
+          "description": "Only names that contain this."
+        },
+        "offset": {
+          "type": "integer",
+          "description": "Entries to skip; use next_offset from the last page.",
+          "minimum": 0,
+          "maximum": 1000000000
+        },
+        "limit": {
+          "type": "integer",
+          "description": "Page size. 200 when left out.",
+          "minimum": 1,
+          "maximum": 1000
+        }
+      },
+      "additionalProperties": false
+    },
+    "readOnly": true,
+    "look": true
+  },
+  {
+    "name": "change_fonts",
+    "description": "Adds a font to the workspace, for everyone in it, or removes one that was added. add_google adds a family of Google Fonts, add_file a .ttf or .otf file that is in the workspace, remove takes an added font away; text set in it then shows in the usual font.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "action": {
+          "type": "string",
+          "description": "What to do.",
+          "enum": [
+            "add_google",
+            "add_file",
+            "remove"
+          ]
+        },
+        "font": {
+          "type": "string",
+          "description": "Name of the family, for add_google and remove.",
+          "minLength": 1
+        },
+        "path": {
+          "type": "string",
+          "description": "Font file, for add_file. An absolute path, as get_status and list_folder give them.",
+          "pattern": "^(/|[A-Za-z]:[\\\\/]|\\\\\\\\)"
+        }
+      },
+      "required": [
+        "action"
+      ],
+      "additionalProperties": false
+    },
+    "readOnly": false,
+    "look": false
+  },
+  {
+    "name": "set_panels",
+    "description": "Shows or folds the panels around the documents: the files of the library, and the layers and properties beside a board. In a small window only one of layers and properties fits. Returns what shows.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "files": {
+          "type": "boolean",
+          "description": "The library on the left."
+        },
+        "layers": {
+          "type": "boolean",
+          "description": "The layers of a board."
+        },
+        "properties": {
+          "type": "boolean",
+          "description": "The properties of a board."
+        }
+      },
+      "additionalProperties": false
+    },
+    "readOnly": false,
+    "look": true
+  },
+  {
+    "name": "list_folder",
+    "description": "Lists the files and folders directly inside the library, where the person keeps documents, or inside a folder of it. kind is folder, markdown, html, canvas (a board) or other.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "path": {
+          "type": "string",
+          "description": "Folder inside the library. Leave out for the library itself. An absolute path, as get_status and list_folder give them.",
+          "pattern": "^(/|[A-Za-z]:[\\\\/]|\\\\\\\\)"
+        },
+        "offset": {
+          "type": "integer",
+          "description": "Entries to skip; use next_offset from the last page.",
+          "minimum": 0,
+          "maximum": 1000000000
+        },
+        "limit": {
+          "type": "integer",
+          "description": "Page size, default 200.",
+          "minimum": 1,
+          "maximum": 1000
+        }
+      },
+      "additionalProperties": false
+    },
+    "readOnly": true,
+    "look": true
+  },
+  {
+    "name": "change_files",
+    "description": "Creates, renames, moves or trashes one file or folder of the workspace, for everyone in it. create_file and create_folder make \"name\" inside the folder \"path\"; a new document also opens in a tab. Never replaces an existing file. Nobody can open what is in the trash, and only a tab with unsaved changes stays open, without a file. Open tabs follow a renamed or moved file. undo_redo does not cover files.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "action": {
+          "type": "string",
+          "description": "What to do.",
+          "enum": [
+            "create_file",
+            "create_folder",
+            "rename",
+            "move",
+            "trash"
+          ]
+        },
+        "path": {
+          "type": "string",
+          "description": "File or folder to change, or the folder to create in. An absolute path, as get_status and list_folder give them.",
+          "pattern": "^(/|[A-Za-z]:[\\\\/]|\\\\\\\\)"
+        },
+        "name": {
+          "type": "string",
+          "description": "Name with its ending, such as \"plan.md\" or \"map.board\", for create_file, create_folder and rename.",
+          "minLength": 1
+        },
+        "to": {
+          "type": "string",
+          "description": "Folder to move into. An absolute path, as get_status and list_folder give them.",
+          "pattern": "^(/|[A-Za-z]:[\\\\/]|\\\\\\\\)"
+        }
+      },
+      "required": [
+        "action",
+        "path"
+      ],
+      "additionalProperties": false
+    },
+    "readOnly": false,
+    "look": false
+  }
+]

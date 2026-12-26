@@ -19,7 +19,8 @@
     "build:cloud": "VITE_TARGET=web vite build",
     "dev:cloud": "npm run build:cloud && wrangler dev --config cloud/wrangler.jsonc --var APP_URL:http://localhost:8787 --var PASSWORDS:on",
     "test:cloud": "tsc -p cloud && vitest run --config cloud/vitest.config.mts",
-    "test:web": "playwright test --config playwright.cloud.config.ts"
+    "test:web": "playwright test --config playwright.cloud.config.ts",
+    "tools": "vitest run tests/unit/web-mcp-tools.test.ts --update"
   },
   "devDependencies": {
     "@cloudflare/puppeteer": "^3.0.0",

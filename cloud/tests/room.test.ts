@@ -218,6 +218,47 @@ describe('nothing is lost', () => {
     await closed(f)
   })
 
+  it('when the object stops before it stored anything', async () => {
+    const { ada, bob } = await two(), f = await create(ada, 'Note.md', 'text'), a = await new Client().connect(ada, f), b = await new Client().connect(bob, f)
+    writeText(a.doc, 'text of Ada', 'me')
+    await until(() => readText(b.doc) === 'text of Ada')
+    // Closing the connections in good order would store it, so the memory is emptied first, as when the object breaks off.
+    expect(await runInDurableObject(roomOf(f), (r: Room, state) => {
+      const own = r as unknown as { held: unknown[]; storing?: ReturnType<typeof setTimeout>; forget(): void }, held = own.held.length
+      clearTimeout(own.storing)
+      own.storing = undefined
+      own.held = []
+      own.forget()
+      return [held, state.storage.sql.exec('SELECT 1 FROM log').toArray().length]
+    })).toEqual([1, 0])
+    await evictDurableObject(roomOf(f), { webSockets: 'close' })
+    // Ada is gone for good. Bob has seen it, and brings it back.
+    a.close()
+    await until(() => b.code !== null)
+    expect((await storedOf(f))!.text).toBe('text')
+    await b.connect(bob, f)
+    await until(async () => (await storedOf(f))!.text === 'text of Ada')
+    b.close()
+    await closed(f)
+  })
+
+  it('and many quick changes are stored as few rows, before anyone is told so', async () => {
+    const ada = await person('Ada'), f = await create(ada, 'Note.md', ''), a = await new Client().connect(ada, f)
+    const rows = () => runInDurableObject(roomOf(f), (_, state) => state.storage.sql.exec('SELECT 1 FROM log').toArray().length)
+    let text = ''
+    for (let i = 0; i < 60; i++) writeText(a.doc, text += `${i} `, 'me')
+    await a.arrived()
+    expect(await rows()).toBe(1)
+    await evictDurableObject(roomOf(f), { webSockets: 'close' })
+    // Someone who knows nothing gets it all from the log.
+    const b = await new Client().connect(ada, f)
+    expect(readText(b.doc)).toBe(text)
+    a.close()
+    b.close()
+    await until(async () => (await storedOf(f))!.text === text)
+    await closed(f)
+  })
+
   it('and connections go on after it slept', async () => {
     const { ada, bob } = await two(), f = await create(ada, 'Plan.board', board([box('a')]))
     const a = await new Client().connect(ada, f), b = await new Client().connect(bob, f)

@@ -113,6 +113,8 @@ export interface Tree {
   load(): Promise<void>
   /** Looks for changes now. Never rejects. */
   sync(): Promise<void>
+  /** Looks for changes if the last look was a while ago, as it can be while nobody sees the page. Never rejects. */
+  fresh(): Promise<void>
   /** Takes over what the server answered to a change of our own. Returns its path. */
   took(file: CloudFile): string
   onChange(cb: (moved: Moved) => void): () => void
@@ -121,7 +123,7 @@ export interface Tree {
 /** Keeps the files of a workspace current: at once when the page gets the focus, and every few seconds while it can be seen. */
 export function openTree(workspace: { id: string; name: string }): Tree {
   const files = new Files(`/${segment(workspace.name)}`), heard = new Set<(moved: Moved) => void>()
-  let seq = 0, known = false, failures = 0, again = false
+  let seq = 0, known = false, failures = 0, again = false, readAt = 0
   let running: Promise<void> | null = null, timer: ReturnType<typeof setTimeout> | undefined
 
   const tell = (moved: Moved) => { if (known && (moved.dirs.length || moved.files.length)) heard.forEach((cb) => cb(moved)) }
@@ -154,6 +156,7 @@ export function openTree(workspace: { id: string; name: string }): Tree {
       try {
         do { again = false; await read() } while (again)
         failures = 0
+        readAt = Date.now()
       } catch (e) { failures++; throw e } finally { running = null; plan() }
     })())
   }
@@ -166,6 +169,7 @@ export function openTree(workspace: { id: string; name: string }): Tree {
   return {
     files, sync,
     load: () => (known ? Promise.resolve() : running ?? look()),
+    fresh: () => (known && Date.now() - readAt < EVERY ? Promise.resolve() : (running ?? look()).catch(() => {})),
     took(file) {
       tell(files.apply([file]))
       // Someone else may have done something at the same time. `seq` stays, since what is before this change is not known.

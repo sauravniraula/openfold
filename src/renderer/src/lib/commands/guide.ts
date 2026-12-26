@@ -1,4 +1,4 @@
-import { choice, command, object, type Command } from './schema'
+import { choice, command, object, READS, type Command } from './schema'
 
 /**
  * How to build a board like a designer, for AI apps. The server's prompt and skill pass on this text, and its short
@@ -243,5 +243,5 @@ export function guideText(name: string): string {
 export const guideCommands: Command[] = [
   command<{ topic?: string }>('get_design_guide', 'How to build a board like an experienced designer: structure, variables, auto layout, components, type, color and checks, with examples for these tools. Read the overview before designing a screen, a flow or a set of components, and a topic before that part of the work. Not needed for a single change or a quick sketch.',
     object({ topic: choice(`overview when left out. ${NAMES.slice(1).map((n) => `${n}: ${TOPICS[n].about}.`).join(' ')} all: everything at once, which is long.`, [...NAMES, 'all']) }),
-    (a) => guideText(a.topic ?? 'overview'), true)
+    (a) => guideText(a.topic ?? 'overview'), READS)
 ]

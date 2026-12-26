@@ -1,5 +1,5 @@
 import type { SyncStatus } from '../../../../shared/cloud'
-import { command, flag, object, text, type Command } from './schema'
+import { command, flag, object, READS, text, type Command } from './schema'
 
 /** Shorter than the time an MCP call may take. */
 const PATIENCE = 90_000
@@ -38,12 +38,13 @@ async function settled(start: () => Promise<SyncStatus>) {
   } finally { off() }
 }
 
+/** None of them is in the browser, where everything is in the cloud already. */
 export const syncCommands: Command[] = [
   command<Record<string, never>>('get_sync_status', 'How the sync of the desktop app with the cloud stands: state (signed-out, signing-in, idle, syncing, offline or error, which message explains), the account, the workspaces with the folder of each one that is kept on this computer, and conflicts: copies that were made because a file was changed here and in the cloud at once. Only the person can sign in or out.',
-    object({}), async () => report(await sync().status()), true),
+    object({}), async () => report(await sync().status()), { ...READS, web: false }),
 
   command<Record<string, never>>('sync_now', 'Sends and fetches changes of the synced workspaces now and waits until that is done, at most 90 seconds. Sync also runs by itself every few seconds, so this is only needed before telling others that something is there. Save documents first: only files are synced. Returns the same as get_sync_status; the state is still syncing when it takes longer.',
-    object({}), async () => { await signedIn(); return report(await settled(() => sync().now())) }),
+    object({}), async () => { await signedIn(); return report(await settled(() => sync().now())) }, { web: false }),
 
   command<{ workspace: string; on: boolean }>('set_workspace_sync', 'Keeps a workspace of the cloud in a folder of the library, or stops doing so. Everyone in the workspace gets what is put into that folder, so switch it on only when the person asked for it. Switched off, the folder and its files stay on this computer.',
     object({ workspace: text('Id of the workspace from get_sync_status, or its exact name.', { minLength: 1 }), on: flag('Whether it is kept on this computer.') }, ['workspace', 'on']),
@@ -53,5 +54,5 @@ export const syncCommands: Command[] = [
       if (!named.length) throw new Error(`There is no workspace "${a.workspace}". get_sync_status lists them.`)
       if (named.length > 1) throw new Error(`Several workspaces are named "${a.workspace}". Give the id of one.`)
       return report(await sync().setWorkspace(named[0].id, a.on))
-    })
+    }, { web: false })
 ]

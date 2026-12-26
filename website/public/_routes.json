@@ -13,7 +13,11 @@
     "/api/*",
     "/assets/*",
     "/preview/*",
-    "/shared/*"
+    "/shared/*",
+    "/connect",
+    "/mcp",
+    "/oauth/*",
+    "/.well-known/*"
   ],
   "exclude": []
 }

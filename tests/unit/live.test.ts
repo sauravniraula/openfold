@@ -327,6 +327,7 @@ class Socket {
   onmessage?: (e: { data: ArrayBuffer | string }) => void
   onclose?: (e: { code: number; reason: string }) => void
   got: number[] = []
+  questions = 0
   private mayEdit = true
   constructor(readonly url: string) {
     Socket.all.push(this)
@@ -348,6 +349,7 @@ class Socket {
     const d = decoding.createDecoder(data), type = decoding.readVarUint(d)
     this.got.push(type)
     if (type !== MESSAGE.sync) return
+    if (data[d.pos] === 0) this.questions++
     // Everything but a question is an edit, and one of a viewer is passed over.
     if (!this.mayEdit && data[d.pos] !== 0) return
     const e = encoding.createEncoder()
@@ -399,6 +401,14 @@ describe('the connection', () => {
     type('server text!')
     await wait(400)
     expect([told.unsent, readText(Socket.server)]).toEqual([true, 'server text'])
+  })
+  it('asks soon after one change, and once a second while they go on, since the server stores each time', async () => {
+    start(); await wait(5000)
+    const before = last().questions
+    for (let i = 1; i <= 100; i++) { type(`server text${'!'.repeat(i)}`); await wait(50); if (i === 10) expect([last().questions - before, told.unsent]).toEqual([1, true]) }
+    expect(last().questions - before).toBe(5)
+    await wait(1000)
+    expect([last().questions - before, told.unsent]).toEqual([6, false])
   })
   it('keeps what is written offline, and sends it when it is back', async () => {
     start(); await wait(); await wait(400)

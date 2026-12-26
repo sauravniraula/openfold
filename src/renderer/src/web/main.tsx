@@ -3,11 +3,9 @@ import { createRoot } from 'react-dom/client'
 import { canManage, type Me } from '../../../shared/cloud'
 import type { Cloud } from '../App'
 import { useTheme } from '../lib/theme'
-import { Device, Invite, NotFound, Reset, SignedIn, SignIn, SignUp, Unreachable, type PageProps } from './pages'
-import { config, go, samePage, START, whoAmI, withNext } from './session'
+import { Connect, Device, Invite, NotFound, Reset, SignedIn, SignIn, SignUp, Unreachable, type PageProps } from './pages'
+import { config, go, LAST, samePage, START, whoAmI, withNext } from './session'
 import './web.css'
-
-const LAST = 'last-workspace'
 
 /** Shows a page instead of the app. There is no `window.api` yet, so the theme is only followed here. */
 function show(page: ReactNode): null {
@@ -38,6 +36,7 @@ function pageFor(path: string, props: PageProps): ReactNode {
     case '/reset': return props.offer.password ? <Reset {...props} /> : <Away to={withNext('/sign-in', next)} />
     case '/signed-in': return <SignedIn />
     case '/device': return me ? <Device {...props} me={me} /> : <Away to={withNext('/sign-in', here)} />
+    case '/connect': return me ? <Connect {...props} me={me} /> : <Away to={withNext('/sign-in', here)} />
   }
   return null
 }

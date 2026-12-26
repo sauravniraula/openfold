@@ -1,5 +1,6 @@
 import type { BrowserWorker } from '@cloudflare/puppeteer'
 import type { CloudUser } from '../../src/shared/cloud'
+import type { Hub } from './hub'
 import type { Room } from './room'
 
 /** Bindings and settings of the Worker. See `cloud/wrangler.jsonc` and `cloud/README.md`. */
@@ -10,8 +11,10 @@ export interface Env {
   FILES: R2Bucket
   /** One for each open document, named by the id of the file. The only writer of documents. */
   ROOM: DurableObjectNamespace<Room>
+  /** One for each person and workspace, named `<user>:<workspace>`. Passes the calls of AI apps on to an open tab. */
+  HUB: DurableObjectNamespace<Hub>
   ASSETS: Fetcher
-  /** Requests for shared documents, by the address of the visitor. */
+  /** Requests for shared documents and those of AI apps that sign in, by the address of the visitor. */
   VISITS: RateLimit
   /** Draws HTML for PNG and PDF. */
   BROWSER?: BrowserWorker
