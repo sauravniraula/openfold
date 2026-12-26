@@ -61,7 +61,9 @@ test('two people move things on one board, and undo takes back only their own', 
   }
   await Promise.all([drag(a, 'one'), drag(b, 'two')])
   const at = async (id: string) => placeOf(await ada.read(file), id)
-  await expect.poll(async () => [await at('one') !== 0, await at('two') !== 300]).toEqual([true, true])
+  // The server also gets places on the way, so this waits for the last one.
+  let last = ''
+  await expect.poll(async () => { const was = last; last = JSON.stringify([await at('one'), await at('two')]); return was === last && await at('one') !== 0 && await at('two') !== 300 }, { intervals: [400] }).toBe(true)
   const two = await at('two')
   await a.keyboard.press('ControlOrMeta+z')
   await expect.poll(async () => [await at('one'), await at('two')]).toEqual([0, two])
