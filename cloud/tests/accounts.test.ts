@@ -34,6 +34,18 @@ it('keeps the session in a cookie that scripts and other sites cannot use', asyn
   for (const part of ['HttpOnly', 'Secure', 'SameSite=Lax', 'Max-Age=2592000', 'Path=/']) expect(cookie).toContain(part)
 })
 
+it('takes no cookie that it did not sign', async () => {
+  const ada = await person(), bob = await person(), [name, value] = [ada.cookie.slice(0, ada.cookie.indexOf('=')), decodeURIComponent(ada.cookie.slice(ada.cookie.indexOf('=') + 1))]
+  const [token, signature] = [value.slice(0, value.lastIndexOf('.')), value.slice(value.lastIndexOf('.') + 1)], bobs = decodeURIComponent(bob.cookie).split('.').at(-1)!
+  expect(token).toBe(await tokenOf(ada))
+  const status = async (v: string, as = name) => (await ask('/api/v1/me', undefined, { cookie: `${as}=${encodeURIComponent(v)}` })).status
+  expect(await status(value)).toBe(200)
+  // Whoever could read the database would have the token, but not the key.
+  for (const forged of [token, `${token}.`, `${token}.${bobs}`, `${token}.${signature.slice(0, -3)}AA=`, `${token}x.${signature}`, `.${signature}`, '']) expect([forged, await status(forged)]).toEqual([forged, 401])
+  expect(await status(value, name.replace('__Secure-', ''))).toBe(401)
+  expect((await ask('/api/v1/me')).status).toBe(401)
+})
+
 it('makes a session last longer when it is used, and not after it ran out', async () => {
   const ada = await person()
   expect((await ada.fetch('/api/v1/me')).headers.getSetCookie()).toEqual([])

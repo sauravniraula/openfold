@@ -13,6 +13,8 @@ import { accessChanged, dropWorkspace } from './store'
 export const MAX_WORKSPACES = 20
 const MAX_MEMBERS = 100
 const DAY = 24 * 60 * 60
+/** In seconds. A session that is used lasts longer again, at most once a day. */
+export const SESSION = { expiresIn: 30 * DAY, updateAge: DAY }
 
 const ROLES: Role[] = ['owner', 'admin', 'member', 'viewer']
 const ac = createAccessControl(defaultStatements)
@@ -164,7 +166,7 @@ function create(env: Env) {
       // Mail is sent after the answer, so that the time it takes does not tell whether an address is known.
       backgroundTasks: { handler: (work) => waitUntil(work) }
     },
-    session: { expiresIn: 30 * DAY, updateAge: DAY },
+    session: SESSION,
     rateLimit: {
       // On localhost everyone has the same address.
       enabled: new URL(env.APP_URL).hostname !== 'localhost',
