@@ -140,6 +140,7 @@ test('offers only Google where there are no passwords', async ({ cloud, page }) 
     await cloud.goto(path)
     await expect(heading(page, 'Sign in to Openpleat')).toBeVisible()
     await expect(page.getByRole('button', { name: 'Continue with Google' })).toBeVisible()
+    await expect(page.getByRole('link', { name: 'Privacy' })).toHaveAttribute('href', '/privacy')
     await expect(page.getByLabel('Password')).toHaveCount(0)
     await expect(page.getByRole('link', { name: 'Create an account' })).toHaveCount(0)
   }
