@@ -1,3 +1,5 @@
+import type { CloudUser, CloudWorkspace, LiveRoom, SyncStatus } from './cloud'
+
 /** The product name. Everything the interface says about the app uses it. */
 export const APP_NAME = 'Openpleat'
 
@@ -179,6 +181,27 @@ export interface Api {
   /** Images only. */
   mcpReadFile(path: string): Promise<Uint8Array>
   mcpWritePath(path: string, data: Uint8Array | string, overwrite: boolean): Promise<{ path: string; name: string; version?: string }>
+
+  /** Absent in the desktop app. */
+  web?: {
+    workspace: CloudWorkspace
+    user: CloudUser
+    /** How to join the room of a document. Null when it has none, such as a file that is no longer there. */
+    live(path: string): Promise<LiveRoom | null>
+  }
+  /** Sync with the cloud. Absent on the web, where everything already is there. */
+  sync?: {
+    status(): Promise<SyncStatus>
+    /** Opens the browser. `onStatus` tells how it goes on. */
+    signIn(): Promise<SyncStatus>
+    cancelSignIn(): Promise<SyncStatus>
+    /** Files stay on this computer. */
+    signOut(): Promise<SyncStatus>
+    /** Keeps a workspace in a folder of the library, or stops doing so and leaves the folder as it is. */
+    setWorkspace(id: string, on: boolean): Promise<SyncStatus>
+    now(): Promise<SyncStatus>
+    onStatus(cb: (status: SyncStatus) => void): () => void
+  }
 }
 
 export function kindFromName(name: string): DocKind | null {
