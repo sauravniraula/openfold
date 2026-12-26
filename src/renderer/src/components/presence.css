@@ -1,0 +1,50 @@
+/* The others in a document: who is here, and on a board or in a text what they are doing.
+   People are the only thing in the interface that has colours. Names say the same, so nothing depends on telling them apart. */
+
+/* On paper: boards, and the light theme. White text on them has 4.5:1 or more. */
+:root, .peers {
+  --person-1: #1d5fd1; --person-2: #17743f; --person-3: #a54a00; --person-4: #7a3fc4; --person-5: #b8256f; --person-6: #0b7083; --person-7: #bf2f28; --person-8: #686600;
+  --on-person: #ffffff;
+}
+:root[data-theme='dark'] {
+  --person-1: #8fb6ff; --person-2: #72d69b; --person-3: #ffb27a; --person-4: #ccaaff; --person-5: #ff9fca; --person-6: #72d3e6; --person-7: #ffa29a; --person-8: #d4d160;
+  --on-person: #111111;
+}
+[data-person='1'] { --person: var(--person-1); } [data-person='2'] { --person: var(--person-2); } [data-person='3'] { --person: var(--person-3); } [data-person='4'] { --person: var(--person-4); }
+[data-person='5'] { --person: var(--person-5); } [data-person='6'] { --person: var(--person-6); } [data-person='7'] { --person: var(--person-7); } [data-person='8'] { --person: var(--person-8); }
+
+.presence { display: flex; align-items: center; gap: var(--space-2); flex: none; }
+.presence ul { display: flex; gap: 3px; margin: 0; padding: 0; list-style: none; }
+.presence li { position: relative; display: grid; place-items: center; width: 24px; height: 24px; border-radius: 50%; overflow: hidden; background: var(--person); color: var(--on-person); font-size: var(--text-xs); font-weight: 600; line-height: 1; cursor: default; }
+.presence li.more { background: var(--raised); color: var(--ink); box-shadow: inset 0 0 0 1px var(--line-strong); }
+.presence img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.presence .name { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.presence .live-state { display: flex; align-items: center; gap: 6px; padding: 0 6px; color: var(--muted); font-size: var(--text-s); white-space: nowrap; }
+/* What needs to be known is as dark as other text. */
+.presence .live-state:not([data-state='live'], [data-state='connecting']) { color: var(--ink); font-weight: 500; }
+.presence .live-state:empty { display: none; }
+
+/* Above the board, below its bars. */
+.peers { position: absolute; inset: 0; overflow: hidden; pointer-events: none; font: 500 var(--text-xs)/1 var(--font-ui); }
+.peers > svg { position: absolute; inset: 0; width: 100%; height: 100%; }
+.peers path { transform-origin: 0 0; }
+.peers .casing { fill: none; stroke: #ffffffa6; stroke-width: 3; }
+.peers .line { fill: none; stroke: var(--person); stroke-width: 1.25; }
+.peer, .peer-tag { position: absolute; left: 0; top: 0; }
+/* The name of who selected something, on the upper left corner of its outline. */
+.peer-tag > span { position: absolute; left: -1px; bottom: 1px; max-width: 160px; padding: 3px 6px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; border-radius: 4px 4px 4px 0; background: var(--person); color: var(--on-person); }
+.peer svg { display: block; overflow: visible; }
+.peer path { fill: var(--person); stroke: #fff; stroke-width: 1.5; stroke-linejoin: round; }
+.peer span { position: absolute; left: 14px; top: 18px; max-width: 160px; padding: 4px 6px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; border-radius: 3px 8px 8px; background: var(--person); color: var(--on-person); box-shadow: 0 0 0 1px #ffffffa6; }
+
+/* Someone who may only look has nothing to hold on to, and sees the properties without changing them. */
+.looking { display: contents; }
+.looking > * { grid-row: 1; }
+.canvas.viewing .overlay :is(.handle, .grip) { display: none; }
+
+.cm-peer { position: relative; margin: 0 -1px; border-left: 2px solid var(--person); }
+.cm-peer > span { position: absolute; left: -2px; bottom: 100%; z-index: 4; max-width: 160px; padding: 2px 5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; border-radius: 4px 4px 4px 0; background: var(--person); color: var(--on-person); font: 500 var(--text-xs)/1.2 var(--font-ui); pointer-events: none; }
+.cm-line:first-child .cm-peer > span { bottom: auto; top: 100%; border-radius: 0 4px 4px; }
+.cm-peer-range { background: color-mix(in srgb, var(--person) 22%, transparent); }
+
+@media print { .presence, .peers { display: none; } }

@@ -35,6 +35,16 @@ npm install
 npm run tauri dev
 ```
 
+## On the web
+
+The same editor runs in a browser, with accounts, workspaces that several people share, and live editing. People in a workspace are owners, admins, members or viewers. A link shows one document to anyone, without an account, until it is turned off. All content is kept in a private bucket. `cloud/README.md` says how to run this yourself, on your computer or on Cloudflare.
+
+The desktop app can keep workspaces as folders in the library, both ways. When a file was changed here and there at once, both versions stay. Builds offer this when they are made with the address of a server:
+
+```sh
+OPENPLEAT_CLOUD_URL=https://app.example.com npm run tauri build
+```
+
 ## Fonts
 
 Text on boards can use any font that is installed on your computer. The font list in the properties panel also adds your own `.ttf` and `.otf` files, and families from Google Fonts. Those are downloaded once, when you pick them, and work offline from then on. Added fonts are kept in the app, travel inside exported PDF, SVG and HTML files, and can be removed from the same list. A board opened on a computer without its font shows the usual one, and the list says that it is missing.
@@ -55,6 +65,8 @@ npm test            # unit tests
 npm run test:e2e    # drives the interface in WebKit
 npm run test:rust   # native code
 npm run check       # all of the above
+npm run test:cloud  # the server of the web version
+npm run test:web    # the web version with its server, in WebKit
 ```
 
 On macOS the finished app can be tested too, without showing its window:
@@ -130,7 +142,7 @@ With a tab focused, the arrow keys, Home and End move between tabs and Delete cl
 | Copy while dragging | ⌥ and drag |
 | Skip snapping | Hold ⌘ |
 | Keep proportions, or turn in steps of 15° | Hold ⇧ |
-| Go into a group or frame, and back out | Double-click or Enter, ⇧Enter |
+| Go into a group or frame, and back out | Double-click or Enter, ⇧Enter. Every further quick click goes one level deeper |
 | Select the element under the pointer, however deep | ⌘ and click |
 | Edit text or a document | Enter or double-click |
 | Edit the points of a path, or of a shape | Double-click a path; Edit points for a shape |

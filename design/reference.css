@@ -25,3 +25,5 @@ body { background: var(--bar); color: var(--ink); padding: 40px 48px 80px; }
 /* A piece of board for controls that float over it. */
 .board-ref { position: relative; background: #f6f7f9 radial-gradient(#80848c52 1px, transparent 1.3px) 0 0 / 20px 20px; }
 .board-ref .floating { will-change: auto; }
+/* A page of the web version, which fills the window. */
+.frame .gate { height: auto; min-height: 420px; }

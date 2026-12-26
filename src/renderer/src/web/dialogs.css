@@ -1,0 +1,34 @@
+/* Dialogs that only the web app has. The desktop app asks these questions with those of the system. */
+.question { width: min(420px, 100%); }
+.question .dialog-body { padding-bottom: 20px; }
+.question h2 { font-size: var(--text-l); letter-spacing: 0; overflow-wrap: anywhere; }
+.question p { white-space: pre-line; overflow-wrap: anywhere; -webkit-user-select: text; user-select: text; }
+.question .foot { flex-wrap: wrap; margin-top: 20px; padding: 0; }
+
+.pick { height: 520px; }
+.pick-search { flex: none; display: flex; align-items: center; gap: 9px; height: 34px; margin: 14px 16px 8px; padding: 0 11px; border-radius: 8px; background: var(--field); color: var(--muted); }
+.pick-search input { -webkit-appearance: none; appearance: none; flex: 1; min-width: 0; padding: 0; border: 0; outline: none; background: none; color: var(--ink); }
+.pick-search input:focus-visible { outline: none; }
+.pick-search:has(:focus-visible) { outline: 2px solid var(--accent); outline-offset: -1px; }
+.pick-search input::-webkit-search-cancel-button { display: none; }
+.pick ul { flex: 1; min-height: 0; overflow: auto; margin: 0; padding: 0 10px 10px; list-style: none; }
+.pick ul:empty { display: none; }
+.pick li { display: flex; align-items: center; gap: 9px; height: 32px; padding: 0 10px; border-radius: 6px; cursor: default; }
+.pick li[aria-selected='true'] { background: var(--accent); color: var(--on-accent); }
+.pick li[aria-selected='true'] :is(.lucide, span) { color: inherit; }
+.pick li .lucide { flex: none; }
+.pick li strong { flex: 0 1 auto; min-width: 40%; font-weight: 500; }
+.pick li span { flex: 1 1 0; text-align: right; color: var(--muted); font-size: var(--text-s); }
+.pick li :is(strong, span) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pick-none { flex: 1; margin: 0; padding: 10px 24px; color: var(--muted); }
+.pick ul:not(:empty) ~ .pick-none { flex: none; }
+.pick-foot { justify-content: flex-start; padding: 14px 16px; border-top: 1px solid var(--line); }
+
+.place { width: min(420px, 100%); }
+.place form { display: grid; padding: 18px 24px 20px; overflow: auto; }
+.place label { margin-bottom: 5px; font-weight: 500; }
+.place :is(input, select) { width: 100%; height: 34px; margin-bottom: 16px; padding: 0 10px; border: 0; border-radius: 7px; background: var(--field); }
+.place :is(input, select):hover { box-shadow: inset 0 0 0 1px var(--line-strong); }
+.place input[aria-invalid='true'] { margin-bottom: 5px; box-shadow: inset 0 0 0 1px var(--danger); }
+.place small { margin-bottom: 16px; color: var(--danger); font-size: var(--text-s); }
+.place .foot { padding: 4px 0 0; }

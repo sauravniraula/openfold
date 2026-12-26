@@ -1,6 +1,6 @@
 # Openpleat website
 
-Plain HTML and CSS on Cloudflare Pages, at https://openpleat.pages.dev.
+Plain HTML and CSS on Cloudflare Pages, at https://openpleat.pages.dev. The web version of the app is at the same address: `functions/` passes on to its Worker (`cloud/`) what `public/_routes.json` lists. A new page of the app needs a line there.
 
 The Linux links in `public/index.html` point to the release on GitHub and name its version.
 

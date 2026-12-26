@@ -7,3 +7,5 @@ playwright-report
 .DS_Store
 dist-test
 .wrangler
+dist-web
+.dev.vars

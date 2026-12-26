@@ -15,9 +15,16 @@
     "test": "vitest run",
     "test:e2e": "playwright test",
     "test:rust": "cargo test --manifest-path src-tauri/Cargo.toml",
-    "check": "npm run typecheck && npm test && npm run test:e2e && npm run test:rust"
+    "check": "npm run typecheck && npm test && npm run test:e2e && npm run test:rust",
+    "build:cloud": "VITE_TARGET=web vite build",
+    "dev:cloud": "npm run build:cloud && wrangler dev --config cloud/wrangler.jsonc --var APP_URL:http://localhost:8787 --var PASSWORDS:on",
+    "test:cloud": "tsc -p cloud && vitest run --config cloud/vitest.config.mts",
+    "test:web": "playwright test --config playwright.cloud.config.ts"
   },
   "devDependencies": {
+    "@cloudflare/puppeteer": "^3.0.0",
+    "@cloudflare/vitest-plugin": "^1.13.2",
+    "@cloudflare/workers-types": "^5.20261223.1",
     "@codemirror/commands": "^6.11.2",
     "@codemirror/lang-html": "^6.4.12",
     "@codemirror/lang-markdown": "^6.5.3",
@@ -33,9 +40,12 @@
     "@types/react": "^19.3.4",
     "@types/react-dom": "^19.3.0",
     "@vitejs/plugin-react": "^6.4.0",
+    "better-auth": "^1.7.32",
     "codemirror": "^6.0.2",
     "dompurify": "^3.5.2",
     "highlight.js": "^11.13.0",
+    "hono": "^5.0.6",
+    "lib0": "^0.2.121",
     "lucide-react": "^1.96.0",
     "markdown-it": "^15.2.1",
     "perfect-freehand": "^1.2.3",
@@ -44,6 +54,9 @@
     "typescript": "^7.1.2",
     "vite": "^8.4.6",
     "vitest": "^5.1.2",
+    "wrangler": "^4.177.0",
+    "y-protocols": "^1.0.7",
+    "yjs": "^13.6.33",
     "zustand": "^5.1.1"
   }
 }

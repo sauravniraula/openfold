@@ -20,7 +20,7 @@ export function RecentFiles({ files, onOpen, children }: { files: RecentFile[]; 
               <KindIcon kind={f.kind} size={16} /><strong>{f.name}</strong><span className="grow">{f.folder}</span><time>{ago(f.opened)}</time>
             </button></li>
           ))}</ul>
-        : <p>No recent files. Drop a Markdown, HTML or .board file anywhere in this window to open it.</p>}
+        : <p>{window.api.web ? 'No recent files. Drop Markdown, HTML or .board files here to add them to this workspace.' : 'No recent files. Drop a Markdown, HTML or .board file anywhere in this window to open it.'}</p>}
     </section>
   )
 }

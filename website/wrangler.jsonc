@@ -2,5 +2,6 @@
   "$schema": "https://unpkg.com/wrangler/config-schema.json",
   "name": "openpleat",
   "compatibility_date": "2026-12-01",
-  "pages_build_output_dir": "./dist"
+  "pages_build_output_dir": "./dist",
+  "services": [{ "binding": "APP", "service": "openpleat-app" }]
 }

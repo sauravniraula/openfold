@@ -69,12 +69,12 @@ fn explain(e: io::Error, name: &str) -> String {
 }
 
 /// Files that are never documents and would only bury the ones that are.
-fn is_noise(name: &str) -> bool {
+pub fn is_noise(name: &str) -> bool {
     name.starts_with('.') || ["node_modules", "bower_components", "__pycache__", "$recycle.bin", "system volume information", "thumbs.db", "desktop.ini"].contains(&name.to_lowercase().as_str())
 }
 
 /// Accepts names that work on every platform, so a folder can be shared between them.
-fn check_name(name: &str) -> Reply<()> {
+pub fn check_name(name: &str) -> Reply<()> {
     let stem = name.split('.').next().unwrap_or_default().trim_end().to_uppercase();
     let numbered = |p: &str| stem.strip_prefix(p).is_some_and(|n| n.chars().count() == 1 && "123456789¹²³".contains(n));
     let bad = |c: char| c.is_control() || "/\\:".contains(c) || (cfg!(windows) && "<>\"|?*".contains(c));
@@ -89,6 +89,19 @@ fn check_name(name: &str) -> Reply<()> {
     } else {
         Ok(())
     }
+}
+
+/// Moves a file or folder to the trash of the system.
+pub fn to_trash(path: &Path) -> Reply<()> {
+    #[allow(unused_mut)]
+    let mut trash = trash::TrashContext::default();
+    #[cfg(target_os = "macos")]
+    {
+        // The default asks Finder through AppleScript, which needs the automation permission.
+        use trash::macos::{DeleteMethod, TrashContextExtMacos};
+        trash.set_delete_method(DeleteMethod::NsFileManager);
+    }
+    trash.delete(path).map_err(|e| format!("Could not move “{}” to the trash. {e}", file_name(path)))
 }
 
 /// Renames without ever replacing what is already at `to`.
@@ -120,7 +133,7 @@ fn same_but_case(from: &Path, to: &Path) -> bool {
     from.parent() == to.parent() && a != b && a.to_lowercase() == b.to_lowercase() && listed() == Some(false)
 }
 
-fn relocate(from: &Path, to: &Path) -> Reply<()> {
+pub fn relocate(from: &Path, to: &Path) -> Reply<()> {
     match rename_new(from, to) {
         Err(e) if e.kind() == ErrorKind::AlreadyExists && same_but_case(from, to) => fs::rename(from, to),
         r => r,
@@ -331,15 +344,7 @@ impl Folder {
 
     fn trash(&self, path: &Path) -> Reply<PathBuf> {
         let (shown, real) = self.item(path)?;
-        #[allow(unused_mut)]
-        let mut trash = trash::TrashContext::default();
-        #[cfg(target_os = "macos")]
-        {
-            // The default asks Finder through AppleScript, which needs the automation permission.
-            use trash::macos::{DeleteMethod, TrashContextExtMacos};
-            trash.set_delete_method(DeleteMethod::NsFileManager);
-        }
-        trash.delete(&real).map_err(|e| format!("Could not move “{}” to the trash. {e}", file_name(&shown)))?;
+        to_trash(&real)?;
         self.forget(&shown);
         Ok(shown)
     }

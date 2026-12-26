@@ -1,0 +1,4 @@
+# Shared documents may be fetched, because only then does a search engine see the header that says not to list them.
+User-agent: *
+Allow: /s/
+Disallow: /

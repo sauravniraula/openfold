@@ -1,0 +1,64 @@
+/* The page of a shared document, and the dialog that makes its link. Tokens and shared parts are in theme.css, app.css and web.css. */
+
+.shared-bar { flex: none; display: flex; align-items: center; gap: 8px; min-height: 44px; padding: 0 var(--inset) 0 4px; }
+.shared-bar > a { flex: none; display: grid; place-items: center; width: 32px; height: 32px; border-radius: 7px; color: var(--muted); }
+.shared-bar > a:hover { background: var(--soft); color: var(--ink); }
+.shared-bar h1 { flex: 0 1 auto; min-width: 0; margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--text-m); font-weight: 600; -webkit-user-select: text; user-select: text; }
+.shared-bar .muted { flex: none; display: flex; align-items: center; gap: 6px; margin-right: auto; padding-left: 4px; font-size: var(--text-s); }
+/* For whoever wonders what this is. The mark at the left leads there too, so on a phone this gives way. */
+.shared-bar .shared-made { width: auto; padding: 0 10px; font-size: var(--text-s); font-weight: 500; text-decoration: none; white-space: nowrap; }
+.shared-bar .select { flex: 0 1 auto; min-width: 0; max-width: 220px; height: 30px; text-overflow: ellipsis; }
+.shared-bar > button { flex: none; width: 32px; height: 32px; padding: 0; border-radius: 7px; color: var(--muted); }
+.shared-bar > button:hover { color: var(--ink); }
+.shared .pane { outline: none; }
+
+/* Only the board of the canvas, without the panels beside it and the tools for editing. */
+.shared-board { margin: 0 var(--inset); cursor: grab; }
+.shared-board .canvas-layout { grid-template: minmax(0, 1fr) / minmax(0, 1fr); }
+.shared-board .canvas-layout > :not(.canvas) { display: none; }
+.shared-board .canvas { grid-column: 1; cursor: grab !important; }
+.shared-board[data-held], .shared-board[data-held] .canvas { cursor: grabbing !important; }
+.shared-board .zoombar :is(i, [aria-label='Undo'], [aria-label='Redo'], [aria-label^='Snap to']) { display: none; }
+.shared-board .doc-card header button:not(:first-child) { display: none; }
+.shared-board .doc-body[data-interactive] { cursor: auto; }
+
+/* Fingers can't hover, and need more room. */
+@media (pointer: coarse) {
+  .shared-board .doc-card header > div { opacity: 1; }
+  .shared-board .zoombar button { width: 44px; height: 44px; }
+  .shared-bar > :is(a, button) { width: 44px; height: 44px; }
+}
+@media (max-width: 480px) {
+  .shared-bar .shared-made { display: none; }
+  .shared-bar > :is(a, button) { width: 44px; height: 44px; }
+  .shared-board .zoombar button { min-width: 44px; height: 44px; }
+  .shared .paper { padding: 24px 20px 64px; }
+  .shared-bar h1 { flex: 1 1 0; }
+  /* The pages get a line of their own, as wide as the board, so that the name keeps its room. */
+  .shared-bar { flex-wrap: wrap; }
+  .shared-bar .select { order: 1; flex: 1 0 calc(100% - 2px); max-width: none; height: 44px; margin: 0 0 var(--inset) 2px; font-size: 16px; }
+}
+
+/* The dialog. From the button in the bar it opens below that, and the document stays in view. */
+.share h2 { overflow-wrap: anywhere; }
+.share .points { gap: 9px; margin: 14px 0 0; }
+.share .primary { width: 100%; min-height: 34px; }
+.share .points + .primary { margin-top: 18px; }
+.share-state { display: flex; align-items: center; gap: 9px; }
+.share .share-state strong { color: var(--ink); font-weight: 500; }
+.share-link { display: grid; gap: 8px; margin-top: 12px; }
+.share-link .field > label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.share .share-link .field > input { font-size: var(--text-s); text-overflow: ellipsis; }
+.share .off { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
+.share .off p { font-size: var(--text-s); }
+.share .off .danger { flex: none; margin-right: -12px; }
+.dialog.popover { width: 340px; }
+dialog.popover { margin: 41px 8px auto auto; }
+dialog.popover::backdrop { background: none; }
+.popover .dialog-head { min-height: 48px; padding: 8px 8px 0 18px; border: 0; }
+.popover .dialog-body { padding: 0 18px; }
+.popover .part { padding: 14px 0 16px; }
+.popover .dialog-head + .dialog-body > .part:first-child { padding-top: 2px; }
+/* What changes on screen is plain to see. This is for who can't. */
+.share-done { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+@media (max-width: 480px) { dialog.popover { margin: auto; } .dialog.popover { width: 100%; } }

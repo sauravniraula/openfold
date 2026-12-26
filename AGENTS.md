@@ -1,6 +1,6 @@
 # Openfold architecture guide
 
-Tauri 2 (Rust) + React + TypeScript desktop app with three document kinds: Markdown, HTML and an edgeless canvas (`.board`). It has a built-in MCP server, so AI apps can do what a person can. There is no Electron code; do not add any.
+Tauri 2 (Rust) + React + TypeScript desktop app with three document kinds: Markdown, HTML and an edgeless canvas (`.board`). The same interface runs on the web, with accounts, shared workspaces and live editing, on a Cloudflare Worker. It has a built-in MCP server, so AI apps can do what a person can. There is no Electron code; do not add any.
 
 ## Layout
 
@@ -9,7 +9,11 @@ Interface (`src/`):
 | Path | Responsibility |
 | --- | --- |
 | `src/shared/api.ts` | `window.api`, the contract between the page and the Rust core; the product name |
+| `src/shared/cloud.ts`, `collab.ts` | The contract with the cloud service; documents as Yjs |
 | `src/renderer/src/lib/tauri-api.ts` | Implements `window.api`. The only file that knows about Tauri |
+| `src/renderer/src/web/` | The web version: `window.api` on top of the cloud, sign-in and other pages, people, shared links. Not in the desktop build |
+| `src/renderer/src/lib/live.ts`, `room.ts`, `merge.ts` | Editing a document together with others. `room.ts` brings Yjs and is loaded when needed |
+| `src/renderer/src/canvas/remote.ts`, `wire.ts` | Changes of others on a board, and undo that leaves them alone |
 | `src/renderer/src/App.tsx` | Window layout, tabs, menu commands, dialogs |
 | `src/renderer/src/lib/docs.ts` | Open tabs, dirty state, save, close, export entry points |
 | `src/renderer/src/lib/workspace.ts` | The opened folder: listings, selection, file operations |
@@ -53,7 +57,10 @@ Native core (`src-tauri/src/`):
 | `export.rs`, `export/` | The app's own SVG to PNG and PDF, without a browser |
 | `mcp/` | MCP server: HTTP, OAuth, stored settings, forwarding calls to the page |
 | `background.rs` | "Always running": login item, menu bar icon, hiding instead of closing |
+| `sync/` | Sync with the cloud: sign-in and session, requests, comparing and moving files, when to run |
 | `debug.rs` | Lets tests script the app. Debug builds only |
+
+Cloud service (`cloud/`): one Worker for the page, the API, the rooms and previews. It is reached through the website (`website/functions/`), at the address of the site. `docs/cloud/PLAN.md` has the architecture, routes and rules, `cloud/README.md` how to run and deploy it.
 
 `design/DESIGN.md` covers the interface and `design/BRAND.md` the name, icon and artwork. Read them before changing how anything looks.
 
@@ -74,7 +81,10 @@ Native core (`src-tauri/src/`):
 - `elements`, `groups` and `background` of a board are those of the open page; the others are in `others`. Ids are unique on the whole board. Work on a page that is not open goes through `board.onPage`, so the person's view stays.
 - An element keeps the plain value of everything that follows a variable, with the id of the variable in `refs`. A link holds only while the two agree, so code that sets a value needs to know nothing about variables.
 - A board with one page is written as it was before there were pages. One with several has file version 2, which older versions refuse instead of dropping pages.
-- The interface is black, white and neutral grey, without tints. Magenta is only for snapping.
+- On the web, only the room of a document writes it, and everything stored is reached through the Worker. Workspace, file and role are looked up together on every request; whoever is not a member gets `not-found`.
+- The session of the cloud is only in the keychain: never in the page, a log or the state of the sync. Signing in and out stays with the person; no tool does it.
+- Sync never deletes for good and never overwrites what it has not seen: deletions go to the trash, a file changed on both sides stays twice, and a missing folder is an error.
+- The interface is black, white and neutral grey, without tints. Magenta is only for snapping, and small colours only tell people apart in live editing.
 
 ## Checks
 
@@ -84,6 +94,8 @@ npm test            # unit tests
 npm run test:e2e    # builds the interface and drives it in WebKit
 npm run test:rust   # native code
 npm run check       # all of the above
+npm run test:cloud  # the Worker, in its real runtime
+npm run test:web    # the web version in browsers, with its real server
 ```
 
 The e2e tests replace the Rust core with a stand-in for `window.api` in `tests/e2e/harness.ts`. A new `Api` method needs an implementation there and in `tauri-api.ts`.
@@ -94,5 +106,7 @@ The real app can be tested on macOS, with its window kept off the screen:
 npx tauri build --debug --no-bundle
 node --test --test-concurrency=1 tests/native/*.test.mjs
 ```
+
+With `npm run dev:cloud` running, `OPENPLEAT_CLOUD_URL=http://localhost:8787 node --test tests/native/sync.test.mjs` tests the sync of the real app.
 
 On a busy machine WebKit sometimes delivers a click in the wrong place, so an e2e test can fail once. Repeat it with `--repeat-each=10` before deciding; do not add retries.

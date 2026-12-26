@@ -3,21 +3,41 @@ import { html } from '@codemirror/lang-html'
 import { markdown, markdownLanguage } from '@codemirror/lang-markdown'
 import { HighlightStyle, syntaxHighlighting } from '@codemirror/language'
 import { openSearchPanel } from '@codemirror/search'
-import { Annotation, EditorState, Prec, Transaction } from '@codemirror/state'
-import { keymap } from '@codemirror/view'
+import { Annotation, ChangeSet, Compartment, EditorState, Prec, StateEffect, StateField, Transaction } from '@codemirror/state'
+import { Decoration, keymap, WidgetType, type DecorationSet } from '@codemirror/view'
 import { tags as t } from '@lezer/highlight'
 import { EditorView, basicSetup } from 'codemirror'
 import { Code, Columns2, Eye } from 'lucide-react'
 import { memo, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { flushSync } from 'react-dom'
+import { useDocs } from '../lib/docs'
+import { caretAt, colorOf, othersIn, useLive } from '../lib/live'
 import { renderMarkdown } from '../lib/markdown'
+import { splice, type Splice } from '../lib/merge'
 import { fencedCode, markdownKeys } from './markdown-tools'
 import { syncScroll } from './scroll-sync'
+import './presence.css'
 
 type Kind = 'markdown' | 'html'
 
 /** Marks changes that came from outside, so they are not reported back as edits. */
 const external = Annotation.define<boolean>()
+/**
+ * Makes an editor show another text. Only what differs is replaced, so the cursor, folds and scroll position survive, and undo
+ * only takes back what was typed here. `steps` are the changes that led there, when they are known.
+ */
+export function replaced(state: EditorState, value: string, steps?: Splice[][]): Transaction | null {
+  const was = state.doc.toString(), next = value.replace(/\r\n?/g, '\n'), annotations = [external.of(true), Transaction.addToHistory.of(false)]
+  if (was === next) return null
+  const spec = ({ at, del, ins }: Splice) => ({ from: at, to: at + del, insert: ins })
+  try {
+    const all = steps?.reduce((set, step) => set.compose(ChangeSet.of(step.map(spec), set.newLength)), ChangeSet.empty(was.length))
+    if (all && all.apply(state.doc).toString() === next) return state.update({ changes: all, annotations })
+  } catch { /* They are for another text. */ }
+  return state.update({ changes: spec(splice(was, next)!), annotations })
+}
+/** The editor of someone who may only read. Commands change an editor directly, so making it read-only is not enough. */
+export const onlyRead = [EditorState.readOnly.of(true), EditorState.changeFilter.of((t) => !!t.annotation(external))]
 const lineBreak = (text: string) => /\r\n?|\n/.exec(text)?.[0] ?? '\n'
 
 const theme = EditorView.theme({
@@ -56,6 +76,42 @@ const theme = EditorView.theme({
   '.hljs-title, .hljs-name, .hljs-section': { color: 'var(--code-title)' }
 })
 
+interface Caret { name: string; color: number; anchor: number; head: number }
+class CaretFlag extends WidgetType {
+  constructor(readonly name: string, readonly color: number) { super() }
+  eq(o: CaretFlag) { return o.name === this.name && o.color === this.color }
+  toDOM() {
+    const el = document.createElement('span'), flag = document.createElement('span')
+    el.className = 'cm-peer'
+    el.dataset.person = String(this.color)
+    el.ariaHidden = 'true'
+    flag.textContent = this.name
+    el.append(flag)
+    return el
+  }
+  ignoreEvent() { return true }
+}
+export const setCarets = StateEffect.define<Caret[]>()
+/** Where the others are in the text. They move along with every change until the next word from them. */
+export const carets = StateField.define<DecorationSet>({
+  create: () => Decoration.none,
+  update(all, t) {
+    all = all.map(t.changes)
+    for (const e of t.effects) if (e.is(setCarets)) {
+      const at = (n: number) => Math.max(0, Math.min(t.newDoc.length, n))
+      all = Decoration.set(e.value.flatMap((c) => {
+        const from = at(Math.min(c.anchor, c.head)), to = at(Math.max(c.anchor, c.head))
+        return [
+          ...(from < to ? [Decoration.mark({ class: 'cm-peer-range', attributes: { 'data-person': String(c.color) } }).range(from, to)] : []),
+          Decoration.widget({ widget: new CaretFlag(c.name, c.color), side: 1 }).range(at(c.head))
+        ]
+      }), true)
+    }
+    return all
+  },
+  provide: (f) => EditorView.decorations.from(f)
+})
+
 /** The search panel speaks in sentence case like the rest of the app. */
 const phrases = EditorState.phrases.of({ next: 'Next', previous: 'Previous', all: 'All', 'match case': 'Match case', regexp: 'Regular expression', 'by word': 'Whole word', replace: 'Replace', 'replace all': 'Replace all' })
 
@@ -78,8 +134,12 @@ const languages = {
   html: () => [html()]
 }
 
-export function CodeEditor({ kind, value, onChange, autoFocus, onEscape, viewRef }: {
-  kind: Kind; value: string; onChange: (v: string) => void; autoFocus?: boolean
+export function CodeEditor({ kind, value, onChange, autoFocus, onEscape, viewRef, readOnly = false, tab }: {
+  kind: Kind; value: string; autoFocus?: boolean; readOnly?: boolean
+  /** `was` is the text before the change. The owner can have another one by then, when someone else wrote in it too. */
+  onChange: (v: string, was: string) => void
+  /** Id of the tab whose text this is. Others can be in it as well. */
+  tab?: string
   /** Escape was pressed and the editor had no use for it. */
   onEscape?: () => void
   viewRef?: React.RefObject<EditorView | null>
@@ -88,8 +148,9 @@ export function CodeEditor({ kind, value, onChange, autoFocus, onEscape, viewRef
   const view = useRef<EditorView | null>(null)
   /** The text the editor and its owner last agreed on. Saves comparing whole documents on every key. */
   const known = useRef(value)
-  const handlers = useRef({ onChange, onEscape })
-  handlers.current = { onChange, onEscape }
+  const handlers = useRef({ onChange, onEscape, tab })
+  handlers.current = { onChange, onEscape, tab }
+  const [locked] = useState(() => new Compartment())
   useLayoutEffect(() => {
     const el = host.current!
     known.current = value
@@ -100,11 +161,16 @@ export function CodeEditor({ kind, value, onChange, autoFocus, onEscape, viewRef
         EditorView.contentAttributes.of({ 'aria-label': kind === 'markdown' ? 'Markdown source' : 'HTML source' }),
         // Dropped files are opened or placed by the app; the editor would paste their contents as well.
         EditorView.domEventHandlers({ drop: (e) => !!e.dataTransfer?.files.length }),
+        locked.of(readOnly ? onlyRead : []), carets,
         EditorView.updateListener.of((u) => {
-          if (!u.docChanged || u.transactions.some((t) => t.annotation(external))) return
-          // The editor works with \n; the file keeps the line endings it came with.
-          known.current = u.state.doc.sliceString(0, u.state.doc.length, lineBreak(known.current))
-          handlers.current.onChange(known.current)
+          const others = u.transactions.some((t) => t.annotation(external)), { tab } = handlers.current
+          if (u.docChanged && !others) {
+            const was = known.current
+            // The editor works with \n; the file keeps the line endings it came with.
+            known.current = u.state.doc.sliceString(0, u.state.doc.length, lineBreak(was))
+            handlers.current.onChange(known.current, was)
+          }
+          if (tab && !others && (u.docChanged || u.selectionSet || u.focusChanged)) { const { anchor, head } = u.state.selection.main; caretAt(tab, u.view.hasFocus ? { anchor, head } : null) }
         })
       ]
     })
@@ -135,19 +201,25 @@ export function CodeEditor({ kind, value, onChange, autoFocus, onEscape, viewRef
     // The editor owns its state after mount; outside edits are synced below.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [kind])
-  useEffect(() => {
+  const [show] = useState(() => (value: string, others?: { was: string; steps: Splice[][] }) => {
     const v = view.current
     if (!v || value === known.current) return
+    const t = replaced(v.state, value, others?.was === known.current ? others.steps : undefined)
     known.current = value
-    // Replace only what differs, so the cursor, folds and scroll position survive.
-    const old = v.state.doc.toString(), next = value.replace(/\r\n?/g, '\n')
-    if (old === next) return
-    const max = Math.min(old.length, next.length)
-    let from = 0, end = 0
-    while (from < max && old[from] === next[from]) from++
-    while (end < max - from && old[old.length - 1 - end] === next[next.length - 1 - end]) end++
-    v.dispatch({ changes: { from, to: old.length - end, insert: next.slice(from, next.length - end) }, annotations: [external.of(true), Transaction.addToHistory.of(false)] })
-  }, [value])
+    if (t) v.dispatch(t)
+  })
+  useEffect(() => show(value), [show, value])
+  // What others write arrives with the text of the tab at once: a key pressed before the next render has to be typed into it.
+  useEffect(() => (tab === undefined ? undefined : useDocs.subscribe((s) => { const d = s.docs.find((x) => x.id === tab); if (d && d.kind !== 'canvas') show(d.text, d.others) })), [show, tab])
+  useEffect(() => { view.current?.dispatch({ effects: locked.reconfigure(readOnly ? onlyRead : []) }) }, [locked, readOnly])
+  const others = useLive((s) => (tab !== undefined && s[tab] ? othersIn(tab) : null))
+  useEffect(() => {
+    if (!others) return
+    const put = () => view.current?.dispatch({ effects: setCarets.of(others.getState().flatMap((o) => (o.caret ? [{ name: o.user.name, color: colorOf(o.user.id), ...o.caret }] : []))) })
+    put()
+    const off = others.subscribe(put)
+    return () => { off(); view.current?.dispatch({ effects: setCarets.of([]) }) }
+  }, [others])
   return <div className="code-editor" ref={host} />
 }
 
@@ -312,9 +384,10 @@ const MODES = [['edit', Code, 'Editor'], ['split', Columns2, 'Split'], ['preview
 const clampSplit = (v: number) => Math.min(0.85, Math.max(0.15, v))
 
 /** Source editor with live preview. Used for tabs and for documents expanded from a canvas. */
-export function DocumentEditor({ id, kind, text, path = null, onChange, children }: {
-  id: string; kind: Kind; text: string; path?: string | null; onChange: (v: string) => void; children?: React.ReactNode
+export function DocumentEditor({ id, kind, text, path = null, onChange, readOnly = false, children }: {
+  id: string; kind: Kind; text: string; path?: string | null; onChange: (v: string, was: string) => void; readOnly?: boolean; children?: React.ReactNode
 }) {
+  const locked = useLive((s) => s[id]?.canEdit === false)
   const [mode, setMode] = useState<Mode>('split')
   const [split, setSplit] = useState(0.5)
   const [dragging, setDragging] = useState(false)
@@ -373,7 +446,7 @@ export function DocumentEditor({ id, kind, text, path = null, onChange, children
         </div>
       </div>
       <div ref={panes} className={`document-panes ${mode}`} style={{ position: 'relative', gridTemplateColumns: mode === 'split' ? `minmax(0, ${split}fr) minmax(0, ${1 - split}fr)` : undefined }}>
-        <div className="pane source"><CodeEditor kind={kind} value={text} onChange={onChange} autoFocus viewRef={view} /></div>
+        <div className="pane source"><CodeEditor kind={kind} value={text} onChange={onChange} autoFocus viewRef={view} readOnly={readOnly || locked} tab={id} /></div>
         <div className={`pane preview ${kind}`} ref={preview} tabIndex={-1} style={{ outline: 'none', pointerEvents: dragging ? 'none' : undefined }}>
           {kind === 'markdown'
             ? <div className="paper"><MarkdownPreview id={id} text={text} path={path} live={live} onRender={onRender} /></div>

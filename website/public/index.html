@@ -18,7 +18,7 @@
 <meta property="og:image:height" content="630">
 <meta property="og:image:alt" content="Openpleat. Notes, pages and a canvas without edges.">
 <meta name="twitter:card" content="summary_large_image">
-<meta name="theme-color" content="#f1f1f1">
+<meta name="theme-color" content="#0d0d0d">
 <link rel="icon" href="/icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="/icon.png">
 <link rel="preload" href="/schibsted-grotesk.woff2" as="font" type="font/woff2" crossorigin>
@@ -53,7 +53,7 @@
    },
    "image": "https://openpleat.pages.dev/og.png",
    "screenshot": [
-    "https://openpleat.pages.dev/board.webp",
+    "https://openpleat.pages.dev/hero.webp",
     "https://openpleat.pages.dev/markdown.webp",
     "https://openpleat.pages.dev/html.webp"
    ],
@@ -84,23 +84,36 @@
 
 <div class="hero">
   <header class="bar">
-    <a href="/" aria-label="Openpleat home"><img src="/wordmark.svg" alt="Openpleat" height="26"></a>
+    <a href="/" aria-label="Openpleat home"><img src="/wordmark-dark.svg" alt="Openpleat" height="26"></a>
     <nav aria-label="Page">
       <a href="#canvas">Canvas</a>
       <a href="#documents">Documents</a>
       <a href="#ai">AI apps</a>
       <a href="#questions">Questions</a>
+      <a class="web" href="/app" aria-label="Open in browser">Open<span>&nbsp;in browser</span></a>
       <a class="strong" href="#download">Download</a>
     </nav>
   </header>
   <div class="hero-text">
     <h1>Notes, pages and a canvas without edges.</h1>
-    <p>Openpleat is a free, open-source Markdown and HTML editor with an infinite canvas, for Mac and Linux. Lay your documents out on a board, draw around them, and keep it all as files in one folder.</p>
-    <a class="button" href="/download/Openpleat-0.4.2.dmg" download>Download for Mac</a>
-    <small>Version 0.4.2, 8 MB. For Macs with Apple silicon, macOS 13 or later. <a href="#linux">Get it for Linux</a></small>
+    <div>
+      <p>Openpleat is a free, open-source Markdown and HTML editor with an infinite canvas, in your browser or as an app for Mac and Linux.</p>
+      <div class="actions">
+        <a class="button light" href="/app">Open in browser</a>
+        <a class="button line" href="/download/Openpleat-0.4.2.dmg" download>Download for Mac</a>
+      </div>
+      <small>Mac with Apple silicon, macOS 13 or later. <a href="#linux">Get it for Linux</a></small>
+    </div>
   </div>
-  <!-- The page from the app icon. Its right edge runs down and carries on as the horizon. -->
-  <svg class="sweep" viewBox="0 -100 540 484" preserveAspectRatio="xMinYMax slice" aria-hidden="true"><path d="M0 -100H198V18H316V264C316 345 400 384 540 384H0ZM224 -100L316 -8H224Z"/></svg>
+  <!-- The app itself. The pointers are not in the picture, so their names can be read at every size. -->
+  <figure class="shot">
+    <picture class="window">
+      <source media="(max-width: 560px)" srcset="/hero-phone.webp" width="1098" height="1422">
+      <img src="/hero.webp" srcset="/hero-1360.webp 1360w, /hero.webp 2720w" sizes="(max-width: 1328px) calc(100vw - 48px), 1280px" width="2720" height="1700" fetchpriority="high" alt="Openpleat with a board open where a night train app is being designed: a Markdown brief, three illustrated phone screens joined by arrows, a live landing page, a palette and a note. Files are on the left, the properties of the selected sun on the right, and two other people are working on the same board.">
+    </picture>
+    <span class="peer ada" aria-hidden="true"><svg viewBox="0 0 16 18" width="22" height="25"><path d="M1.5 1.5v13l3.7-3.3h5.6z"/></svg><b>Ada</b></span>
+    <span class="peer jonas" aria-hidden="true"><svg viewBox="0 0 16 18" width="22" height="25"><path d="M1.5 1.5v13l3.7-3.3h5.6z"/></svg><b>Jonas</b></span>
+  </figure>
 </div>
 
 <main id="main">
@@ -110,7 +123,7 @@
       <p>A Markdown note or an HTML page sits on the canvas like any other object. Scroll it, click it, edit it in place, and connect it to the things around it.</p>
     </div>
     <figure class="window">
-      <img src="/board.webp" srcset="/board-1360.webp 1360w, /board.webp 2720w" sizes="(max-width: 1280px) 94vw, 1200px" width="2720" height="1700" alt="A board in Openpleat where an app is being designed, with a Markdown brief, three illustrated phone screens for a night train app and a live landing page. The properties panel shows a gradient and a shadow.">
+      <img src="/cards.webp" srcset="/cards-1280.webp 1280w, /cards.webp 2560w" sizes="(max-width: 760px) 565px, (max-width: 1328px) calc(100vw - 48px), 1280px" width="2560" height="1360" loading="lazy" alt="Close view of the same board: the Markdown brief with its table beside the landing page, which is selected and runs right there.">
     </figure>
     <dl class="spec">
       <div><dt>Draw</dt><dd>Seventeen shapes you can join, cut and mask, curved and elbow connectors, a pen tool with Bézier handles, freehand strokes, sticky notes and images. Text in any font you have, or one from Google Fonts.</dd></div>
@@ -160,11 +173,13 @@
     <h2>Questions</h2>
     <div>
       <h3>Is Openpleat free?</h3>
-      <p>Yes. It’s open source under the MIT license, and you don’t need an account.</p>
+      <p>Yes. It’s open source under the MIT license, and the app for your computer needs no account. In the browser you sign in with Google.</p>
       <h3>Does it run on Windows or on Macs with an Intel chip?</h3>
-      <p>Not yet. There are versions for Macs with Apple silicon and for Linux on x86-64 and ARM64.</p>
+      <p>Not as an app yet. There are versions for Macs with Apple silicon and for Linux on x86-64 and ARM64. Everywhere else you can <a href="/app">use it in your browser</a>.</p>
+      <h3>Can several people work on one document?</h3>
+      <p>Yes, in the browser. Invite them to a workspace and you see each other’s changes as they are made. To show a document to someone else, share a link that only lets them look.</p>
       <h3>Where are my documents kept?</h3>
-      <p>On your computer, as ordinary files in a folder you can change. Choose a synced folder if you want them on more than one computer.</p>
+      <p>On your computer, as ordinary files in a folder you can change. Choose a synced folder if you want them on more than one computer. What you make in the browser is stored privately in the cloud, for you and the people in your workspace.</p>
       <h3>Can I put Markdown and HTML files on the canvas?</h3>
       <p>Yes. Drag one from the sidebar onto a board. It stays a live document that you can scroll and edit there.</p>
       <h3>Which AI apps work with it?</h3>

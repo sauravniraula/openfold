@@ -2,8 +2,7 @@
 
 use super::oauth::{Client, Grant};
 use serde::{Deserialize, Serialize};
-use std::fs::{self, OpenOptions};
-use std::io::Write;
+use std::fs;
 use std::path::Path;
 
 const FILE: &str = "mcp.json";
@@ -31,22 +30,9 @@ impl Config {
         fs::read(dir.join(FILE)).ok().and_then(|json| serde_json::from_slice(&json).ok()).unwrap_or_default()
     }
 
-    /// `files::write_atomic` is not used because a new file would briefly have the default permissions.
     pub fn save(&self, dir: &Path) -> Result<(), String> {
-        let tmp = dir.join(format!("{FILE}.tmp"));
-        let write = || -> std::io::Result<()> {
-            fs::create_dir_all(dir)?;
-            let _ = fs::remove_file(&tmp);
-            let mut options = OpenOptions::new();
-            options.write(true).create_new(true);
-            #[cfg(unix)]
-            std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
-            let mut file = options.open(&tmp)?;
-            file.write_all(&serde_json::to_vec_pretty(self)?)?;
-            file.sync_all()?;
-            fs::rename(&tmp, dir.join(FILE))
-        };
-        write().map_err(|e| format!("Could not save the MCP settings: {e}"))
+        let json = serde_json::to_vec_pretty(self).map_err(|e| e.to_string())?;
+        crate::files::write_private(&dir.join(FILE), &json).map_err(|e| format!("Could not save the MCP settings: {e}"))
     }
 }
 

@@ -52,6 +52,11 @@ sha2 = "0.11"
 subtle = "2"
 getrandom = "0.4"
 
+# Sync. The keyring brings the native store of each system: Keychain, Credential Manager or Secret Service.
+keyring = { version = "4", default-features = false, features = ["v1"] }
+jiff = { version = "1", default-features = false, features = ["std", "tz-system", "tzdb-zoneinfo", "tzdb-bundle-platform"] }
+unicode-normalization = "0.1"
+
 [target.'cfg(not(windows))'.dependencies]
 rustix = { version = "1", features = ["fs"] }
 

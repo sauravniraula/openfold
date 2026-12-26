@@ -1,0 +1,198 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width">
+  <script>
+    // The app sets this from lib/theme.ts. Here it follows the system, or ?dark and ?light.
+    document.documentElement.dataset.theme = /dark|light/.exec(location.search)?.[0] ?? (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light')
+  </script>
+  <title>Sync</title>
+  <link rel="stylesheet" href="../src/renderer/src/theme.css">
+  <link rel="stylesheet" href="../src/renderer/src/app.css">
+  <link rel="stylesheet" href="../src/renderer/src/components/sync.css">
+  <link rel="stylesheet" href="reference.css">
+</head>
+<body>
+  <!-- Icons from lucide-react. In React use the components instead. -->
+  <svg width="0" height="0" style="position:absolute" aria-hidden="true">
+    <symbol id="external-link" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="M15 3h6v6"/><path d="M10 14 21 3"/><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/></symbol>
+    <symbol id="refresh-cw" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"/><path d="M8 16H3v5"/></symbol>
+    <symbol id="rotate-ccw" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/></symbol>
+    <symbol id="x" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></symbol>
+  </svg>
+  <div class="ref">
+    <header>
+      <h1>Sync</h1>
+      <p>The desktop app's side of the cloud. Opens from the Sync button in the top bar, which is only there when the app can sync. In the app it is a native <code>&lt;dialog&gt;</code>; here each state sits in a <code>.scrim</code> instead.</p>
+      <p>The head always says how sync stands, in words and with a mark of its own shape. Names, folders and times are examples.</p>
+    </header>
+    <figure>
+      <div class="frame bar"><nav class="tabs" aria-label="Documents"><div class="drag"></div><button class="mcp-button" data-state="off" aria-label="Sync: off" title="Sync: off"><span class="status-mark" data-state="off" aria-hidden="true"></span>Sync</button><button class="mcp-button" data-state="busy" aria-label="Sync: syncing" title="Sync: syncing"><span class="status-mark" data-state="busy" aria-hidden="true"></span>Sync</button><button class="mcp-button" data-state="on" aria-label="Sync: up to date" title="Sync: up to date"><span class="status-mark" data-state="on" aria-hidden="true"></span>Sync</button><button class="mcp-button" data-state="offline" aria-label="Sync: offline" title="Sync: offline"><span class="status-mark" data-state="offline" aria-hidden="true"></span>Sync</button><button class="mcp-button" data-state="error" aria-label="Sync: needs attention, 1 copy to look at" title="Sync: needs attention, 1 copy to look at"><span class="status-mark" data-state="error" aria-hidden="true"></span>Sync</button></nav></div>
+      <figcaption><strong>Entry point.</strong> A ring when off, half filled while something is going on, filled when up to date, struck through without a connection, a triangle when it needs attention.</figcaption>
+    </figure>
+    <div class="states wide">
+    <figure>
+      <div class="stage"><div class="scrim">
+        <div class="dialog" role="dialog" aria-modal="true" aria-labelledby="sync-out-0">
+          <header class="dialog-head">
+            <h2><span id="sync-out-0">Sync</span><small role="status"><span class="status-mark" data-state="off" aria-hidden="true"></span>Off</small></h2><button aria-label="Close" title="Close"><svg class="lucide" width="16" height="16" aria-hidden="true"><use href="#x"/></svg></button>
+          </header>
+          <div class="dialog-body">
+            <div class="part">
+              <h3 class="lead">Keep your workspaces on this computer</h3>
+              <p>Sign in to keep a workspace in a folder of your library, so you can work on it here, offline too, and everyone in it gets your changes.</p>
+            </div>
+          </div>
+          <div class="foot"><button class="primary">Sign in</button>
+          </div>
+        </div>
+      </div></div>
+      <figcaption><strong>Off.</strong> What it does, before anything is asked. Signing in happens in the browser.</figcaption>
+    </figure>
+    <figure>
+      <div class="stage"><div class="scrim">
+        <div class="dialog" role="dialog" aria-modal="true" aria-labelledby="sync-code-0">
+          <header class="dialog-head">
+            <h2><span id="sync-code-0">Sync</span><small role="status"><span class="status-mark" data-state="busy" aria-hidden="true"></span>Waiting for your browser</small></h2><button aria-label="Close" title="Close"><svg class="lucide" width="16" height="16" aria-hidden="true"><use href="#x"/></svg></button>
+          </header>
+          <div class="dialog-body">
+            <div class="part">
+              <h3 class="lead">Go on in your browser</h3>
+              <p>Sign in there and choose Allow, but only if the page shows this code.</p>
+              <p class="device-code selectable" aria-label="Code B C D F - 2 3 4 5">BCDF-2345</p>
+              <div class="sync-actions"><button class="button"><svg class="lucide" width="14" height="14" aria-hidden="true"><use href="#external-link"/></svg>Open the page again</button><button class="button">Cancel</button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div></div>
+      <figcaption><strong>Signing in.</strong> The code is as large as the one in the browser, so the two are easy to compare. Closing the dialog does not stop it.</figcaption>
+    </figure>
+    <figure>
+      <div class="stage"><div class="scrim">
+        <div class="dialog" role="dialog" aria-modal="true" aria-labelledby="sync-idle-0">
+          <header class="dialog-head">
+            <h2><span id="sync-idle-0">Sync</span><small role="status"><span class="status-mark" data-state="on" aria-hidden="true"></span>Up to date</small></h2><button aria-label="Close" title="Close"><svg class="lucide" width="16" height="16" aria-hidden="true"><use href="#x"/></svg></button>
+          </header>
+          <div class="dialog-body">
+            <section class="part" aria-labelledby="sync-idle-sync-workspaces">
+              <div class="part-head">
+                <h3 id="sync-idle-sync-workspaces">Keep on this computer</h3><button class="button"><svg class="lucide" width="14" height="14" aria-hidden="true"><use href="#refresh-cw"/></svg>Sync now</button>
+              </div>
+              <p>Last synced 3 minutes ago.</p>
+              <div class="setting"><label for="sync-idle-sync-a"><bdi>Studio</bdi></label>
+                <p id="sync-idle-sync-a-hint" title="/Users/mira/Documents/Openpleat/Studio"><span class="selectable">/Users/mira/Documents/Openpleat/Studio</span></p><button id="sync-idle-sync-a" class="switch" role="switch" aria-checked="true" aria-label="Keep Studio on this computer" aria-describedby="sync-idle-sync-a-hint"></button>
+              </div>
+              <div class="setting"><label for="sync-idle-sync-b"><bdi>Client work</bdi></label>
+                <p id="sync-idle-sync-b-hint">Only in the cloud</p><button id="sync-idle-sync-b" class="switch" role="switch" aria-checked="false" aria-label="Keep Client work on this computer" aria-describedby="sync-idle-sync-b-hint"></button>
+              </div>
+              <div class="setting"><label for="sync-idle-sync-c"><bdi>Old</bdi></label>
+                <p id="sync-idle-sync-c-hint" title="/x/Old">Not synced any more. The folder is still there.</p><button id="sync-idle-sync-c" class="switch" role="switch" aria-checked="false" aria-label="Keep Old on this computer" aria-describedby="sync-idle-sync-c-hint"></button>
+              </div>
+            </section>
+            <section class="part" aria-labelledby="sync-idle-sync-account">
+              <h3 id="sync-idle-sync-account">Account</h3>
+              <ul class="app-list">
+                <li><strong><bdi>Mira Chen</bdi></strong><span><bdi>mira@example.com</bdi></span><button class="quiet">Sign out</button>
+                </li>
+              </ul>
+              <p>When you sign out, Openpleat stops syncing. Your files stay on this computer.</p>
+            </section>
+          </div>
+        </div>
+      </div></div>
+      <figcaption><strong>Signed in.</strong> One switch for each workspace. Below its name is the folder, or what became of it.</figcaption>
+    </figure>
+    <figure>
+      <div class="stage"><div class="scrim">
+        <div class="dialog" role="dialog" aria-modal="true" aria-labelledby="sync-offline-0">
+          <header class="dialog-head">
+            <h2><span id="sync-offline-0">Sync</span><small role="status"><span class="status-mark" data-state="offline" aria-hidden="true"></span>Offline</small></h2><button aria-label="Close" title="Close"><svg class="lucide" width="16" height="16" aria-hidden="true"><use href="#x"/></svg></button>
+          </header>
+          <div class="dialog-body">
+            <div class="part">
+              <p>You can go on working. Your changes are sent once the connection is back.</p>
+            </div>
+            <section class="part" aria-labelledby="sync-offline-sync-workspaces">
+              <div class="part-head">
+                <h3 id="sync-offline-sync-workspaces">Keep on this computer</h3><button class="button"><svg class="lucide" width="14" height="14" aria-hidden="true"><use href="#refresh-cw"/></svg>Sync now</button>
+              </div>
+              <p>Last synced 3 minutes ago.</p>
+              <div class="setting"><label for="sync-offline-sync-a"><bdi>Studio</bdi></label>
+                <p id="sync-offline-sync-a-hint" title="/Users/mira/Documents/Openpleat/Studio"><span class="selectable">/Users/mira/Documents/Openpleat/Studio</span></p><button id="sync-offline-sync-a" class="switch" role="switch" aria-checked="true" aria-label="Keep Studio on this computer" aria-describedby="sync-offline-sync-a-hint"></button>
+              </div>
+              <div class="setting"><label for="sync-offline-sync-b"><bdi>Client work</bdi></label>
+                <p id="sync-offline-sync-b-hint">Only in the cloud</p><button id="sync-offline-sync-b" class="switch" role="switch" aria-checked="false" aria-label="Keep Client work on this computer" aria-describedby="sync-offline-sync-b-hint"></button>
+              </div>
+              <div class="setting"><label for="sync-offline-sync-c"><bdi>Old</bdi></label>
+                <p id="sync-offline-sync-c-hint" title="/x/Old">Not synced any more. The folder is still there.</p><button id="sync-offline-sync-c" class="switch" role="switch" aria-checked="false" aria-label="Keep Old on this computer" aria-describedby="sync-offline-sync-c-hint"></button>
+              </div>
+            </section>
+            <section class="part" aria-labelledby="sync-offline-sync-account">
+              <h3 id="sync-offline-sync-account">Account</h3>
+              <ul class="app-list">
+                <li><strong><bdi>Mira Chen</bdi></strong><span><bdi>mira@example.com</bdi></span><button class="quiet">Sign out</button>
+                </li>
+              </ul>
+              <p>When you sign out, Openpleat stops syncing. Your files stay on this computer.</p>
+            </section>
+          </div>
+        </div>
+      </div></div>
+      <figcaption><strong>Offline.</strong> Not an error: it says that work can go on and what happens next.</figcaption>
+    </figure>
+    <figure>
+      <div class="stage"><div class="scrim">
+        <div class="dialog" role="dialog" aria-modal="true" aria-labelledby="sync-error-0">
+          <header class="dialog-head">
+            <h2><span id="sync-error-0">Sync</span><small class="bad" role="status"><span class="status-mark" data-state="error" aria-hidden="true"></span>Needs attention</small></h2><button aria-label="Close" title="Close"><svg class="lucide" width="16" height="16" aria-hidden="true"><use href="#x"/></svg></button>
+          </header>
+          <div class="dialog-body">
+            <div class="notice">
+              <div role="alert"><strong>The disk is full</strong>
+                <p class="selectable">Make some room, then try again.</p>
+              </div>
+              <div class="actions"><button class="button"><svg class="lucide" width="14" height="14" aria-hidden="true"><use href="#rotate-ccw"/></svg>Try again</button>
+              </div>
+            </div>
+            <section class="part" aria-labelledby="sync-error-sync-conflicts">
+              <h3 id="sync-error-sync-conflicts">Changed in two places</h3>
+              <p>These files were changed here and in the cloud at once. Nothing is lost: your version is in a copy beside the other one.</p>
+              <ul class="app-list">
+                <li><strong title="/x/Studio/Plan (Mira’s Mac).md">Plan (Mira’s Mac).md</strong><span>1 hour ago</span><button class="quiet plain" aria-label="Open Plan (Mira’s Mac).md">Open</button>
+                </li>
+              </ul>
+            </section>
+            <section class="part" aria-labelledby="sync-error-sync-workspaces">
+              <div class="part-head">
+                <h3 id="sync-error-sync-workspaces">Keep on this computer</h3><button class="button"><svg class="lucide" width="14" height="14" aria-hidden="true"><use href="#refresh-cw"/></svg>Sync now</button>
+              </div>
+              <p>Last synced 3 minutes ago.</p>
+              <div class="setting"><label for="sync-error-sync-a"><bdi>Studio</bdi></label>
+                <p id="sync-error-sync-a-hint" title="/Users/mira/Documents/Openpleat/Studio"><span class="selectable">/Users/mira/Documents/Openpleat/Studio</span></p><button id="sync-error-sync-a" class="switch" role="switch" aria-checked="true" aria-label="Keep Studio on this computer" aria-describedby="sync-error-sync-a-hint"></button>
+              </div>
+              <div class="setting"><label for="sync-error-sync-b"><bdi>Client work</bdi></label>
+                <p id="sync-error-sync-b-hint">Only in the cloud</p><button id="sync-error-sync-b" class="switch" role="switch" aria-checked="false" aria-label="Keep Client work on this computer" aria-describedby="sync-error-sync-b-hint"></button>
+              </div>
+              <div class="setting"><label for="sync-error-sync-c"><bdi>Old</bdi></label>
+                <p id="sync-error-sync-c-hint" title="/x/Old">Not synced any more. The folder is still there.</p><button id="sync-error-sync-c" class="switch" role="switch" aria-checked="false" aria-label="Keep Old on this computer" aria-describedby="sync-error-sync-c-hint"></button>
+              </div>
+            </section>
+            <section class="part" aria-labelledby="sync-error-sync-account">
+              <h3 id="sync-error-sync-account">Account</h3>
+              <ul class="app-list">
+                <li><strong><bdi>Mira Chen</bdi></strong><span><bdi>mira@example.com</bdi></span><button class="quiet">Sign out</button>
+                </li>
+              </ul>
+              <p>When you sign out, Openpleat stops syncing. Your files stay on this computer.</p>
+            </section>
+          </div>
+        </div>
+      </div></div>
+      <figcaption><strong>Needs attention.</strong> The reason with its way out, then copies of files that were changed in two places. The first sentence of the reason is its title.</figcaption>
+    </figure>
+    </div>
+  </div>
+</body>
+</html>

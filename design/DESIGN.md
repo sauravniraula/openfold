@@ -7,7 +7,7 @@ Tokens are in `src/renderer/src/theme.css`, components in `src/renderer/src/app.
 The window, tab bar, layers, properties and workspace are one flat, neutral surface: the desk. Documents and boards are sheets on it. What you pick up (the active tab, toolbars, menus, dialogs) is raised above both. Nothing else gets a surface, so there are no boxes inside boxes.
 
 - **Quiet, then exact.** Panels have no frames. Precision shows in alignment, equal row heights and measured guides.
-- **One ink.** Black, or white in the dark theme, marks what is selected, active or running. Greys are neutral, and nothing in the interface is tinted. Solid hairlines are what is selected, dashed ones are what it lines up with.
+- **One ink.** Black, or white in the dark theme, marks what is selected, active or running. Greys are neutral, and nothing in the interface is tinted. Two exceptions: small accessible colours may tell people apart in live editing, and only there, always beside a name (`components/presence.css`); and Google’s mark on its button keeps the colours that Google asks for. Solid hairlines are what is selected, dashed ones are what it lines up with.
 - **Interface and content have different voices.** The interface is set in Schibsted Grotesk. Documents, boards and exports use the system face, so a label is never mistaken for content.
 - **Boards are paper, reading is not.** In the dark theme the interface, the source editor and the Markdown preview go dark. Boards, the cards on them, HTML previews and exports keep their own colours.
 
@@ -70,8 +70,24 @@ The window, tab bar, layers, properties and workspace are one flat, neutral surf
 | `.setting` + `.switch` | Label, one sentence saying what happens, switch with `role="switch"`. The switch for a whole dialog goes in its head, without a sentence |
 | `.setup`, `.block` | Numbered steps, and in a step the text to copy with its button. A `.segmented` above them picks whose steps |
 | `.app-list`, `.notice` | Rows with one action, a `button.quiet` that turns red under the pointer. Inline error with its ways out: `.actions`, then an `hr` and a `form` for the second one |
-| `.mcp-button`, `.status-mark` | `data-state` is `on`, `off` or `error`; each has its own shape |
+| `.mcp-button`, `.status-mark` | `data-state` is `on`, `off` or `error`; each has its own shape. Sync uses them too, with `busy` (half filled) and `offline` (struck through) from `sync.css` |
+| `.device-code` | The code that is compared between the app and the browser, in groups of four through `spell`. The same size on both sides |
+| `.quiet.plain` | A quiet action that takes nothing away, such as Open or Copy link, so it does not turn red |
+| `.menu-text` | A menu named by what is chosen in it: the workspace, first in the top bar of the web version. `.note` in a row says something about it, such as one’s role |
 | `.approval` | Permission dialog: `.facts`, `.points`, `.caution`, `.approval-actions`. `.approval.short` when only a message is left |
+
+Only in the web version, in `web/web.css`:
+
+| Class | Notes |
+| --- | --- |
+| `.gate`, `.gate-sheet`, `.gate-lead`, `.gate-foot` | A page before the app: one sheet on the desk with the mark, a title, one primary button, and the other way out below a hairline. Works at 320 px |
+| `.button-link` | A link that looks like a button, with `primary` or `button`. For the next step when it is another page |
+| `.form`, `.field`, `.form-error` | Through `Form` and `Field` in `web/forms.tsx`: label above, hint or error below the field, other errors above the button. `.form.line` puts the button beside its one field |
+| `.select`, `.check` | A native select and checkbox that look like the fields |
+| `.or`, `.google` | Hairline with a word between two ways to do something, and Google’s button |
+| `.app-list.people`, `.row-actions`, `.sure` | A person with a role and actions. `.sure` replaces them and asks once more, with the keyboard on it |
+
+`components/Dialog.tsx` is the frame of a dialog for new ones: head, body, foot, focus and Escape. A field with `data-first` gets the keyboard.
 
 ## Rules
 
@@ -122,6 +138,8 @@ Open these in a browser. They load the real stylesheets and follow the system; a
 - `workspace.html`: sidebar in the window, new file, rename with an error, drag target, empty, loading, error, collapsed
 - `mcp-settings.html`: entry point, off, just turned on, apps connected, connect another app, any other app, port in use
 - `mcp-approval.html`: app on this computer, website, first second with a hostile name, too late
+- `sync.html`: entry point, off, signing in, signed in, offline, needs attention
+- `web.html`: sign in and up, invitation, connecting a computer, no access, workspace menu, people, account, signed out while working
 
 ## Drawings, mark and icon
 

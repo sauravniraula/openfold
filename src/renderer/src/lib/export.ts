@@ -212,7 +212,7 @@ const markdownHtml = (content: string, base: string | null, width: number, prefi
       // The embedded copy has twice the pixels, so it needs its size spelled out.
       img.setAttribute('width', String(w))
       img.removeAttribute('height')
-    } else if (!/^https?:/i.test(img.src) || /^http:\/\/preview\.localhost\//i.test(img.src)) img.removeAttribute('src')
+    } else if (!/^https?:/i.test(img.src) || /^http:\/\/preview\.localhost\//i.test(img.src) || img.src.startsWith(`${location.origin}/preview/`)) img.removeAttribute('src')
   }
   if (prefix) {
     for (const name of ['id', 'name']) host.querySelectorAll(`[${name}]`).forEach((e) => e.setAttribute(name, prefix + e.getAttribute(name)))

@@ -3,6 +3,7 @@ import { memo, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { CodeEditor, HtmlPreview, MarkdownPreview } from '../components/DocumentEditor'
 import { KindIcon } from '../components/icons'
 import { useFonts } from '../lib/fonts'
+import { merged } from '../lib/merge'
 import type { Board, Editing } from './board'
 import { uid, type DocEl, type El, type Pt } from './model'
 import { backdropBlur, elementSvg, outlinePath } from './svg'
@@ -54,7 +55,7 @@ function DocCard({ e, board, editing, clip }: { e: DocEl; board: Board; editing:
       <div ref={body} className="doc-body" data-interactive={editing ? true : undefined} style={{ pointerEvents: editing ? 'auto' : 'none' }}>
         {e.kind === 'html' && <HtmlPreview id={previewId} html={page.current} />}
         {mode === 'source'
-          ? <div style={{ position: 'absolute', inset: 0, background: '#fff' }}><CodeEditor kind={e.kind} value={e.content} autoFocus onEscape={() => board.set({ editing: null })} onChange={(content) => board.patch([e.id], (x) => ({ ...x, content }) as El, `doc-${e.id}`)} /></div>
+          ? <div style={{ position: 'absolute', inset: 0, background: '#fff' }}><CodeEditor kind={e.kind} value={e.content} autoFocus onEscape={() => board.set({ editing: null })} onChange={(content, was) => board.patch([e.id], (x) => ({ ...x, content: merged(was, (x as DocEl).content, content) }) as El, `doc-${e.id}`)} /></div>
           : e.kind === 'markdown' && <div className="doc-scroll"><MarkdownPreview id={e.id} text={e.content} /></div>}
       </div>
     </div>

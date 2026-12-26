@@ -427,7 +427,7 @@ export const Layers = memo(function Layers({ board, state, onMenu }: { board: Bo
     <aside ref={panel} className="panel layers" aria-label="Layers" {...panelInput} onScroll={measure}>
       <div className="layers-head">
         <SectionTitle name="Layers" folded={folded} onFold={(v) => foldSection('layers', v)} />
-        {!folded && <button aria-label="New folder from selection" title="New folder from selection (⌘/Ctrl+G)" disabled={!state.elements.some((e) => selected.has(e.id) && !e.locked)} onClick={newFolder}><FolderPlus size={15} /></button>}
+        {!folded && !state.readOnly && <button aria-label="New folder from selection" title="New folder from selection (⌘/Ctrl+G)" disabled={!state.elements.some((e) => selected.has(e.id) && !e.locked)} onClick={newFolder}><FolderPlus size={15} /></button>}
       </div>
       {folded ? null : rows.length ? <div style={{ position: 'relative' }}>
         <ul

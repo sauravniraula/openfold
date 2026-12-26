@@ -1,4 +1,5 @@
 import { createStore } from 'zustand/vanilla'
+import { movedBy, splice } from '../lib/merge'
 import { flip, heldBack, quarterTurn, sameSize } from './arrange'
 import { adopt, freeName, linksOf, lit, relit, shaded, unlinked, type BoardColor, type VarSlot } from './colors'
 import { canHold, copyLinks, instanceAt, mainOf, sizedFrame } from './components'
@@ -12,6 +13,7 @@ import { lendsSame, mainsFor, NOTHING, sameLayers, withMains, withoutMains } fro
 import { looseMasks, masksOf } from './mask'
 import { finishPen, shapePath, smoothed, straightened } from './pen'
 import { elementLabel, groupPaths, layerElements, layerTree, MAX_ELEMENTS, MAX_PAGES, parseBoard, readColors, readContent, readFonts, readSizes, serializeBoard, tidyGroups, uid, type Box, type Dash, type El, type FrameEl, type Group, type LayerNode, type LineEl, type Page, type PageContent, type PathEl, type PathPt, type Pt, type Tool } from './model'
+import { contentOf, difference, sharing, withDelta, type Delta, type Snap } from './remote'
 import type { AngleGuide, Guide } from './snap'
 import { stepsFrom } from './steps'
 import { adoptValues, bound, revalued, sound, type BoardFont, type BoardSize, type Values } from './values'
@@ -42,7 +44,7 @@ export interface BoardState {
   tool: Tool
   editing: Editing
   /** What is selected in the text being edited. The two are the same where there is only a caret. */
-  textRange: { id: string; from: number; to: number } | null
+  textRange: { id: string; from: number; to: number; /** Went along with what someone else wrote, so the editor has to select it again. */ moved?: true } | null
   expanded: string | null
   snapObjects: boolean
   snapGrid: boolean
@@ -55,9 +57,12 @@ export interface BoardState {
   style: Style
   canUndo: boolean
   canRedo: boolean
+  /** Nothing on the board can be changed here. */
+  readOnly: boolean
 }
 interface Vars extends Values { colors: BoardColor[] }
-interface Snap extends PageContent, Vars { pages: Page[]; page: string; others: BoardState['others'] }
+/** A state to go back to. What others changed after `at` is only put into it when it is needed: undo takes back nothing but one's own changes. */
+interface Step { snap: Snap; at: number; /** Whether changes of others are in it. */ mixed?: true }
 
 export const MIN_ZOOM = 0.02
 export const MAX_ZOOM = 64
@@ -67,7 +72,6 @@ export type Board = ReturnType<typeof createBoard>
 
 const encloses = (o: Box, i: Box) => i.x >= o.x && i.y >= o.y && i.x + i.w <= o.x + o.w && i.y + i.h <= o.y + o.h
 const glued = (e: El): e is LineEl => e.type === 'line' && !!(e.aBind || e.bBind)
-const contentOf = (s: Snap, id: string): PageContent | undefined => (id === s.page ? s : s.others[id])
 const plainContent = ({ elements, groups, background }: PageContent): PageContent => ({ elements, groups, background })
 /** The same board with another page open. */
 function turnedTo(s: Snap, id: string): Snap {
@@ -128,28 +132,37 @@ export function wholeGroups({ elements, groups }: Layers, ids: Set<string>): Set
   return whole
 }
 
+/** Puts all pages in order, as when a file is opened. */
+const inOrder = (pages: (Pick<Page, 'id'> & PageContent)[], { colors, sizes, fonts }: Vars) => pages.map((p) => {
+  const mains = mainsFor(p.groups, pages.filter((o) => o !== p)), l = withoutMains(opened(withMains({ elements: lit(p.elements, colors), groups: p.groups }, mains)), mains)
+  return { id: p.id, content: { background: p.background, groups: l.groups, elements: sound(shaded(l.elements, colors), { sizes, fonts }) } }
+})
+
 export function createBoard(text: string) {
   const { pages: read, colors, sizes, fonts } = parseBoard(text)
-  const [first, ...rest] = read.map((p) => {
-    const mains = mainsFor(p.groups, read.filter((o) => o !== p)), l = withoutMains(opened(withMains({ elements: lit(p.elements, colors), groups: p.groups }, mains)), mains)
-    return { id: p.id, content: { background: p.background, groups: l.groups, elements: sound(shaded(l.elements, colors), { sizes, fonts }) } }
-  })
+  const [first, ...rest] = inOrder(read, { colors, sizes, fonts })
   const initial: Snap = { ...first.content, colors, sizes, fonts, pages: read.map(({ id, name }) => ({ id, name })), page: first.id, others: Object.fromEntries(rest.map((p) => [p.id, p.content])) }
   const store = createStore<BoardState>(() => ({
     ...initial, selection: [], camera: { x: -400, y: -300, z: 1 }, viewport: { w: 0, h: 0 },
     tool: 'select', editing: null, textRange: null, expanded: null, snapObjects: true, snapGrid: false, guides: [], marquee: null, pen: null, penCurved: false,
-    style: { fill: 'none', stroke: '#2f5bea', strokeWidth: 2, dash: 'solid', opacity: 1 }, canUndo: false, canRedo: false
+    style: { fill: 'none', stroke: '#2f5bea', strokeWidth: 2, dash: 'solid', opacity: 1 }, canUndo: false, canRedo: false, readOnly: false
   }))
   const { getState: get, setState: write } = store
-  let past: Snap[] = []
-  let future: Snap[] = []
+  let past: Step[] = []
+  let future: Step[] = []
+  /** What others changed, oldest first, as far back as a step still needs it. `forgotten` counts those before. */
+  let foreign: Delta[] = [], forgotten = 0
+  /** The states around the latest of those, to which the next can be added while no step was made in between. */
+  let latestForeign: { from: Snap; to: Snap } | null = null
   let lastKey = '', lastAt = 0
   let saved: Snap = initial
   /** Folders made for copies, looked up when elements naming them arrive on the board. */
   const minted = new Map<string, Group>()
   /** History as it was before the latest step, so a gesture that changes nothing costs neither undo nor redo. */
-  let before: { snap: Snap; past: Snap[]; future: Snap[] } | null = null
+  let before: { step: Step; past: Step[]; future: Step[] } | null = null
   let gesture: 'none' | 'live' | 'cancelled' = 'none'
+  /** While a pointer holds something, and when a gesture last took a step. Changes of others wait for its end. */
+  let holding = false, steppedAt = 0
   /** What the steps of the running gesture start over from: the board before it, or after the last command during it. */
   let base: Snap | null = null
   /** Works out steps from there, and the latest one that was worked out with a part of the board. */
@@ -164,8 +177,28 @@ export function createBoard(text: string) {
   const snapshot = (): Snap => { const { elements, groups, background, colors, sizes, fonts, pages, page, others } = get(); return { elements, groups, background, colors, sizes, fonts, pages, page, others } }
   const sameContent = (a?: PageContent, b?: PageContent) => a === b || (!!a && !!b && a.background === b.background && sameList(a.elements, b.elements) && sameList(a.groups, b.groups))
   /** Which page is open is no change. */
-  const isCurrent = (s?: Snap) => !!s && s.colors === get().colors && s.sizes === get().sizes && s.fonts === get().fonts && sameList(s.pages, get().pages) && s.pages.every((p) => sameContent(contentOf(s, p.id), contentOf(get(), p.id)))
-  const flags = () => ({ canUndo: past.length > 1 || (past.length === 1 && !isCurrent(past[0])), canRedo: future.length > 0 })
+  const isCurrent = (s?: Snap) => !!s && same(s, get())
+  const stepHere = (): Step => ({ snap: snapshot(), at: forgotten + foreign.length })
+  /** A step with everything that others changed since. */
+  function fresh(s: Step): Snap {
+    const now = forgotten + foreign.length
+    if (s.at < now) {
+      for (const d of foreign.slice(s.at - forgotten)) s.snap = withDelta(s.snap, d)
+      s.snap = sharing(s.snap, snapshot())
+      s.at = now
+      s.mixed = true
+    }
+    return s.snap
+  }
+  const isHere = (s?: Step) => !!s && isCurrent(fresh(s))
+  /** What a step shows. With changes of others in it, auto layout has to look at it again. */
+  function readied(step: Step): Snap {
+    const s = fresh(step)
+    if (!step.mixed) return s
+    const pages = inOrder(s.pages.map((p) => ({ id: p.id, ...plainContent(contentOf(s, p.id)!) })), s), all = Object.fromEntries(pages.map((p) => [p.id, p.content])), { [s.page]: open, ...others } = all
+    return sharing({ ...s, ...open, others }, snapshot())
+  }
+  const flags = () => ({ canUndo: past.length > 1 || (past.length === 1 && !isHere(past[0])), canRedo: future.length > 0 })
   /** Selection and editing state limited to elements that still exist. */
   const pruned = (els: El[]): Partial<BoardState> => {
     const { selection, editing, expanded } = get()
@@ -177,6 +210,15 @@ export function createBoard(text: string) {
       selection: selection.every((id) => ids.has(id)) ? selection : selection.filter((id) => ids.has(id)),
       editing: edits ? editing : null, expanded: expanded && ids.has(expanded) ? expanded : null
     }
+  }
+  /** Whether two states hold the same. */
+  const same = (a: Snap, b: Snap) => a.colors === b.colors && a.sizes === b.sizes && a.fonts === b.fonts && sameList(a.pages, b.pages) && a.pages.every((p) => sameContent(contentOf(a, p.id), contentOf(b, p.id)))
+  /** What is selected in a text while someone else writes in it as well. */
+  function keptRange(was: El[], now: El[]): Partial<BoardState> {
+    const { textRange: r } = get(), text = (els: El[]) => { const e = r && els.find((x) => x.id === r.id); return e && 'text' in e ? e.text : null }, a = text(was), b = text(now)
+    if (!r || a === null || b === null || a === b) return {}
+    const s = splice(a, b)
+    return { textRange: { id: r.id, from: movedBy(r.from, s), to: movedBy(r.to, s), moved: true } }
   }
   /** Opens another page of what is given, where it was last looked at. */
   function turn(s: Snap) {
@@ -280,20 +322,28 @@ export function createBoard(text: string) {
   }
   /** For view state. A new selection ends the running merged step. */
   function set(p: Partial<BoardState>) {
+    if (get().readOnly) {
+      const { background: _background, pen: _pen, ...view } = p
+      p = view
+      if (p.tool && p.tool !== 'hand') p = { ...p, tool: 'select' }
+      if (p.editing && p.editing.mode !== 'interact') p = { ...p, editing: null }
+    }
     write(p)
     if (p.selection) lastKey = ''
     if (p.background !== undefined) write(flags())
   }
 
   function record() {
-    before = { snap: snapshot(), past, future }
+    before = { step: stepHere(), past, future }
     // A step that changed nothing is reused, otherwise its undo would do nothing.
-    if (!isCurrent(past.at(-1))) past = [...past, before.snap].slice(-HISTORY)
+    if (!isHere(past.at(-1))) past = [...past, before.step].slice(-HISTORY)
     future = []
     lastKey = ''
   }
   /** Records an undo step for a gesture that is about to start. */
   function mark() {
+    if (get().readOnly) return
+    steppedAt = Date.now()
     record()
     gesture = 'live'
     base = snapshot()
@@ -301,18 +351,19 @@ export function createBoard(text: string) {
   }
   /** Ends a gesture, dropping its undo step if nothing changed. */
   function settle() {
+    const start = before && fresh(before.step)
     // What stays is worked out on the whole board, so it does not depend on what the steps left out.
     if (latest && latest.from === base && latest.shown === get().elements) setLayers(wholeStep(latest.elements, latest.held))
     // Frames are drawn starting from an empty box, so what they surround is only known at the end.
     const { elements: els, groups } = get(), last = els.at(-1)
-    if (before && last?.type === 'frame' && !last.groupId && !before.snap.elements.some((e) => e.id === last.id)) setLayers(tidy(insertFrame(els.slice(0, -1), groups, last), groups))
-    if (before && isLinked(get())) {
+    if (start && last?.type === 'frame' && !last.groupId && !start.elements.some((e) => e.id === last.id)) setLayers(tidy(insertFrame(els.slice(0, -1), groups, last), groups))
+    if (start && isLinked(get())) {
       // What was drawn joins the frame it is on, and what was dragged goes to the place kept for it.
-      const old = new Set(before.snap.elements.map((e) => e.id)), movers = new Set(get().elements.flatMap((e) => (old.has(e.id) || e.frameId ? [] : [e.id])))
-      setLayers(followed(get(), get(), { known: minted, movers, reuse: before.snap.elements }))
+      const old = new Set(start.elements.map((e) => e.id)), movers = new Set(get().elements.flatMap((e) => (old.has(e.id) || e.frameId ? [] : [e.id])))
+      setLayers(followed(get(), get(), { known: minted, movers, reuse: start.elements }))
     }
-    if (before && get().pages.length > 1) spread(settledOn(before.snap, snapshot(), [], true))
-    if (before && isCurrent(before.snap)) ({ past, future } = before)
+    if (start && get().pages.length > 1) spread(settledOn(start, snapshot(), [], true))
+    if (before && isCurrent(start!)) ({ past, future } = before)
     before = base = steps = latest = null
     gesture = 'none'
     lastKey = ''
@@ -326,7 +377,7 @@ export function createBoard(text: string) {
   /** Abandons the running gesture and ignores the rest of its movement until it settles. */
   function cancel() {
     if (gesture !== 'live' || !before) return
-    const { snap } = before
+    const snap = fresh(before.step)
     ;({ past, future } = before)
     before = base = steps = latest = null
     gesture = 'cancelled'
@@ -351,7 +402,8 @@ export function createBoard(text: string) {
   }
   /** A step of a gesture. `held` are the elements that follow the pointer. */
   const update = (fn: (els: El[]) => El[], held?: ReadonlySet<string>) => {
-    if (gesture === 'cancelled') return
+    if (gesture === 'cancelled' || get().readOnly) return
+    steppedAt = Date.now()
     latest = null
     const elements = fn(get().elements)
     setLayers(smallStep(elements, held) ?? wholeStep(elements, held))
@@ -363,6 +415,7 @@ export function createBoard(text: string) {
   const commitLayers = (elements: El[], groups: Group[], key = '', more: Partial<Vars> = {}) => commitBoard({ ...snapshot(), elements, groups, ...more }, key)
   /** `dirty` are the pages with other content than now. */
   function commitBoard(raw: Snap, key = '', dirty = [raw.page]) {
+    if (get().readOnly) return
     const cur = get(), next = settledOn(snapshot(), raw, dirty)
     // Passing the very same arrays still records a step: that is how changes outside the layers, like the background, are made undoable.
     if ((raw.elements !== cur.elements || raw.groups !== cur.groups || raw.others !== cur.others) && raw.pages === cur.pages && isCurrent(next)) return
@@ -392,6 +445,8 @@ export function createBoard(text: string) {
   const viewBox = (): Box => { const { camera: c, viewport: v } = get(); return { x: c.x, y: c.y, w: v.w / c.z, h: v.h / c.z } }
 
   function select(ids: string[]) {
+    // What could not be added cannot be selected either.
+    if (get().readOnly) { const here = new Set(get().elements.map((e) => e.id)); ids = ids.filter((id) => here.has(id)) }
     set({ selection: [...new Set(ids)] })
   }
   /** Adds everything in the outermost folders the ids belong to. Locked members stay out; hidden ones still belong to the group. */
@@ -433,7 +488,7 @@ export function createBoard(text: string) {
     select(all.map((e) => e.id))
     return true
   }
-  function squash(to: Snap | undefined) {
+  function squash(to: Step | undefined) {
     const i = to ? past.lastIndexOf(to) : -1
     if (i < 0 || i === past.length - 1) return
     past = past.slice(0, i + 1)
@@ -563,6 +618,8 @@ export function createBoard(text: string) {
 
   /** Changes named colours, sizes or fonts, and with them everything that uses them. `live` is for the steps of a drag, where other pages wait for its end. */
   function setVars(elements: El[], more: Partial<Vars>, key: string, live: boolean) {
+    if (get().readOnly) return
+    steppedAt = Date.now()
     const cur = snapshot(), raw = { ...cur, elements, ...more }
     if (!live) return commitLayers(elements, cur.groups, key, more)
     if (gesture !== 'live') { const next = settledOn(cur, raw, []); write(more); spread(next); return write(flags()) }
@@ -583,27 +640,28 @@ export function createBoard(text: string) {
     /** During a gesture this abandons the gesture instead. */
     undo() {
       if (gesture === 'live') return cancel()
-      const { pen } = get()
+      const { pen, readOnly } = get()
+      if (readOnly) return
       // While drawing with the pen, the latest thing done is the last point.
       if (pen) return set({ pen: pen.points.length > 1 ? { ...pen, points: pen.points.slice(0, -1) } : null })
-      while (isCurrent(past.at(-1))) past = past.slice(0, -1)
+      while (isHere(past.at(-1))) past = past.slice(0, -1)
       const s = past.at(-1)
       if (!s) return write(flags())
       past = past.slice(0, -1)
-      future = [...future, snapshot()]
+      future = [...future, stepHere()]
       before = null; lastKey = ''
-      apply(s)
+      apply(readied(s))
     },
     redo() {
       const s = future.at(-1)
-      if (!s || gesture === 'live') return
+      if (!s || gesture === 'live' || get().readOnly) return
       future = future.slice(0, -1)
-      past = [...past, snapshot()]
+      past = [...past, stepHere()]
       before = null; lastKey = ''
-      apply(s)
+      apply(readied(s))
     },
     /** The latest step in the history, to `squash` everything after it into it. */
-    point: (): Snap | undefined => past.at(-1),
+    point: (): Step | undefined => past.at(-1),
     squash,
     /** Changes the named colours, and with them everything that uses them. What used one that is gone keeps its look. `live` is for the steps of a drag. */
     setColors(colors: BoardColor[], { key = '', live = false } = {}) {
@@ -736,14 +794,14 @@ export function createBoard(text: string) {
     /** Drops the redo steps, after undoing something that should leave no trace. */
     forgetRedo() { future = []; write(flags()) },
     /** Puts back what a gesture that is given up started from, with the folders of that time. */
-    putBack(elements: El[]) { write({ elements, groups: base && isLinked(base) ? base.groups : get().groups }) },
+    putBack(elements: El[]) { if (!get().readOnly) write({ elements, groups: base && isLinked(base) ? base.groups : get().groups }) },
     /** What the board would hold with other elements. */
     trial: (elements: El[]) => tidy(elements, get().groups).elements,
     /** Every visible, unlocked element, with complete groups. */
     selectAll() { select(expandGroups(get().elements.filter((e) => !e.locked && !e.hidden).map((e) => e.id))) },
     remove() {
       const gone = withContents(get().elements, editable())
-      if (!gone.size) return
+      if (!gone.size || get().readOnly) return
       commit((els) => els.filter((e) => !gone.has(e.id)))
       set({ selection: [], editing: null })
     },
@@ -1068,6 +1126,42 @@ export function createBoard(text: string) {
     },
     isDirty: () => !isCurrent(saved),
     snapshot,
+    /** Whether what others change has to wait, because something is being dragged. `hold` says so for a pointer that rests. */
+    busy: () => holding || (gesture === 'live' && Date.now() - steppedAt < 400),
+    hold(on: boolean) { holding = on },
+    /**
+     * Takes in what others changed between two states of the board. That is no undo step, and nothing follows from it here: they
+     * have worked that out. Returns `to` with the objects that the board has now, to compare later changes with.
+     */
+    applyRemote(from: Snap, to: Snap): Snap {
+      const d = difference(from, to), was = snapshot()
+      if (!d) return sharing(to, was)
+      const next = sharing(same(was, from) ? (contentOf(to, was.page) ? turnedTo(to, was.page) : withDelta(was, d)) : withDelta(was, d), was), agreed = sharing(to, next)
+      const all = [...past, ...future, ...(before ? [before.step, ...before.past, ...before.future] : [])], now = forgotten + foreign.length
+      if (latestForeign && foreign.length && same(latestForeign.to, from) && !all.some((s) => s.at === now)) {
+        const both = difference(latestForeign.from, to)
+        foreign = [...foreign.slice(0, -1), ...(both ? [both] : [])]
+        latestForeign = both && { from: latestForeign.from, to: agreed }
+      } else {
+        foreign = [...foreign, d]
+        latestForeign = { from, to: agreed }
+      }
+      const oldest = all.reduce((n, s) => Math.min(n, s.at), forgotten + foreign.length)
+      foreign = foreign.slice(oldest - forgotten)
+      forgotten = oldest
+      steps = latest = null
+      if (next.page !== was.page) { cameras.delete(was.page); turn(next) }
+      else write({ ...next, ...pruned(next.elements), ...keptRange(was.elements, next.elements) })
+      if (base) base = snapshot()
+      write(flags())
+      return agreed
+    },
+    /** Nothing changes the board from here on, or it can be changed again. What was being dragged goes back. */
+    setReadOnly(on: boolean) {
+      if (on === get().readOnly) return
+      if (on) { if (holding) cancel(); settle(); holding = false; set({ editing: null, pen: null, tool: 'select' }) }
+      write({ readOnly: on })
+    },
     /** Later edits start a new step, so undo can return to exactly what was saved. */
     markSaved: (s: Snap) => { saved = s; lastKey = ''; write({}) },
     label: elementLabel

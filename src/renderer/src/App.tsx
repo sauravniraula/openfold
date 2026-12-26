@@ -2,6 +2,7 @@ import { Check, ChevronDown, Download, FolderOpen, Layers, Monitor, Moon, PanelL
 import { Component, useEffect, useLayoutEffect, useRef, useState, type DragEvent, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react'
 import { create } from 'zustand'
 import { APP_NAME, kindFromName, type DocKind, type ExportFormat, type McpStatus, type MenuCommand } from '../../shared/api'
+import { canEdit, type SyncStatus } from '../../shared/cloud'
 import { CanvasView } from './canvas/CanvasView'
 import { DocumentEditor, editorHistory } from './components/DocumentEditor'
 import { Mark } from './components/Art'
@@ -10,8 +11,11 @@ import { McpApproval } from './components/McpApproval'
 import { McpButton } from './components/McpButton'
 import { McpSettings } from './components/McpSettings'
 import { PanelEdge } from './components/PanelEdge'
+import { Presence } from './components/Presence'
 import { RecentFiles } from './components/RecentFiles'
 import { StartTiles } from './components/StartTiles'
+import { Sync } from './components/Sync'
+import { SyncButton } from './components/SyncButton'
 import { Tooltip } from './components/Tooltip'
 import { Workspace } from './components/Workspace'
 import { activate, activeDoc, closeAll, closeDoc, exportDoc, setAutoSave, openDialog, openDropped, openFile, openRecent, saveDoc, setText, toast as notify, useDocs, type Doc } from './lib/docs'
@@ -28,6 +32,8 @@ const KINDS: [kind: DocKind, title: string, text: string, shortcut: string][] = 
 
 /** Whether the MCP settings are open, and what the server last said about itself. */
 const useMcp = create<{ open: boolean; status: McpStatus | null }>(() => ({ open: false, status: null }))
+/** The same for the sync with the cloud, which only the desktop app has. */
+const useSync = create<{ open: boolean; status: SyncStatus | null }>(() => ({ open: false, status: null }))
 
 /** Menu undo goes to the focused editor or input; otherwise to the active board. */
 function history(cmd: 'undo' | 'redo') {
@@ -85,10 +91,13 @@ function switchTab(e: globalThis.KeyboardEvent) {
   if (next !== i) goTo(docs[next]?.id)
 }
 
-type Item = [label: string, run: () => void, shortcut?: string, icon?: ReactNode, checked?: boolean]
+export type Item = [label: string, run: () => void, shortcut?: string, icon?: ReactNode, checked?: boolean, note?: string]
 
-/** A null item draws a line. `items` is read when the menu opens, because the board selection changes without rendering the shell. */
-function Menu({ label, icon: Icon, items, disabled, wide }: { label: string; icon: typeof Plus; items: () => (Item | null)[]; disabled?: boolean; wide?: boolean }) {
+/**
+ * A null item draws a line. `items` is read when the menu opens, because the board selection changes without rendering the
+ * shell. `text` is shown instead of an icon.
+ */
+export function Menu({ label, icon: Icon, text, items, disabled, wide }: { label: string; icon?: typeof Plus; text?: string; items: () => (Item | null)[]; disabled?: boolean; wide?: boolean }) {
   const [open, setOpen] = useState<'first' | 'last' | 'pointer' | null>(null)
   const ref = useRef<HTMLDivElement>(null)
   const list = useRef<HTMLDivElement>(null)
@@ -138,16 +147,16 @@ function Menu({ label, icon: Icon, items, disabled, wide }: { label: string; ico
       <button
         aria-label={label} title={label} aria-haspopup="menu" aria-expanded={!!open} aria-disabled={disabled}
         onMouseDown={(e) => e.preventDefault()} onClick={(e) => (open ? close() : show(e.detail ? 'pointer' : 'first'))}
-        className={wide ? 'button' : undefined}
-      ><Icon size={wide ? 15 : 16} />{wide && <>{label}<ChevronDown className="caret" size={13} /></>}</button>
+        className={wide ? 'button' : text ? 'menu-text' : undefined}
+      >{Icon && <Icon size={wide ? 15 : 16} />}{text ? <span>{text}</span> : wide && label}{(wide || text) && <ChevronDown className="caret" size={13} />}</button>
       {open && (
         <div role="menu" className={end ? 'end' : ''} aria-label={label} tabIndex={-1} ref={list}>
           {items().map((item, i) => {
             if (!item) return <hr key={i} />
-            const [text, fn, shortcut, icon, checked] = item
+            const [text, fn, shortcut, icon, checked, note] = item
             return (
-              <button key={text} role={checked === undefined ? 'menuitem' : 'menuitemradio'} aria-checked={checked} tabIndex={-1} onPointerMove={(e) => e.currentTarget.focus()} onClick={() => { close(); fn() }}>
-                {icon}{text}{shortcut && <kbd aria-hidden="true">{keys(shortcut)}</kbd>}{checked && <Check className="check" size={15} />}
+              <button key={i} role={checked === undefined ? 'menuitem' : 'menuitemradio'} aria-checked={checked} tabIndex={-1} onPointerMove={(e) => e.currentTarget.focus()} onClick={() => { close(); fn() }}>
+                {icon}{note ? <span className="name">{text}</span> : text}{shortcut && <kbd aria-hidden="true">{keys(shortcut)}</kbd>}{note && <span className="note">{note}</span>}{checked && <Check className="check" size={15} />}
               </button>
             )
           })}
@@ -157,10 +166,12 @@ function Menu({ label, icon: Icon, items, disabled, wide }: { label: string; ico
   )
 }
 
+/** Browsers keep the keys for new documents to themselves, so on the web nothing promises them. */
+const newKey = (k: string) => (window.api.web ? undefined : k)
 const newItems = (): (Item | null)[] => [
-  ['New canvas', () => run('new-canvas'), 'N', <KindIcon kind="canvas" size={15} />],
-  ['New Markdown document', () => run('new-markdown'), 'Shift+M', <KindIcon kind="markdown" size={15} />],
-  ['New HTML document', () => run('new-html'), 'Shift+H', <KindIcon kind="html" size={15} />],
+  ['New canvas', () => run('new-canvas'), newKey('N'), <KindIcon kind="canvas" size={15} />],
+  ['New Markdown document', () => run('new-markdown'), newKey('Shift+M'), <KindIcon kind="markdown" size={15} />],
+  ['New HTML document', () => run('new-html'), newKey('Shift+H'), <KindIcon kind="html" size={15} />],
   null,
   ['Open…', () => void openDialog(), 'O', <FolderOpen size={15} />]
 ]
@@ -271,7 +282,18 @@ function Sidebar({ children }: { children?: ReactNode }) {
   )
 }
 
-function Shell() {
+/** What only the web version has. It is handed in, so that none of it is in the desktop app. */
+export interface Cloud {
+  /** The workspaces and the account, first in the top bar. */
+  menu: ReactNode
+  /** The button that makes a link to the open document. */
+  share: (path: string | null) => ReactNode
+  openShare: (path: string) => void
+  /** Opens the people of the workspace. Only for those who may invite someone. */
+  invite?: () => void
+}
+
+function Shell({ cloud }: { cloud: Cloud | null }) {
   const { docs, active, toast, busy } = useDocs()
   const message = busy ?? toast?.text
   const toasts = useRef<HTMLDivElement>(null)
@@ -293,7 +315,9 @@ function Shell() {
     return () => ro.disconnect()
   }, [message, active])
   const shown = useTheme((s) => s.shown)
-  const mcp = useMcp()
+  const mcp = useMcp(), sync = useSync(), { web } = window.api
+  // Someone who only reads a workspace has nothing to make in it.
+  const makes = !web || canEdit(web.workspace.role)
   const recent = useRecent((s) => s.files)
   const collapsed = useWorkspace((s) => s.collapsed)
   const layers = usePanels((s) => visible(s).layers), properties = usePanels((s) => visible(s).properties)
@@ -323,7 +347,7 @@ function Shell() {
   }, [])
   return (
     <div
-      className="app" data-platform={mac ? 'mac' : 'other'}
+      className="app" data-platform={web ? 'web' : mac ? 'mac' : 'other'}
       onDragOver={(e) => e.preventDefault()}
       onDropCapture={(e) => {
         // Runs before the code editor, which would insert the file's text into the open document.
@@ -343,19 +367,23 @@ function Shell() {
       {/* Keys pressed here belong to the focused control, not to the board's single-key shortcuts.
           Tauri drags the window only from elements that carry the attribute themselves, so tabs and menus stay clickable. */}
       <nav className="tabs" aria-label="Documents" data-tauri-drag-region="" onKeyDown={(e) => { if (!e.metaKey && !e.ctrlKey) e.stopPropagation() }}>
+        {cloud?.menu}
         {fold('sidebar', !collapsed, PanelLeft, toggleSidebar)}
         {/* On the side it opens on, and always there, so that tabs stay where they are. */}
         {docs.length > 0 && fold('pages', layers, Layers, () => run('toggle-layers'), !board)}
         {docs.length > 0 && <Tabs docs={docs} active={active} />}
-        <Menu label="New document" icon={Plus} items={newItems} />
+        {makes && <Menu label="New document" icon={Plus} items={newItems} />}
         <div className="drag" data-tauri-drag-region="" />
+        <Presence />
         {board && fold('properties', properties, SlidersHorizontal, () => run('toggle-properties'))}
-        <McpButton state={!mcp.status?.enabled ? 'off' : mcp.status.error ? 'error' : 'on'} onOpen={() => run('mcp-settings')} />
+        {window.api.sync && <SyncButton status={sync.status} onOpen={() => useSync.setState({ open: true })} />}
+        {!web && <McpButton state={!mcp.status?.enabled ? 'off' : mcp.status.error ? 'error' : 'on'} onOpen={() => run('mcp-settings')} />}
         <Menu label="Theme" icon={shown === 'dark' ? Moon : Sun} items={themeItems} />
+        {active && makes && cloud?.share(docs.find((d) => d.id === active)?.path ?? null)}
         {active && <Menu label="Export" icon={Download} disabled={!!busy} items={exportItems} wide />}
       </nav>
       <div className="workbench">
-        <Sidebar><Workspace /></Sidebar>
+        <Sidebar><Workspace onShare={cloud?.openShare} onInvite={cloud?.invite} /></Sidebar>
         <main ref={area}>
           {docs.map((d) => (
             <section key={d.id} data-doc={d.id} id={`panel-${d.id}`} role="tabpanel" aria-labelledby={`tab-${d.id}`} hidden={d.id !== active}>
@@ -366,8 +394,8 @@ function Shell() {
           ))}
           {!docs.length && (
             <div className="home">
-              <h1><Mark size={24} />What are you making?</h1>
-              <StartTiles kinds={KINDS.map(([kind, title, text, shortcut]) => [kind, title, text, keys(shortcut)])} onPick={(kind) => run(`new-${kind}`)} />
+              <h1><Mark size={24} />{makes ? 'What are you making?' : web!.workspace.name}</h1>
+              {makes && <StartTiles kinds={KINDS.map(([kind, title, text, shortcut]) => [kind, title, text, web ? '' : keys(shortcut)])} onPick={(kind) => run(`new-${kind}`)} />}
               <RecentFiles files={recent} onOpen={(path) => void openRecent(path)}>
                 <button className="button open" onClick={() => void openDialog()}><FolderOpen size={15} /> Open a file</button>
               </RecentFiles>
@@ -376,7 +404,8 @@ function Shell() {
         </main>
       </div>
       {mcp.open && <McpSettings onClose={() => useMcp.setState({ open: false })} />}
-      <McpApproval />
+      {sync.open && <Sync status={sync.status} onStatus={(status) => useSync.setState({ status })} onClose={() => useSync.setState({ open: false })} />}
+      {!web && <McpApproval />}
       <Tooltip />
       {/* Always present, so screen readers announce messages as they appear. */}
       <div className="toasts" role="status" ref={toasts}>
@@ -392,17 +421,25 @@ function Shell() {
 }
 
 /** Commands and the close prompt are wired outside the boundary, so saving works even if the shell fails to draw. */
-export function App() {
+export function App({ cloud }: { cloud: Cloud | null }) {
   useEffect(() => {
     const off = [window.api.onCommand(run), window.api.onOpenFile(openFile), window.api.onCloseRequest(() => void closeAll())]
-    off.push(window.api.onMcpStatus((status) => useMcp.setState({ status })))
+    const { sync, web } = window.api
+    if (!web) {
+      off.push(window.api.onMcpStatus((status) => useMcp.setState({ status })))
+      window.api.mcpStatus().then((status) => useMcp.setState({ status }), () => {})
+    }
+    if (sync) {
+      off.push(sync.onStatus((status) => useSync.setState({ status })))
+      sync.status().then((status) => useSync.setState({ status }), () => {})
+    }
     void loadRecent()
-    window.api.mcpStatus().then((status) => useMcp.setState({ status }), () => {})
     void window.api.ready().then((files) => files.forEach(openFile))
-    window.addEventListener('keydown', switchTab, true)
+    // In a browser these keys belong to the browser's own tabs.
+    if (!web) window.addEventListener('keydown', switchTab, true)
     return () => { off.forEach((f) => f()); window.removeEventListener('keydown', switchTab, true) }
   }, [])
   const title = useDocs((s) => s.docs.find((d) => d.id === s.active)?.name ?? APP_NAME)
   useEffect(() => { document.title = title }, [title])
-  return <Boundary what="The window"><Shell /></Boundary>
+  return <Boundary what="The window"><Shell cloud={cloud} /></Boundary>
 }

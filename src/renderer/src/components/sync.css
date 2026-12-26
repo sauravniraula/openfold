@@ -1,0 +1,20 @@
+/* Sync with the cloud. The button, the dialog and its lists use the shared styles in app.css. Reference: design/sync.html */
+
+/* Two more shapes for the mark of a state: half full while something is going on, struck through without a connection. */
+.status-mark[data-state='busy'] { background: linear-gradient(to right, currentColor 50%, transparent 50%); }
+.status-mark[data-state='offline'] { width: 10px; height: 10px; background: linear-gradient(to bottom right, transparent 42%, currentColor 42% 58%, transparent 58%); }
+/* The triangle of a problem, in the colour of caution: both versions are safe. */
+.status-mark[data-state='look'] { width: 11px; height: 10px; border: 0; border-radius: 0; background: var(--warn); clip-path: polygon(50% 0, 100% 100%, 0 100%); }
+.mcp-button:is([data-state='busy'], [data-state='offline'], [data-state='look']) { color: var(--ink); }
+
+/* The code that is compared with the one in the browser. */
+.dialog-body .device-code, .device-code { margin: 16px 0; padding: 14px 8px; border-radius: 10px; background: var(--soft); color: var(--ink); font: 600 26px/1.2 var(--font-code); letter-spacing: 0.06em; text-align: center; max-width: none; }
+.sync-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.dialog .setting + .setting { margin-top: 14px; padding-top: 14px; border-top: 1px solid var(--line); }
+.part-head + p + .setting { margin-top: 16px; }
+.setting p { overflow-wrap: anywhere; }
+.setting .looking-only { display: block; }
+.app-list + p { margin-top: 12px; }
+p + .app-list { margin-top: 4px; }
+/* Does not take anything away, so it does not turn red. */
+.quiet.plain:hover { background: var(--soft); color: var(--ink); }

@@ -1,0 +1,19 @@
+{
+  "version": 1,
+  "include": [
+    "/app",
+    "/w/*",
+    "/s/*",
+    "/invite/*",
+    "/device",
+    "/sign-in",
+    "/sign-up",
+    "/signed-in",
+    "/reset",
+    "/api/*",
+    "/assets/*",
+    "/preview/*",
+    "/shared/*"
+  ],
+  "exclude": []
+}
