@@ -1142,7 +1142,7 @@ export const CanvasView = memo(function CanvasView({ board, active }: { board: B
         onDrop={(e) => { e.preventDefault(); e.stopPropagation(); void dropFiles(board, [...e.dataTransfer.files], e) }}
       >
         <canvas ref={dots} className="dots" aria-hidden />
-        <div ref={world} className="world">{layer}</div>
+        <div className="scene"><div ref={world} className="world">{layer}</div></div>
         <Overlay board={board} near={near} />
         <ToolPanel board={board} />
         <ZoomPanel board={board} />
