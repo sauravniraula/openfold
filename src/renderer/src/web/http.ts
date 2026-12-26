@@ -1,4 +1,5 @@
 import type { CloudError, CloudFile, ErrorCode } from '../../../shared/cloud'
+import { fetchPatiently } from '../lib/patient'
 
 /** Requests to `/api/v1` of the server the page came from. */
 
@@ -25,7 +26,9 @@ async function failure(res: Response): Promise<CloudFailure> {
 
 async function request(path: string, init?: RequestInit): Promise<Response> {
   let res: Response
-  try { res = await fetch(`/api/v1${path}`, { credentials: 'same-origin', ...init }) } catch { throw new CloudFailure('unavailable', OFFLINE) }
+  // Only what reads is asked for again: what changes something could happen twice.
+  const ask = init?.method && init.method !== 'GET' ? fetch : fetchPatiently
+  try { res = await ask(`/api/v1${path}`, { credentials: 'same-origin', ...init }) } catch { throw new CloudFailure('unavailable', OFFLINE) }
   if (res.ok) return res
   const e = await failure(res)
   if (e.code === 'signed-out') window.dispatchEvent(new Event('openpleat:signed-out'))

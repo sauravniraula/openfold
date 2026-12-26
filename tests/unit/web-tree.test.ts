@@ -118,11 +118,11 @@ describe('keeping it current', () => {
     expect(heard).not.toHaveBeenCalled()
   })
 
-  it('looks every five seconds while it can be seen, and at once on focus', async () => {
+  it('looks every fifteen seconds while it can be seen, and at once on focus', async () => {
     const tree = await start(), heard = vi.fn()
     tree.onChange(heard)
     answer([file('n', 'n.md', null, 2)], 2)
-    await vi.advanceTimersByTimeAsync(5000)
+    await vi.advanceTimersByTimeAsync(15_000)
     expect(asked.at(-1)).toMatch(/since=1$/)
     expect(heard).toHaveBeenCalledWith({ dirs: ['/Acme'], files: [] })
     window.dispatchEvent(new Event('focus'))
@@ -141,16 +141,16 @@ describe('keeping it current', () => {
   })
 
   it('waits longer after each failure, and recovers', async () => {
-    expect([0, 1, 2, 3, 4, 9].map(pause)).toEqual([5000, 10_000, 20_000, 40_000, 60_000, 60_000])
+    expect([0, 1, 2, 3, 4, 9].map(pause)).toEqual([15_000, 30_000, 60_000, 60_000, 60_000, 60_000])
     await start()
     pages.push(new Error('offline'), new Error('offline'))
-    await vi.advanceTimersByTimeAsync(5000)
-    await vi.advanceTimersByTimeAsync(9999)
+    await vi.advanceTimersByTimeAsync(15_000)
+    await vi.advanceTimersByTimeAsync(29_999)
     expect(asked.length).toBe(2)
     await vi.advanceTimersByTimeAsync(1)
     expect(asked.length).toBe(3)
-    await vi.advanceTimersByTimeAsync(20_000)
-    await vi.advanceTimersByTimeAsync(5000)
+    await vi.advanceTimersByTimeAsync(60_000)
+    await vi.advanceTimersByTimeAsync(15_000)
     expect(asked.length).toBe(5)
   })
 

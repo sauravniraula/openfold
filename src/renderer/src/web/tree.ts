@@ -102,7 +102,8 @@ export class Files {
 
 export const entryOf = (f: CloudFile, path: string): Entry => ({ path, name: f.name, kind: f.kind })
 
-const EVERY = 5000, SLOWEST = 60_000
+/** A tab that is open all day asks 240 times an hour. The free plan of Workers has 100,000 requests a day for everyone together. */
+const EVERY = 15_000, SLOWEST = 60_000
 /** Time until the next look after this many failures in a row. */
 export const pause = (failures: number) => Math.min(SLOWEST, EVERY * 2 ** failures)
 

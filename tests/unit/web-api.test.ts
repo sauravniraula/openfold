@@ -97,6 +97,20 @@ describe('requests', () => {
     expect(e).toBeInstanceOf(CloudFailure)
     expect(e).toMatchObject({ code: 'unavailable', message: expect.stringContaining('internet connection') })
   })
+  it('asks again for what it reads when no answer comes, and never does a change twice', async () => {
+    vi.useFakeTimers()
+    try {
+      let asked = 0
+      vi.stubGlobal('fetch', (_: string, init?: RequestInit) => (asked++ ? Promise.resolve(Response.json(asked)) : new Promise((_done, failed) => init?.signal?.addEventListener('abort', () => failed(init.signal!.reason)))))
+      const read = call('/x')
+      await vi.advanceTimersByTimeAsync(10_000)
+      expect(await read).toBe(2)
+      asked = 0
+      void call('/x', { method: 'POST' })
+      await vi.advanceTimersByTimeAsync(60_000)
+      expect(asked).toBe(1)
+    } finally { vi.useRealTimers() }
+  })
 })
 
 describe('files of the workspace', () => {

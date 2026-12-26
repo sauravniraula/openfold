@@ -13,6 +13,7 @@ import { HtmlPreview, MarkdownPreview } from '../components/DocumentEditor'
 import { KindIcon } from '../components/icons'
 import { loadFonts } from '../lib/fonts'
 import { openLinksOutside } from '../lib/links'
+import { fetchPatiently } from '../lib/patient'
 import { setTheme, startTheme, useTheme } from '../lib/theme'
 import { exporter } from './export'
 import { Page } from './pages'
@@ -33,7 +34,7 @@ function openShared(token: string) {
 
   /** Null when nothing changed since `known`. Never sends cookies: who the visitor is makes no difference. */
   async function ask(path: string, known = ''): Promise<Response | null> {
-    const res = await fetch(`/api/v1/shared/${token}${path}`, { credentials: 'omit', cache: 'no-store', referrerPolicy: 'no-referrer', headers: known ? { 'if-none-match': `"${known}"` } : {} })
+    const res = await fetchPatiently(`/api/v1/shared/${token}${path}`, { credentials: 'omit', cache: 'no-store', referrerPolicy: 'no-referrer', headers: known ? { 'if-none-match': `"${known}"` } : {} })
       .catch(() => { throw new Error('The server can’t be reached. Check your internet connection and try again.') })
     if (res.ok) return res
     if (res.status === 304) return null
@@ -143,6 +144,8 @@ function lookAround(el: HTMLElement, board: Board): () => void {
   const pinch = (e: Event) => { if (held.size) { e.preventDefault(); e.stopPropagation() } }
   const drop = (e: Event) => { e.preventDefault(); e.stopPropagation() }
   const menu = (e: Event) => e.stopPropagation()
+  // More than two quick clicks go into groups in the app.
+  const click = (e: MouseEvent) => { if (e.detail > 2 && !own(e)) e.stopPropagation() }
 
   const key = (e: KeyboardEvent) => {
     const mod = e.metaKey || e.ctrlKey
@@ -159,7 +162,7 @@ function lookAround(el: HTMLElement, board: Board): () => void {
     e.preventDefault()
   }
 
-  const events: [string, (e: never) => void][] = [['pointerdown', down], ['pointermove', move], ['pointerup', up], ['pointercancel', up], ['lostpointercapture', up], ['dblclick', twice], ['gesturestart', pinch], ['gesturechange', pinch], ['gestureend', pinch], ['drop', drop], ['contextmenu', menu]]
+  const events: [string, (e: never) => void][] = [['pointerdown', down], ['pointermove', move], ['pointerup', up], ['pointercancel', up], ['lostpointercapture', up], ['dblclick', twice], ['click', click], ['gesturestart', pinch], ['gesturechange', pinch], ['gestureend', pinch], ['drop', drop], ['contextmenu', menu]]
   events.forEach(([name, fn]) => el.addEventListener(name, fn as EventListener, { capture: true, passive: false }))
   window.addEventListener('keydown', key, true)
   return () => {

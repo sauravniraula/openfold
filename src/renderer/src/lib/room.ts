@@ -11,6 +11,7 @@ import { contentOf, difference, withDelta, type Snap } from '../canvas/remote'
 import { createWire } from '../canvas/wire'
 import { waitFor, type Host, type LiveDoc, type Other } from './live'
 import { merged, type Splice } from './merge'
+import { fetchPatiently } from './patient'
 
 /**
  * The connection of one open document to its room, and what keeps the tab and the shared document the same. Everything
@@ -232,7 +233,7 @@ export function openRoom(at: LiveRoom, host: Host, opened: Snap | string, { tell
       throw [400, 403, 404, 413].includes(r.status) ? new Refused(why) : new Error(why)
     },
     async get(sha) {
-      const r = await fetch(`${at.blobs}/${sha}`, { credentials: 'same-origin' })
+      const r = await fetchPatiently(`${at.blobs}/${sha}`, { credentials: 'same-origin' })
       if (r.status === 404) return null
       if (!r.ok) throw new Error(`error ${r.status}`)
       return new Uint8Array(await r.arrayBuffer())
@@ -368,7 +369,7 @@ export function openRoom(at: LiveRoom, host: Host, opened: Snap | string, { tell
     if (!opened) void refused()
   }
   async function refused() {
-    const r = await fetch(at.blobs.replace(/blobs$/, 'content'), { method: 'HEAD', credentials: 'same-origin' }).catch(() => null)
+    const r = await fetchPatiently(at.blobs.replace(/blobs$/, 'content'), { method: 'HEAD', credentials: 'same-origin' }).catch(() => null)
     if (over || ws?.readyState === WebSocket.OPEN) return
     if (r?.status === 401) pause()
     else if (r?.status === 403) stop('forbidden', 'You no longer have access to this document.')
