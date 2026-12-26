@@ -319,17 +319,21 @@ class Socket {
   static server = new Y.Doc()
   static answers = true
   static turnsAway = false
+  /** What the server says before anything else. */
+  static first: RoomNote | null = null
   readyState = 0
   binaryType = ''
   onopen?: () => void
   onmessage?: (e: { data: ArrayBuffer | string }) => void
   onclose?: (e: { code: number; reason: string }) => void
   got: number[] = []
+  private mayEdit = true
   constructor(readonly url: string) {
     Socket.all.push(this)
     queueMicrotask(() => {
       if (Socket.turnsAway) return this.end(1006)
       this.readyState = 1
+      if (Socket.first) this.note(Socket.first)
       this.onopen?.()
       this.say((e) => { encoding.writeVarUint(e, MESSAGE.sync); writeSyncStep1(e, Socket.server) })
     })
@@ -337,13 +341,15 @@ class Socket {
   }
   say(write: (e: encoding.Encoder) => void) { const e = encoding.createEncoder(); write(e); this.give(encoding.toUint8Array(e)) }
   give(data: Uint8Array | string) { if (this.readyState === 1) this.onmessage?.({ data: typeof data === 'string' ? data : data.slice().buffer }) }
-  note(note: RoomNote) { this.give(new Uint8Array([MESSAGE.note, ...new TextEncoder().encode(JSON.stringify(note))])) }
+  note(note: RoomNote) { if (note.type === 'access') this.mayEdit = note.canEdit; this.give(new Uint8Array([MESSAGE.note, ...new TextEncoder().encode(JSON.stringify(note))])) }
   send(data: Uint8Array | string) {
     if (!Socket.answers) return
     if (typeof data === 'string') return this.give('pong')
     const d = decoding.createDecoder(data), type = decoding.readVarUint(d)
     this.got.push(type)
     if (type !== MESSAGE.sync) return
+    // Everything but a question is an edit, and one of a viewer is passed over.
+    if (!this.mayEdit && data[d.pos] !== 0) return
     const e = encoding.createEncoder()
     encoding.writeVarUint(e, MESSAGE.sync)
     readSyncMessage(d, e, Socket.server, this)
@@ -368,7 +374,7 @@ describe('the connection', () => {
     vi.useFakeTimers()
     vi.stubGlobal('WebSocket', Socket)
     vi.stubGlobal('fetch', vi.fn(async () => ({ status: 200, ok: true })))
-    Object.assign(Socket, { all: [], server: new Y.Doc(), answers: true, turnsAway: false })
+    Object.assign(Socket, { all: [], server: new Y.Doc(), answers: true, turnsAway: false, first: null })
     fillDoc(Socket.server, 'markdown', 'server text')
     text = 'server text'; said = []; others = []; calls = []; room = null
     told = { state: 'connecting', canEdit: true, unsent: false, people: [] }
@@ -478,6 +484,22 @@ describe('the connection', () => {
     expect(told.canEdit).toBe(false)
     last().note({ type: 'saved', version: 'v2' })
     expect(calls).toEqual(['version v2'])
+  })
+  it.each(['before it was ever connected', 'while it was offline'])('keeps what was typed %s as unsent when the person may only read by then', async (when) => {
+    if (when === 'while it was offline') { start(); await wait(); await wait(400); last().end(1006) } else start()
+    type('server text, mine')
+    expect(told.unsent).toBe(true)
+    Socket.first = { type: 'access', canEdit: false }
+    await wait(1000)
+    expect([told.state, told.canEdit, told.unsent, text, readText(Socket.server)]).toEqual(['live', false, true, 'server text, mine', 'server text'])
+    // Nor does it ask the server again and again whether it has it.
+    const asked = last().got.length
+    await wait(20_000)
+    expect(last().got.length - asked).toBeLessThan(3)
+    last().note({ type: 'access', canEdit: true })
+    last().say((e) => { encoding.writeVarUint(e, MESSAGE.sync); writeSyncStep1(e, Socket.server) })
+    type('server text, mine!'); await wait(1000)
+    expect([told.unsent, readText(Socket.server)]).toEqual([false, 'server text, mine!'])
   })
   it('knows who else is here and where they are, whatever they send', async () => {
     start(); await wait()

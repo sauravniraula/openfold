@@ -249,7 +249,13 @@ export function openRoom(at: LiveRoom, host: Host, opened: Snap | string, { tell
   const binding = board
     ? bindBoard(doc, board, pictures, () => { if (joined && !over) { pull(); push() } }, (text) => host.say(text, true), opened as Snap)
     : bindText(doc, host, opened as string)
-  const isPending = () => edit && binding.pending
+  /** Whether the tab has edits from before the person could no longer edit. They go nowhere now, so they stay unsent. */
+  let stranded = false
+  function allow(on: boolean) {
+    stranded = !on && (stranded || (edit && binding.pending))
+    edit = on
+  }
+  const isPending = () => (edit || stranded) && binding.pending
   const report = () => tell({ unsent: confirmed < edits || isPending() })
 
   const send = (data: Uint8Array) => { if (ws?.readyState === WebSocket.OPEN) ws.send(data as Uint8Array<ArrayBuffer>) }
@@ -270,7 +276,8 @@ export function openRoom(at: LiveRoom, host: Host, opened: Snap | string, { tell
     message(MESSAGE.sync, (e) => writeSyncStep1(e, doc))
   }
   function ask() {
-    if (!synced || asking || questions.length || confirmed >= edits) return
+    // What a viewer sends is not stored, so there is nothing to ask about until that changes.
+    if (!synced || !edit || asking || questions.length || confirmed >= edits) return
     asking = setTimeout(() => { asking = undefined; if (synced && confirmed < edits) question() }, 300)
   }
 
@@ -375,7 +382,7 @@ export function openRoom(at: LiveRoom, host: Host, opened: Snap | string, { tell
     clearTimeout(retry); clearTimeout(pushing)
     retry = pushing = undefined
     paused = true
-    edit = false
+    allow(false)
     tell({ state: 'signed-out', canEdit: false, people: [] })
     others([])
     host.say('You are signed out. Sign in again to go on with this document.', true)
@@ -383,7 +390,7 @@ export function openRoom(at: LiveRoom, host: Host, opened: Snap | string, { tell
   function resume() {
     if (!paused || over) return
     paused = false
-    edit = at.canEdit
+    allow(at.canEdit)
     tries = 0
     tell({ state: 'offline', canEdit: edit })
     connect()
@@ -393,7 +400,7 @@ export function openRoom(at: LiveRoom, host: Host, opened: Snap | string, { tell
     clearTimeout(retry); clearTimeout(pushing)
     report()
     over = true
-    edit = false
+    allow(false)
     const old = ws
     ws = null
     old?.close()
@@ -416,7 +423,7 @@ export function openRoom(at: LiveRoom, host: Host, opened: Snap | string, { tell
     if (type === MESSAGE.note) {
       const note = JSON.parse(new TextDecoder().decode(data.subarray(1))) as RoomNote
       if (note.type === 'saved') host.version(note.version)
-      else if (note.type === 'access') { edit = note.canEdit; if (!edit) clearTimeout(pushing); tell({ canEdit: edit }); if (edit) push(); else report() }
+      else if (note.type === 'access') { allow(note.canEdit); if (!edit) { clearTimeout(pushing); pushing = undefined } tell({ canEdit: edit }); if (edit) push(); else report() }
       return
     }
     if (type !== MESSAGE.sync) return

@@ -135,6 +135,7 @@ test('someone made a viewer while offline is not told that their edits were save
   await connection!.close()
   await expect(state(page)).toHaveText('Offline', { timeout: 40_000 })
   await text(page).click(); await page.keyboard.press('ControlOrMeta+End'); await page.keyboard.type('unseen')
+  await expect(text(page)).toContainText('unseen')
   const all = await (await ada.request.get(`${ada.url}/api/auth/organization/get-full-organization?organizationId=${ada.team.id}`)).json() as { members: { id: string; user: { email: string } }[] }
   await ada.post('/api/auth/organization/update-member-role', { organizationId: ada.team.id, memberId: all.members.find((m) => m.user.email === ben.email)!.id, role: 'viewer' })
   cut = false
