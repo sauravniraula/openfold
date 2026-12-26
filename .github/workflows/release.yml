@@ -57,6 +57,8 @@ jobs:
         env:
           # AppImage tools cannot mount themselves on the build machines.
           APPIMAGE_EXTRACT_AND_RUN: 1
+          # Where the app signs in to sync. Without it there is no sync in the app.
+          OPENPLEAT_CLOUD_URL: https://openpleat.pages.dev
 
       - name: Collect the installers
         run: |
