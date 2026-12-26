@@ -1,14 +1,17 @@
 import { create } from 'zustand'
 import { kindFromName, type Api, type DocKind, type ExportFormat, type OpenedFile } from '../../../shared/api'
 import { createBoard, withFrameContents, type Board } from '../canvas/board'
+import type { Snap } from '../canvas/remote'
 import { masksOf } from '../canvas/mask'
 import { uid } from '../canvas/model'
 import { finishPen } from '../canvas/pen'
 import { exportBoard, exportText } from './export'
+import { changed, isLive, join, leave, sent, useLive } from './live'
+import type { Splice } from './merge'
 import { loadRecent, noteRecent } from './recent'
 
 interface Common { id: string; name: string; path: string | null; dirty: boolean; /** What was on disk when this was opened or saved. */ version?: string }
-export interface TextDoc extends Common { kind: 'markdown' | 'html'; text: string; saved: string; /** Line ending of the file. `text` always uses \n, as the code editor does. */ eol: string }
+export interface TextDoc extends Common { kind: 'markdown' | 'html'; text: string; saved: string; /** Line ending of the file. `text` always uses \n, as the code editor does. */ eol: string; /** How others changed the text, and what it was before that. */ others?: { was: string; steps: Splice[][] } }
 export interface CanvasDoc extends Common { kind: 'canvas'; board: Board }
 export type Doc = TextDoc | CanvasDoc
 
@@ -20,7 +23,9 @@ const patch = (id: string, p: Partial<TextDoc> | Partial<CanvasDoc>) =>
   set((s) => ({ docs: s.docs.map((d) => (d.id === id ? ({ ...d, ...p } as Doc) : d)) }))
 
 let anyDirty = false
-useDocs.subscribe((s) => {
+useDocs.subscribe((s, was) => {
+  // A tab that is closed, or whose file is gone, leaves the room it was in.
+  if (s.docs !== was.docs) for (const { id } of was.docs) if (isLive(id) && !s.docs.find((d) => d.id === id)?.path) leaveRoom(id)
   const now = s.docs.some((d) => d.dirty)
   if (now !== anyDirty) window.api.setDirty((anyDirty = now))
 })
@@ -42,6 +47,27 @@ export const STARTER: Record<DocKind, string> = {
   html: '<!doctype html>\n<html>\n<head>\n<style>\n  body { font-family: system-ui; padding: 32px; }\n</style>\n</head>\n<body>\n  <h1>Hello</h1>\n</body>\n</html>\n'
 }
 
+/** On the web, a document with a file is edited together with others, and the room it is in saves it. `saved` is what the file holds, when more was changed since. */
+function joinRoom(id: string, saved?: Snap | string) {
+  const d = find(id)
+  if (!d) return
+  const board = d.kind === 'canvas' ? d.board : undefined, say = (text: string, error = false) => toast(`${find(id)?.name ?? d.name}: ${text}`, error)
+  join(id, {
+    kind: d.kind, board, say, path: () => find(id)?.path ?? null,
+    text: () => { const x = find(id); return x && x.kind !== 'canvas' ? x.text : '' }, show: (text, steps) => { const x = find(id); if (x && x.kind !== 'canvas') patch(id, { text, others: steps && { was: x.text, steps } }) },
+    dirty: (dirty) => patch(id, { dirty }), version: (version) => patch(id, { version }), readOnly: (on) => board?.setReadOnly(on),
+    // Whoever deleted it here hears about it sooner, and closes the tab without a message.
+    gone: () => void setTimeout(() => { const path = isLive(id) && find(id)?.path; if (!path) return; const { dirty } = find(id)!; detach(path); say(dirty ? 'The file no longer exists. Your latest changes are still in this tab.' : 'The file no longer exists.', true) }, 1000),
+    alone: () => { const x = find(id); if (x) { patch(id, { dirty: x.kind === 'canvas' ? x.board.isDirty() : x.text !== x.saved }); saveSoon(id) } }
+  }, saved)
+}
+function leaveRoom(id: string) {
+  const d = find(id)
+  leave(id)
+  // Edits that did not arrive are unsaved for good, whatever else was saved.
+  if (d?.dirty && d.kind === 'canvas') d.board.markSaved({ ...d.board.snapshot(), colors: [...d.board.get().colors] })
+}
+
 function addDoc(kind: DocKind, name: string, path: string | null, content: string, version?: string, replaces?: string) {
   const common = { id: `doc-${uid()}`, name, path, version, dirty: false }
   let doc: Doc
@@ -49,15 +75,16 @@ function addDoc(kind: DocKind, name: string, path: string | null, content: strin
     const board = createBoard(content)
     doc = { ...common, kind, board }
     board.store.subscribe((s, was) => {
-      const d = get().docs.find((x) => x.id === common.id), dirty = board.isDirty()
+      const d = get().docs.find((x) => x.id === common.id), live = isLive(common.id), dirty = live ? d?.dirty : board.isDirty()
       if (d && d.dirty !== dirty) patch(common.id, { dirty })
-      if (s.elements !== was.elements || s.groups !== was.groups || s.background !== was.background || s.colors !== was.colors || s.sizes !== was.sizes || s.fonts !== was.fonts || s.pages !== was.pages || (s.page === was.page && s.others !== was.others)) saveSoon(common.id)
+      if (s.elements !== was.elements || s.groups !== was.groups || s.background !== was.background || s.colors !== was.colors || s.sizes !== was.sizes || s.fonts !== was.fonts || s.pages !== was.pages || (s.page === was.page && s.others !== was.others)) { if (live) changed(common.id); else saveSoon(common.id) }
     })
   } else {
     const text = content.replace(/\r\n?/g, '\n')
     doc = { ...common, kind, text, saved: text, eol: content.includes('\r\n') ? '\r\n' : '\n' }
   }
   set((s) => ({ docs: replaces ? s.docs.map((d) => (d.id === replaces ? doc : d)) : [...s.docs, doc], active: doc.id }))
+  joinRoom(doc.id)
 }
 
 /** A tab without a file. `createDoc` in workspace.ts makes one in the library. */
@@ -73,7 +100,7 @@ export function openFile(f: OpenedFile) {
   void noteRecent(f.path)
   const existing = get().docs.find((d) => d.path === f.path)
   // Opening a file again shows what is on disk now, unless that would drop unsaved changes.
-  if (existing && (existing.dirty || !f.version || f.version === existing.version)) return set({ active: existing.id })
+  if (existing && (isLive(existing.id) || existing.dirty || !f.version || f.version === existing.version)) return set({ active: existing.id })
   try { addDoc(f.kind, f.name, f.path, f.content, f.version, existing?.id) } catch (e) { fail(`Could not open ${f.name}`, e) }
 }
 
@@ -91,9 +118,12 @@ export async function openDropped(files: File[]) {
   }
 }
 
+/** Someone who may only read a document sees what others change, and nothing else changes it. */
+const mayEdit = (id: string) => useLive.getState()[id]?.canEdit !== false
 export const setText = (id: string, text: string) => {
   const d = get().docs.find((x) => x.id === id)
-  if (d && d.kind !== 'canvas' && d.text !== text) { patch(id, { text, dirty: text !== d.saved }); saveSoon(id) }
+  if (!d || d.kind === 'canvas' || d.text === text || !mayEdit(id)) return
+  if (isLive(id)) { patch(id, { text }); changed(id) } else { patch(id, { text, dirty: text !== d.saved }); saveSoon(id) }
 }
 export const activate = (id: string) => set({ active: id })
 export const activeDoc = () => get().docs.find((d) => d.id === get().active)
@@ -109,6 +139,30 @@ export function relocate(oldPath: string, newPath: string) {
     const path = newPath + d.path!.slice(oldPath.length)
     patch(d.id, { path, name: path.split(path.startsWith('/') ? '/' : '\\').pop()! })
   }
+}
+const rereading = new Set<string>()
+/** Something else changed files in these folders, such as the sync. Tabs without unsaved edits then show what their file holds now. */
+export function reread(dirs: string[]) {
+  for (const { id, path } of get().docs) if (path && dirs.includes(path.slice(0, Math.max(path.lastIndexOf('/'), path.lastIndexOf('\\'))))) void rereadDoc(id)
+}
+async function rereadDoc(id: string) {
+  const d = find(id), idle = (x?: Doc) => !!x?.path && !!x.version && !x.dirty && !isLive(id) && !saving.has(id)
+  if (!d || !idle(d) || rereading.has(id)) return
+  rereading.add(id)
+  try {
+    const f = await window.api.openPath(d.path!), now = find(id)
+    if (!now || !idle(now) || now.path !== d.path || now.version !== d.version || f.version === now.version) return
+    if (now.kind === 'canvas') {
+      // As with changes of other people on the web: the view, the selection and the steps to undo stay.
+      const { board } = now
+      board.applyRemote(board.snapshot(), createBoard(f.content).snapshot())
+      board.markSaved(board.snapshot())
+      patch(id, { version: f.version, dirty: false })
+    } else {
+      const text = f.content.replace(/\r\n?/g, '\n')
+      patch(id, { text, saved: text, eol: f.content.includes('\r\n') ? '\r\n' : '\n', version: f.version })
+    }
+  } catch { /* Gone, or not readable right now. Saving will say so. */ } finally { rereading.delete(id) }
 }
 /** The file or folder went to the trash. Tabs with unsaved edits stay open without a file, the others close. */
 export function detach(path: string) {
@@ -128,6 +182,12 @@ const saving = new Map<string, { run: Promise<boolean>; auto: boolean }>()
  */
 export async function saveDoc(id: string, as = false, store: Api['save'] = window.api.save, auto = false): Promise<boolean> {
   if (!auto) settlePen(id)
+  if (isLive(id) && !as) {
+    // There is no file to write: all of it is on the way already.
+    if (await sent(id)) return true
+    toast(`${find(id)?.name}: ${useLive.getState()[id]?.canEdit ? 'Your latest changes have not been saved yet. That happens as soon as there is a connection.' : 'Your latest changes cannot be saved here. Save a copy to keep them.'}`, true)
+    return false
+  }
   for (let running = saving.get(id); running; running = saving.get(id)) {
     // Cancelling the dialog answers every save that was waiting for it. Auto save has none, so its failure answers nothing.
     if (!(await running.run) && !running.auto) return false
@@ -142,7 +202,7 @@ export async function saveDoc(id: string, as = false, store: Api['save'] = windo
 const refused = new Map<string, string>()
 const soon = new Map<string, { timer: ReturnType<typeof setTimeout>; first: number }>()
 /** Without a file there is nowhere to save unasked: such a tab has no library, or its file went to the trash. */
-const savesItself = (d?: Doc) => !!d?.dirty && !!d.path && get().autoSave
+const savesItself = (d?: Doc) => !!d?.dirty && !!d.path && get().autoSave && !isLive(d.id)
 async function saveNow(id: string) {
   clearTimeout(soon.get(id)?.timer)
   soon.delete(id)
@@ -176,6 +236,8 @@ async function write(id: string, as: boolean, store: Api['save'], auto: boolean)
   try {
     const r = await store({ path: as ? null : d.path, name: d.name, kind: d.kind, content, version: d.version, taken, choose: as, quiet: auto })
     if (!r) return false
+    // A copy is another file, with a room of its own.
+    leave(id)
     patch(id, { path: r.path, name: r.name, version: r.version })
     refused.delete(id)
     if (!auto) void noteRecent(r.path)
@@ -185,6 +247,7 @@ async function write(id: string, as: boolean, store: Api['save'], auto: boolean)
       const cur = find(id) as TextDoc | undefined
       if (cur) patch(id, { saved: d.text, dirty: cur.text !== d.text })
     }
+    if (as || !d.path) joinRoom(id, d.kind === 'canvas' ? snap! : d.text)
     return true
   } catch (e) {
     const why = String(e instanceof Error ? e.message : e)
@@ -198,6 +261,7 @@ async function mayClose(id: string): Promise<boolean> {
   // A save that is under way decides whether there is anything left to ask about.
   await saving.get(id)?.run
   await saveNow(id)
+  if (isLive(id)) await sent(id)
   const d = find(id)
   if (!d?.dirty) return true
   set({ active: id })

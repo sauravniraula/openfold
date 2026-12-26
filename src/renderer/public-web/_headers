@@ -1,0 +1,18 @@
+# Read by Cloudflare. The page contains no inline script. Other people's HTML is only shown in sandboxed frames of /preview and,
+# for shared documents, /shared. Both are on this origin, so frame-src 'self' covers them.
+/*
+  Content-Security-Policy: default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; font-src 'self' data:; connect-src 'self'; frame-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'
+  X-Content-Type-Options: nosniff
+  Referrer-Policy: same-origin
+  Cache-Control: no-cache
+
+# The address of a shared document is the key to it.
+/s/*
+  ! Referrer-Policy
+  Referrer-Policy: no-referrer
+  X-Robots-Tag: noindex
+
+# Their names change with their content.
+/assets/*
+  ! Cache-Control
+  Cache-Control: public, max-age=31536000, immutable

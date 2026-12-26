@@ -1,10 +1,14 @@
 import { expect, test as base, type Locator, type Page } from '@playwright/test'
+import { createHash } from 'node:crypto'
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { basename, dirname, join } from 'node:path'
 import { build } from 'vite'
 import type { AddedFont, DocKind, Entry, ExportFormat, McpStatus, McpTool, MenuCommand, OpenedFile } from '../../src/shared/api'
 import { kindFromName } from '../../src/shared/api'
+import type { SyncStatus } from '../../src/shared/cloud'
+
+const versionOf = (path: string) => createHash('sha1').update(readFileSync(path)).digest('hex')
 
 /**
  * Drives the real interface in WebKit. `window.api` is a stand-in for the Rust core that uses real
@@ -31,6 +35,12 @@ export class Harness {
   /** The next change of an MCP setting or answer to an approval fails with this message. */
   mcpFailure: string | null = null
   readonly mcpAnswers: { id: number; allow: boolean }[] = []
+  /** Sync with the cloud, for tests that call `startSync`. In the others the page has none. */
+  sync: SyncStatus = { state: 'signed-out', user: null, lastSynced: null, workspaces: [], conflicts: [] }
+  /** What the page asked of it, newest last. */
+  readonly syncCalls: string[] = []
+  /** The next change of sync fails with this message. */
+  syncFailure: string | null = null
   /** The library. Without one the sidebar starts hidden and new documents stay in their tab, so most tests need no files. */
   library: string | null = null
   /** The next answer to changing the library: the folder picked, and whether to move the files. Null cancels. */
@@ -119,7 +129,7 @@ export class Harness {
         const target = path ?? (this.library && !choose ? add(this.library, name, kind, '') : this.savePath)
         if (!target) return null
         writeFileSync(target, content)
-        return { path: target, name: basename(target) }
+        return { path: target, name: basename(target), version: versionOf(target) }
       },
       setPreview: (id: string, html: string, file: string | null) => {
         this.previews.set(id, { html, dir: file ? dirname(file) : null })
@@ -153,7 +163,7 @@ export class Harness {
       moveEntry: (path: string, parent: string) => relocate(path, join(parent, basename(path))),
       trashEntry: (path: string) => renameSync(path, join(this.trashDir, basename(path))),
       confirmTrash: (name: string, unsaved: boolean) => { this.trashPrompts.push({ name, unsaved }); return this.trashAnswer },
-      openPath: (path: string) => ({ path, name: basename(path), kind: kindFromName(path), content: readFileSync(path, 'utf8') }),
+      openPath: (path: string) => ({ path, name: basename(path), kind: kindFromName(path), content: readFileSync(path, 'utf8'), version: versionOf(path) }),
       revealEntry: (path: string) => { this.revealed.push(path) },
       readEntry: (path: string) => readFileSync(path).toString('base64'),
       mcpRegister: (tools: McpTool[]) => { this.tools = tools },
@@ -184,6 +194,21 @@ export class Harness {
         this.mcpFailure = null
         if (failure) throw new Error(failure)
         this.mcpAnswers.push(reply)
+      },
+      sync: (what: string, id?: string, on?: boolean) => {
+        const failure = this.syncFailure
+        if (what === 'status') return this.sync
+        this.syncCalls.push([what, id, on].filter((x) => x !== undefined).join(' '))
+        this.syncFailure = null
+        if (failure) throw new Error(failure)
+        const change: Partial<SyncStatus> = {
+          signIn: { state: 'signing-in' as const, code: 'BCDF2345', link: 'https://app.example.com/device?user_code=BCDF2345' },
+          cancelSignIn: { state: 'signed-out' as const, code: undefined, link: undefined },
+          signOut: { state: 'signed-out' as const, user: null, workspaces: [], conflicts: [], lastSynced: null },
+          now: { state: 'idle' as const, error: undefined, lastSynced: Date.now() },
+          setWorkspace: { workspaces: this.sync.workspaces.map((w) => (w.id === id ? { ...w, synced: !!on, folder: w.folder ?? `/Users/mira/Documents/Openpleat/${w.name}` } : w)) }
+        }[what]!
+        return (this.sync = { ...this.sync, ...change })
       },
       openDropped: (name: string) => { const path = this.dropped.get(name); return path && kindFromName(name) ? this.read(path) : null },
       render: async (to: 'pdf' | 'png', html: string) => { await this.beforeRender(); this.rendered.push({ to, html }) },
@@ -262,7 +287,11 @@ export class Harness {
           mcpReply: async (reply: { id: number }) => { waiting.get(reply.id)!(JSON.parse(JSON.stringify(reply))); waiting.delete(reply.id) },
           mcpStatus: () => native('mcp', {}), mcpSetEnabled: (enabled: boolean) => native('mcp', { enabled }), mcpSetAlwaysOn: (alwaysOn: boolean) => native('mcp', { alwaysOn }),
           mcpSetPort: (port: number) => native('mcp', { port }), mcpDisconnect: (disconnect: string) => native('mcp', { disconnect }),
-          onMcpStatus: on('mcp-status'), onMcpApproval: on('mcp-approval'), mcpApprovalReply: (r: unknown) => native('mcpApprovalReply', r)
+          onMcpStatus: on('mcp-status'), onMcpApproval: on('mcp-approval'), mcpApprovalReply: (r: unknown) => native('mcpApprovalReply', r),
+          ...(localStorage.getItem('e2e-sync') && { sync: {
+            ...Object.fromEntries(['status', 'signIn', 'cancelSignIn', 'signOut', 'setWorkspace', 'now'].map((name) => [name, (...a: unknown[]) => native('sync', name, ...a)])),
+            onStatus: on('sync-status')
+          } })
         }
       })
     })
@@ -288,6 +317,19 @@ export class Harness {
     await this.page.reload()
     await this.page.getByRole('button', { name: 'Show sidebar' }).click()
     await expect(this.page.locator('.workspace-tree')).toBeVisible()
+  }
+
+  /** Starts the page again as in an app that can sync with the cloud. */
+  async startSync(status: Partial<SyncStatus> = {}) {
+    Object.assign(this.sync, status)
+    await this.page.evaluate(() => localStorage.setItem('e2e-sync', 'on'))
+    await this.page.reload()
+    await expect(this.page.getByRole('button', { name: /^Sync:/ })).toBeVisible()
+  }
+  /** Tells the page how sync stands now, as the core does. */
+  async setSync(status: Partial<SyncStatus>) {
+    this.sync = { ...this.sync, ...status }
+    await this.emit('sync-status', this.sync)
   }
 
   emit = (name: string, detail?: unknown) =>

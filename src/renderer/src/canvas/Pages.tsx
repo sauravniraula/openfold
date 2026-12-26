@@ -30,7 +30,7 @@ function finishWork(board: Board) {
 }
 const pageAt = (t: EventTarget) => (t as Element).closest<HTMLElement>('[data-page]')?.dataset.page
 
-const PageSection = memo(function PageSection({ board, state: { pages, page } }: { board: Board; state: BoardState }) {
+const PageSection = memo(function PageSection({ board, state: { pages, page, readOnly } }: { board: Board; state: BoardState }) {
   const folded = usePanels((s) => s.folded.pages)
   const list = useRef<HTMLUListElement>(null), finder = useRef<HTMLButtonElement>(null)
   /** What to find, or null while the field is closed. */
@@ -98,6 +98,8 @@ const PageSection = memo(function PageSection({ board, state: { pages, page } }:
     const id = (e.target as HTMLElement).dataset.page, i = shown.findIndex((p) => p.id === id), mod = e.metaKey || e.ctrlKey
     // Not while a name is typed.
     if (!id || i < 0) return
+    // Someone who may only look can still go from page to page.
+    if (readOnly && (mod || e.altKey || isMenuKey(e) || ['F2', 'Delete', 'Backspace'].includes(e.key))) return
     const go = (to: number) => rowOf(shown[Math.max(0, Math.min(shown.length - 1, to))].id)?.focus()
     if (isMenuKey(e)) { const r = rowOf(id)!.getBoundingClientRect(); openMenu(id, r.left + 24, r.bottom, true) }
     else if (mod) { if (e.key.toLowerCase() !== 'd' || e.shiftKey || e.altKey) return; duplicate(id, true) }
@@ -121,7 +123,7 @@ const PageSection = memo(function PageSection({ board, state: { pages, page } }:
   const onPointerDown = (e: React.PointerEvent) => {
     viaMenu.current = false
     const id = pageAt(e.target)
-    if (e.button || e.pointerType === 'touch' || !id || (e.target as Element).closest('input')) return
+    if (readOnly || e.button || e.pointerType === 'touch' || !id || (e.target as Element).closest('input')) return
     press.current = { id, startY: e.clientY, y: e.clientY, moved: false }
   }
   const onPointerMove = (e: React.PointerEvent) => {
@@ -153,7 +155,7 @@ const PageSection = memo(function PageSection({ board, state: { pages, page } }:
         <SectionTitle name="Pages" folded={folded} onFold={(v) => foldSection('pages', v)} />
         {folded && <span className="muted">{pages.find((p) => p.id === page)?.name}</span>}
         {!folded && <button ref={finder} aria-label="Find a page" title="Find a page" aria-pressed={query !== null} onClick={() => setQuery(query === null ? '' : null)}><Search size={15} /></button>}
-        <button aria-label="New page" title="New page" onClick={add}><Plus size={16} /></button>
+        {!readOnly && <button aria-label="New page" title="New page" onClick={add}><Plus size={16} /></button>}
       </header>
       {!folded && query !== null && <label className="num"><Search size={14} /><input
         type="text" autoFocus aria-label="Page to find" placeholder="Find a page" spellCheck={false} value={query} onChange={(e) => setQuery(e.target.value)}
@@ -169,11 +171,12 @@ const PageSection = memo(function PageSection({ board, state: { pages, page } }:
       {!folded && (shown.length ? <ul
         ref={list} className="page-list" role="listbox" aria-label="Pages" onKeyDown={onKeyDown}
         onClick={(e) => { const id = pageAt(e.target); if (id && !(e.target as Element).closest('input') && !(viaMenu.current && e.detail)) open(id) }}
-        onDoubleClick={(e) => { const id = pageAt(e.target); if (id && !(e.target as Element).closest('input')) rename(id, false) }}
+        onDoubleClick={(e) => { const id = pageAt(e.target); if (id && !readOnly && !(e.target as Element).closest('input')) rename(id, false) }}
         onContextMenu={(e) => {
           const id = pageAt(e.target)
           if (!id || (e.target as Element).closest('input')) return
           e.preventDefault()
+          if (readOnly) return
           press.current = null
           viaMenu.current = true
           openMenu(id, e.clientX, e.clientY, false)
@@ -206,4 +209,4 @@ const PageSection = memo(function PageSection({ board, state: { pages, page } }:
       [{ label: 'Delete', icon: Trash2, keys: 'Delete', danger: true, disabled: last, run: () => remove(menu.id) }]
     ]} />}</PopupMenu>}
   </>
-}, sameState('pages', 'page'))
+}, sameState('pages', 'page', 'readOnly'))

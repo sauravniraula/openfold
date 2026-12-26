@@ -1,0 +1,363 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width">
+  <script>
+    // The app sets this from lib/theme.ts. Here it follows the system, or ?dark and ?light.
+    document.documentElement.dataset.theme = /dark|light/.exec(location.search)?.[0] ?? (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light')
+  </script>
+  <title>Web version</title>
+  <link rel="stylesheet" href="../src/renderer/src/theme.css">
+  <link rel="stylesheet" href="../src/renderer/src/app.css">
+  <link rel="stylesheet" href="../src/renderer/src/components/sync.css">
+  <link rel="stylesheet" href="../src/renderer/src/web/web.css">
+  <link rel="stylesheet" href="reference.css">
+</head>
+<body>
+  <!-- Icons from lucide-react. In React use the components instead. -->
+  <svg width="0" height="0" style="position:absolute" aria-hidden="true">
+    <symbol id="check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></symbol>
+    <symbol id="chevron-down" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></symbol>
+    <symbol id="copy" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><rect width="14" height="14" x="8" y="8" rx="2" ry="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/></symbol>
+    <symbol id="laptop" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="M18 5a2 2 0 0 1 2 2v8.526a2 2 0 0 0 .212.897l1.068 2.127a1 1 0 0 1-.9 1.45H3.62a1 1 0 0 1-.9-1.45l1.068-2.127A2 2 0 0 0 4 15.526V7a2 2 0 0 1 2-2z"/><path d="M20.054 15.987H3.946"/></symbol>
+    <symbol id="log-out" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="m16 17 5-5-5-5"/><path d="M21 12H9"/><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/></symbol>
+    <symbol id="panel-left" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><rect width="18" height="18" x="3" y="3" rx="2"/><path d="M9 3v18"/></symbol>
+    <symbol id="plus" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14"/><path d="M12 5v14"/></symbol>
+    <symbol id="shield-exclamation-point" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"/><path d="M12 8v4"/><path d="M12 16h.01"/></symbol>
+    <symbol id="sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2"/><path d="M12 20v2"/><path d="m4.93 4.93 1.41 1.41"/><path d="m17.66 17.66 1.41 1.41"/><path d="M2 12h2"/><path d="M20 12h2"/><path d="m6.34 17.66-1.41 1.41"/><path d="m19.07 4.93-1.41 1.41"/></symbol>
+    <symbol id="user" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></symbol>
+    <symbol id="users" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><path d="M16 3.128a4 4 0 0 1 0 7.744"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><circle cx="9" cy="7" r="4"/></symbol>
+    <symbol id="x" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></symbol>
+  </svg>
+  <div class="ref">
+    <header>
+      <h1>Web version</h1>
+      <p>What people see before the app, and the dialogs for people and accounts. Styles are in <code>web/web.css</code>, which the desktop app does not contain.</p>
+      <p>A page is one sheet on the desk: the mark, a title, one primary button. Every page works at a width of 320 px. Names and addresses are examples.</p>
+    </header>
+    <div class="states wide">
+    <figure>
+      <div class="frame">
+        <div class="gate">
+          <div class="gate-sheet"><svg class="mark" width="36" height="36" viewBox="0 0 18 18" aria-hidden="true"><path d="M5 1H13A4 4 0 0 1 17 5V13A4 4 0 0 1 13 17H5A4 4 0 0 1 1 13V5A4 4 0 0 1 5 1ZM6.5 4V8H11V9C11 11.8 12.6 13.5 15.4 13.7A2.5 2.5 0 0 0 15.5 13V5A2.5 2.5 0 0 0 13 2.5H5A2.5 2.5 0 0 0 2.71 4ZM7.5 4L11 7H7.5Z" fill="currentColor"/></svg>
+            <h1>Sign in</h1>
+            <form class="form">
+              <div class="field"><label for="signin-0">Email</label><input autocomplete="username" id="signin-0" type="email">
+              </div>
+              <div class="field"><label for="signin-1">Password</label><input autocomplete="current-password" id="signin-1" type="password"><a href="/reset">Forgot password?</a>
+              </div><button class="primary">Sign in</button>
+            </form>
+            <p class="or"><span>or</span></p><button class="button google"><svg width="18" height="18" viewBox="0 0 48 48" aria-hidden="true"><path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z"/><path fill="#4285F4" d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z"/><path fill="#FBBC05" d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z"/><path fill="#34A853" d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z"/></svg>Continue with Google</button>
+            <p class="gate-foot">New here? <a href="/sign-up">Create an account</a></p>
+          </div>
+        </div>
+      </div>
+      <figcaption><strong>Sign in.</strong> Google and “Forgot password?” are only there when the server can do them. Google’s mark keeps its colours, as its rules ask.</figcaption>
+    </figure>
+    <figure>
+      <div class="frame">
+        <div class="gate">
+          <div class="gate-sheet"><svg class="mark" width="36" height="36" viewBox="0 0 18 18" aria-hidden="true"><path d="M5 1H13A4 4 0 0 1 17 5V13A4 4 0 0 1 13 17H5A4 4 0 0 1 1 13V5A4 4 0 0 1 5 1ZM6.5 4V8H11V9C11 11.8 12.6 13.5 15.4 13.7A2.5 2.5 0 0 0 15.5 13V5A2.5 2.5 0 0 0 13 2.5H5A2.5 2.5 0 0 0 2.71 4ZM7.5 4L11 7H7.5Z" fill="currentColor"/></svg>
+            <h1>Sign in</h1>
+            <div class="notice">
+              <div role="alert"><strong>This address has a password</strong>
+                <p>There already is an account with this address, and Google is not connected to it. Sign in with the password, then connect Google under Account.</p>
+              </div>
+            </div>
+            <form class="form">
+              <div class="field"><label for="signinerr-0">Email</label><input autocomplete="username" id="signinerr-0" type="email">
+              </div>
+              <div class="field"><label for="signinerr-1">Password</label><input autocomplete="current-password" id="signinerr-1" type="password"><a href="/reset">Forgot password?</a>
+              </div><button class="primary">Sign in</button>
+            </form>
+            <p class="or"><span>or</span></p><button class="button google"><svg width="18" height="18" viewBox="0 0 48 48" aria-hidden="true"><path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z"/><path fill="#4285F4" d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z"/><path fill="#FBBC05" d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z"/><path fill="#34A853" d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z"/></svg>Continue with Google</button>
+            <p class="gate-foot">New here? <a href="/sign-up">Create an account</a></p>
+          </div>
+        </div>
+      </div>
+      <figcaption><strong>Back from Google with a problem.</strong> It says what happened and what to do, above everything else.</figcaption>
+    </figure>
+    <figure>
+      <div class="frame">
+        <div class="gate">
+          <div class="gate-sheet"><svg class="mark" width="36" height="36" viewBox="0 0 18 18" aria-hidden="true"><path d="M5 1H13A4 4 0 0 1 17 5V13A4 4 0 0 1 13 17H5A4 4 0 0 1 1 13V5A4 4 0 0 1 5 1ZM6.5 4V8H11V9C11 11.8 12.6 13.5 15.4 13.7A2.5 2.5 0 0 0 15.5 13V5A2.5 2.5 0 0 0 13 2.5H5A2.5 2.5 0 0 0 2.71 4ZM7.5 4L11 7H7.5Z" fill="currentColor"/></svg>
+            <h1>Create an account</h1>
+            <form class="form">
+              <div class="field"><label for="signup-0">Name</label><input autocomplete="name" maxlength="80" id="signup-0" aria-invalid="true" aria-describedby="signup-0_-hint"><small id="signup-0_-hint" role="alert">This can’t be empty.</small>
+              </div>
+              <div class="field"><label for="signup-1">Email</label><input autocomplete="email" id="signup-1" type="email">
+              </div>
+              <div class="field"><label for="signup-2">Password</label><input autocomplete="new-password" minlength="10" id="signup-2" aria-describedby="signup-2_-hint" type="password"><small id="signup-2_-hint">At least 10 characters.</small>
+              </div><button class="primary">Create account</button>
+            </form>
+            <p class="or"><span>or</span></p><button class="button google"><svg width="18" height="18" viewBox="0 0 48 48" aria-hidden="true"><path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z"/><path fill="#4285F4" d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z"/><path fill="#FBBC05" d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z"/><path fill="#34A853" d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z"/></svg>Continue with Google</button>
+            <p class="gate-foot">Already have an account? <a href="/sign-in">Sign in</a></p>
+          </div>
+        </div>
+      </div>
+      <figcaption><strong>Create an account.</strong> What is wrong stands at its field, which gets the keyboard.</figcaption>
+    </figure>
+    <figure>
+      <div class="frame">
+        <div class="gate">
+          <div class="gate-sheet"><svg class="mark" width="36" height="36" viewBox="0 0 18 18" aria-hidden="true"><path d="M5 1H13A4 4 0 0 1 17 5V13A4 4 0 0 1 13 17H5A4 4 0 0 1 1 13V5A4 4 0 0 1 5 1ZM6.5 4V8H11V9C11 11.8 12.6 13.5 15.4 13.7A2.5 2.5 0 0 0 15.5 13V5A2.5 2.5 0 0 0 13 2.5H5A2.5 2.5 0 0 0 2.71 4ZM7.5 4L11 7H7.5Z" fill="currentColor"/></svg>
+            <h1>Join Client work?</h1>
+            <dl class="facts">
+              <dt>Invited by</dt>
+              <dd><bdi>jon@example.com</bdi></dd>
+              <dt>Your role</dt>
+              <dd><strong>Member</strong><small>Edits everything in the workspace.</small></dd>
+              <dt>Valid</dt>
+              <dd>Ends in 6 days</dd>
+            </dl>
+            <form class="form"><button class="primary">Join</button>
+            </form><button class="button">Decline</button>
+            <p class="gate-foot">Signed in as <bdi>mira@example.com</bdi>. <button class="link">Use another account</button></p>
+          </div>
+        </div>
+      </div>
+      <figcaption><strong>Invitation.</strong> Who, as what and until when, as facts. The title names the workspace.</figcaption>
+    </figure>
+    <figure>
+      <div class="frame">
+        <div class="gate">
+          <div class="gate-sheet"><svg class="mark" width="36" height="36" viewBox="0 0 18 18" aria-hidden="true"><path d="M5 1H13A4 4 0 0 1 17 5V13A4 4 0 0 1 13 17H5A4 4 0 0 1 1 13V5A4 4 0 0 1 5 1ZM6.5 4V8H11V9C11 11.8 12.6 13.5 15.4 13.7A2.5 2.5 0 0 0 15.5 13V5A2.5 2.5 0 0 0 13 2.5H5A2.5 2.5 0 0 0 2.71 4ZM7.5 4L11 7H7.5Z" fill="currentColor"/></svg>
+            <h1>Allow this computer to use your account?</h1>
+            <p class="gate-lead">Openpleat on a computer asks to sign in. Compare this code with the one in the app.</p>
+            <p class="device-code" aria-label="Code B C D F - 2 3 4 5">BCDF-2345</p>
+            <ul class="points">
+              <li><svg class="lucide" width="24" height="24" aria-hidden="true"><use href="#laptop"/></svg><span>If you allow it, that computer can read and change everything <strong><bdi>mira@example.com</bdi></strong> can, until you sign it out.</span>
+              </li>
+            </ul>
+            <p class="caution"><svg class="lucide" width="24" height="24" aria-hidden="true"><use href="#shield-exclamation-point"/></svg><span>Only allow it if you started this a moment ago and both codes are the same.</span></p>
+            <div class="approval-actions"><button class="button">Don’t allow</button><button class="button">Allow</button>
+            </div>
+            <p class="gate-foot">Signed in as <bdi>mira@example.com</bdi>. <button class="link">Use another account</button></p>
+          </div>
+        </div>
+      </div>
+      <figcaption><strong>Connect a computer.</strong> Follows the permission dialog: two equal answers, off for the first second, then the keyboard is on Don’t allow.</figcaption>
+    </figure>
+    <figure>
+      <div class="frame">
+        <div class="gate">
+          <div class="gate-sheet"><svg class="mark" width="36" height="36" viewBox="0 0 18 18" aria-hidden="true"><path d="M5 1H13A4 4 0 0 1 17 5V13A4 4 0 0 1 13 17H5A4 4 0 0 1 1 13V5A4 4 0 0 1 5 1ZM6.5 4V8H11V9C11 11.8 12.6 13.5 15.4 13.7A2.5 2.5 0 0 0 15.5 13V5A2.5 2.5 0 0 0 13 2.5H5A2.5 2.5 0 0 0 2.71 4ZM7.5 4L11 7H7.5Z" fill="currentColor"/></svg>
+            <h1>You can’t open this workspace</h1>
+            <p class="gate-lead">It does not exist, or you are not in it. Ask someone who is to invite you.</p><a class="button-link primary" href="/w/w1"><span>Open <bdi>Studio</bdi></span></a>
+            <p class="gate-foot">Signed in as <bdi>mira@example.com</bdi>. <button class="link">Use another account</button></p>
+          </div>
+        </div>
+      </div>
+      <figcaption><strong>Not a member.</strong> The same for a workspace that does not exist, so nobody learns which ones do.</figcaption>
+    </figure>
+    <figure>
+      <div class="frame bar" style="min-height: 290px"><div class="app" data-platform="web">
+        <nav class="tabs" aria-label="Documents" data-tauri-drag-region="">
+          <div class="menu"><button aria-label="Workspace: Studio" aria-haspopup="menu" aria-expanded="true" class="menu-text" title="Workspace: Studio"><span>Studio</span><svg class="lucide caret" width="13" height="13" aria-hidden="true"><use href="#chevron-down"/></svg></button>
+            <div role="menu" class="" aria-label="Workspace: Studio"><button role="menuitemradio" aria-checked="true"><span class="name">Studio</span><span class="note">Owner</span><svg class="lucide" width="15" height="15" aria-hidden="true"><use href="#check"/></svg></button><button role="menuitemradio" aria-checked="false"><span class="name">Client work</span><span class="note">Viewer</span></button><button role="menuitemradio" aria-checked="false"><span class="name">A workspace with quite a long name that goes on</span><span class="note">Admin</span></button><hr><button role="menuitem"><svg class="lucide" width="15" height="15" aria-hidden="true"><use href="#plus"/></svg>New workspace…</button><button role="menuitem"><svg class="lucide" width="15" height="15" aria-hidden="true"><use href="#users"/></svg>People…</button><hr><button role="menuitem"><svg class="lucide" width="15" height="15" aria-hidden="true"><use href="#user"/></svg>Account…</button><button role="menuitem"><svg class="lucide" width="15" height="15" aria-hidden="true"><use href="#log-out"/></svg>Sign out</button>
+            </div>
+          </div><button class="panel-toggle" data-on="true" aria-label="Hide sidebar" title="Hide sidebar"><svg class="lucide" width="16" height="16" aria-hidden="true"><use href="#panel-left"/></svg></button>
+          <div class="menu"><button aria-label="New document" title="New document" aria-haspopup="menu" aria-expanded="false"><svg class="lucide" width="16" height="16" aria-hidden="true"><use href="#plus"/></svg></button>
+          </div>
+          <div class="drag" data-tauri-drag-region="">
+          </div>
+          <div class="menu"><button aria-label="Theme" title="Theme" aria-haspopup="menu" aria-expanded="false"><svg class="lucide" width="16" height="16" aria-hidden="true"><use href="#sun"/></svg></button>
+          </div>
+        </nav>
+      </div></div>
+      <figcaption><strong>Workspace menu.</strong> First in the top bar, with one’s role in each workspace. There is no Sync, no MCP and no room for window buttons.</figcaption>
+    </figure>
+    <figure>
+      <div class="stage"><div class="scrim">
+        <div class="dialog" role="dialog" aria-modal="true" aria-labelledby="people-0">
+          <header class="dialog-head">
+            <h2><span id="people-0">People</span><small><bdi>Studio</bdi></small></h2><button aria-label="Close" title="Close"><svg class="lucide" width="16" height="16" aria-hidden="true"><use href="#x"/></svg></button>
+          </header>
+          <div class="dialog-body">
+            <section class="part" aria-labelledby="people-invite-title">
+              <h3 id="people-invite-title">Invite someone</h3>
+              <form class="form invite">
+                <div class="field"><label for="people-1">Email</label><input autocomplete="off" id="people-1" type="email">
+                </div>
+                <div class="field"><label for="people-invite-role">Role</label><select id="people-invite-role" class="select"><option value="owner">Owner</option><option value="admin">Admin</option><option value="member" selected>Member</option><option value="viewer">Viewer</option></select>
+                </div><button class="button">Invite</button>
+              </form>
+              <div class="invited" role="status">
+                <p>We sent an invitation to <strong><bdi>lee@example.com</bdi></strong>. You can also pass on this link. It only works for that address.</p>
+                <div class="block"><code class="selectable">https://app.example.com/invite/3f1c5e6a-93fb-4c4b-a5c5-0a0b7c9d1e2f</code><button class="button"><svg class="lucide" width="14" height="14" aria-hidden="true"><use href="#copy"/></svg><span aria-live="polite">Copy link</span></button>
+                </div>
+              </div>
+            </section>
+            <section class="part" aria-labelledby="people-open-title">
+              <h3 id="people-open-title">Invited</h3>
+              <ul class="app-list people">
+                <li><strong><bdi>ana@example.com</bdi></strong><span>Admin, ends in 6 days</span>
+                  <div class="row-actions"><button class="quiet plain" aria-label="Copy link for ana@example.com"><span aria-live="polite">Copy link</span></button><button class="quiet" aria-label="Cancel invitation of ana@example.com">Cancel</button>
+                  </div>
+                </li>
+              </ul>
+            </section>
+            <section class="part" aria-labelledby="people-members-title">
+              <h3 id="people-members-title">In this workspace</h3>
+              <ul class="app-list people">
+                <li><strong><bdi>Mira Chen</bdi> (you)</strong><span><bdi>mira@example.com</bdi></span>
+                  <div class="row-actions"><span class="role">Owner</span>
+                  </div>
+                </li>
+                <li><strong><bdi>Jon Reyes</bdi></strong><span><bdi>jon@example.com</bdi></span>
+                  <div class="row-actions"><select class="select" aria-label="Role of Jon Reyes"><option value="owner">Owner</option><option value="admin">Admin</option><option value="member" selected>Member</option><option value="viewer">Viewer</option></select><button class="quiet" aria-label="Remove Jon Reyes">Remove</button>
+                  </div>
+                </li>
+                <li><strong><bdi>Anastasia Papadopoulou-Winterbottom</bdi></strong><span><bdi>anastasia.papadopoulou@a-long-company-name.example.com</bdi></span>
+                  <div class="row-actions"><select class="select" aria-label="Role of Anastasia Papadopoulou-Winterbottom"><option value="owner">Owner</option><option value="admin">Admin</option><option value="member">Member</option><option value="viewer" selected>Viewer</option></select><button class="quiet" aria-label="Remove Anastasia Papadopoulou-Winterbottom">Remove</button>
+                  </div>
+                </li>
+              </ul>
+            </section>
+            <section class="part" aria-labelledby="people-workspace-title">
+              <h3 id="people-workspace-title">Workspace</h3>
+              <form class="form line">
+                <div class="field"><label for="people-2">Name</label><input maxlength="80" autocomplete="off" id="people-2" value="Studio">
+                </div><button class="button">Rename</button>
+              </form><button class="danger start">Delete workspace…</button>
+            </section>
+          </div>
+        </div>
+      </div></div>
+      <figcaption><strong>People.</strong> The link is always there to copy, whether a mail was sent or not. People see only what their role allows.</figcaption>
+    </figure>
+    <figure>
+      <div class="stage"><div class="scrim">
+        <div class="dialog" role="dialog" aria-modal="true" aria-labelledby="people2-0">
+          <header class="dialog-head">
+            <h2><span id="people2-0">People</span><small><bdi>Studio</bdi></small></h2><button aria-label="Close" title="Close"><svg class="lucide" width="16" height="16" aria-hidden="true"><use href="#x"/></svg></button>
+          </header>
+          <div class="dialog-body">
+            <section class="part" aria-labelledby="people2-invite-title">
+              <h3 id="people2-invite-title">Invite someone</h3>
+              <form class="form invite">
+                <div class="field"><label for="people2-1">Email</label><input autocomplete="off" id="people2-1" type="email">
+                </div>
+                <div class="field"><label for="people2-invite-role">Role</label><select id="people2-invite-role" class="select"><option value="owner">Owner</option><option value="admin">Admin</option><option value="member" selected>Member</option><option value="viewer">Viewer</option></select>
+                </div><button class="button">Invite</button>
+              </form>
+            </section>
+            <section class="part" aria-labelledby="people2-open-title">
+              <h3 id="people2-open-title">Invited</h3>
+              <ul class="app-list people">
+                <li><strong><bdi>ana@example.com</bdi></strong><span>Admin, ends in 6 days</span>
+                  <div class="row-actions"><button class="quiet plain" aria-label="Copy link for ana@example.com"><span aria-live="polite">Copy link</span></button><button class="quiet" aria-label="Cancel invitation of ana@example.com">Cancel</button>
+                  </div>
+                </li>
+              </ul>
+            </section>
+            <section class="part" aria-labelledby="people2-members-title">
+              <h3 id="people2-members-title">In this workspace</h3>
+              <ul class="app-list people">
+                <li><strong><bdi>Mira Chen</bdi> (you)</strong><span><bdi>mira@example.com</bdi></span>
+                  <div class="row-actions"><span class="role">Owner</span>
+                  </div>
+                </li>
+                <li><strong><bdi>Jon Reyes</bdi></strong><span><bdi>jon@example.com</bdi></span>
+                  <div class="row-actions"><select class="select" aria-label="Role of Jon Reyes"><option value="owner">Owner</option><option value="admin">Admin</option><option value="member" selected>Member</option><option value="viewer">Viewer</option></select><button class="quiet" aria-label="Remove Jon Reyes">Remove</button>
+                  </div>
+                </li>
+                <li><strong><bdi>Anastasia Papadopoulou-Winterbottom</bdi></strong><span><bdi>anastasia.papadopoulou@a-long-company-name.example.com</bdi></span>
+                  <div class="row-actions"><select class="select" aria-label="Role of Anastasia Papadopoulou-Winterbottom"><option value="owner">Owner</option><option value="admin">Admin</option><option value="member">Member</option><option value="viewer" selected>Viewer</option></select><button class="quiet" aria-label="Remove Anastasia Papadopoulou-Winterbottom">Remove</button>
+                  </div>
+                </li>
+              </ul>
+            </section>
+            <section class="part" aria-labelledby="people2-workspace-title">
+              <h3 id="people2-workspace-title">Workspace</h3>
+              <form class="form line">
+                <div class="field"><label for="people2-2">Name</label><input maxlength="80" autocomplete="off" id="people2-2" value="Studio">
+                </div><button class="button">Rename</button>
+              </form>
+              <div class="notice">
+                <div><strong>Delete this workspace?</strong>
+                  <p>Everything in it is deleted for everyone, at once and for good. Copies on computers that sync it stay there.</p>
+                </div>
+                <form class="form line">
+                  <div class="field"><label for="people2-3">Type “Studio” to confirm</label><input autocomplete="off" spellcheck="false" id="people2-3">
+                  </div><button class="danger">Delete for good</button>
+                </form>
+                <div class="actions"><button class="button">Keep it</button>
+                </div>
+              </div>
+            </section>
+          </div>
+        </div>
+      </div></div>
+      <figcaption><strong>Taking something away.</strong> Removing somebody asks once more in place. Deleting a workspace asks for its name.</figcaption>
+    </figure>
+    <figure>
+      <div class="stage"><div class="scrim">
+        <div class="dialog" role="dialog" aria-modal="true" aria-labelledby="account-0">
+          <header class="dialog-head">
+            <h2><span id="account-0">Account</span><small><bdi>mira@example.com</bdi></small></h2><button aria-label="Close" title="Close"><svg class="lucide" width="16" height="16" aria-hidden="true"><use href="#x"/></svg></button>
+          </header>
+          <div class="dialog-body">
+            <section class="part" aria-labelledby="account-you-title">
+              <h3 id="account-you-title">You</h3>
+              <form class="form line">
+                <div class="field"><label for="account-1">Name</label><input maxlength="80" autocomplete="name" id="account-1" value="Mira Chen">
+                </div><button class="button">Save</button>
+              </form>
+            </section>
+            <section class="part" aria-labelledby="account-ways-title">
+              <h3 id="account-ways-title">Signing in</h3>
+              <form class="form"><input autocomplete="username" readonly hidden type="email" value="mira@example.com">
+                <div class="field"><label for="account-2">Current password</label><input autocomplete="current-password" id="account-2" type="password">
+                </div>
+                <div class="field"><label for="account-3">New password</label><input autocomplete="new-password" minlength="10" id="account-3" aria-describedby="account-3_-hint" type="password"><small id="account-3_-hint">At least 10 characters.</small>
+                </div><label class="check"><input type="checkbox" checked value="on">Sign out all other devices</label><button class="button">Change password</button>
+              </form>
+              <div class="way">
+                <p><strong>Google</strong> is connected.</p><button class="quiet">Disconnect Google</button>
+              </div>
+            </section>
+            <section class="part" aria-labelledby="account-devices-title">
+              <h3 id="account-devices-title">Where you are signed in</h3>
+              <ul class="app-list">
+                <li><strong>Safari on Mac</strong><span>This browser</span>
+                </li>
+                <li><strong>Openpleat app on Mac</strong><span>Last used 3 hours ago</span><button class="quiet" aria-label="Sign out Openpleat app on Mac">Sign out</button>
+                </li>
+              </ul>
+            </section>
+            <section class="part" aria-labelledby="account-delete-title">
+              <h3 id="account-delete-title">Delete account</h3><button class="danger start">Delete account…</button>
+            </section>
+          </div>
+        </div>
+      </div></div>
+      <figcaption><strong>Account.</strong> Ways to sign in, devices, and the end of the account.</figcaption>
+    </figure>
+    <figure>
+      <div class="stage"><div class="scrim">
+        <div class="dialog" role="dialog" aria-modal="true" aria-labelledby="signedout-0">
+          <header class="dialog-head">
+            <h2><span id="signedout-0">Sign in again</span></h2><button aria-label="Close" data-tip="Close"><svg class="lucide" width="16" height="16" aria-hidden="true"><use href="#x"/></svg></button>
+          </header>
+          <div class="dialog-body">
+            <div class="part">
+              <p>You have been signed out. Your open documents stay here, and saving goes on once you are back.</p>
+              <form class="form">
+                <div class="field"><label for="signedout-1">Email</label><input autocomplete="username" readonly id="signedout-1" type="email" value="mira@example.com">
+                </div>
+                <div class="field"><label for="signedout-2">Password</label><input autocomplete="current-password" id="signedout-2" type="password">
+                </div><button class="primary">Sign in</button>
+              </form>
+              <p class="or"><span>or</span></p><button class="button google"><svg width="18" height="18" viewBox="0 0 48 48" aria-hidden="true"><path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z"/><path fill="#4285F4" d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z"/><path fill="#FBBC05" d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z"/><path fill="#34A853" d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z"/></svg>Continue with Google in a new tab</button>
+            </div>
+          </div>
+        </div>
+      </div></div>
+      <figcaption><strong>Signed out while working.</strong> The dialog lies above the open documents. Google opens in a new tab, and this one notices.</figcaption>
+    </figure>
+    </div>
+  </div>
+</body>
+</html>

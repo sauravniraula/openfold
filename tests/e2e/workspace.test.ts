@@ -293,6 +293,35 @@ test('follows changes made outside the app and survives losing the library', asy
   await expect(page.getByText('Nothing here yet')).toBeVisible()
 })
 
+test('open tabs show what the sync changed, unless they have unsaved edits', async ({ app, page }) => {
+  const root = await openFolder(app, page), note = join(root, 'note 2.md'), other = join(root, 'note 10.md'), plan = join(root, 'plan.board')
+  const text = page.locator('.cm-content'), tab = (name: string) => page.getByRole('tab', { name })
+  const el = (id: string, x: number) => ({ id, type: 'shape', shape: 'rect', x, y: 100, w: 120, h: 80, rotation: 0, opacity: 1, fill: '#dbe7ff', stroke: '#2f5bea', strokeWidth: 2, dash: 'solid', radius: 0, text: '', fontSize: 16, color: '#1f2430', align: 'center' })
+  await row(page, 'note 2.md').click()
+  await expect(text).toContainText('note 2.md')
+  await row(page, 'plan.board').click()
+  await expect(page.getByTestId('canvas')).toBeVisible()
+  writeFileSync(note, '# From the cloud\n')
+  writeFileSync(plan, JSON.stringify({ type: 'canvas-board', version: 1, background: '#ffffff', elements: [el('a', 100)] }))
+  await app.emit('workspace-change', [root])
+  await expect(page.locator('[data-element="a"]')).toHaveCount(1)
+  // It stays in front, and nothing is unsaved.
+  await expect(tab('plan.board')).toHaveAttribute('aria-selected', 'true')
+  await tab('note 2.md').click()
+  await expect(text).toContainText('From the cloud')
+
+  await page.evaluate(() => localStorage.setItem('auto-save', 'off'))
+  await page.reload()
+  await row(page, 'note 10.md').click()
+  await text.click()
+  await page.keyboard.type('mine ')
+  writeFileSync(other, '# Theirs\n')
+  await app.emit('workspace-change', [root])
+  await page.waitForTimeout(300)
+  await expect(text).toContainText('mine')
+  await expect(text).not.toContainText('Theirs')
+})
+
 test('remembers what was expanded and whether it was hidden', async ({ app, page }) => {
   await openFolder(app, page)
   await row(page, 'docs').click()

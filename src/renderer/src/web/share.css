@@ -1,0 +1,53 @@
+/* The page of a shared document, and the dialog that makes its link. Tokens and shared parts are in theme.css, app.css and web.css. */
+
+.shared-bar { flex: none; display: flex; align-items: center; gap: 8px; min-height: 44px; padding: 0 var(--inset) 0 4px; }
+.shared-bar > a { flex: none; display: grid; place-items: center; width: 32px; height: 32px; border-radius: 7px; color: var(--muted); }
+.shared-bar > a:hover { background: var(--soft); color: var(--ink); }
+.shared-bar h1 { flex: 0 1 auto; min-width: 0; margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--text-m); font-weight: 600; -webkit-user-select: text; user-select: text; }
+.shared-bar .muted { flex: none; margin-right: auto; padding-left: 4px; font-size: var(--text-s); }
+.shared-bar .select { flex: 0 1 auto; min-width: 0; max-width: 220px; height: 30px; text-overflow: ellipsis; }
+.shared-bar > button { flex: none; width: 32px; height: 32px; padding: 0; border-radius: 7px; color: var(--muted); }
+.shared-bar > button:hover { color: var(--ink); }
+.shared .pane { outline: none; }
+
+/* Only the board of the canvas, without the panels beside it and the tools for editing. */
+.shared-board { margin: 0 var(--inset); cursor: grab; }
+.shared-board .canvas-layout { grid-template: minmax(0, 1fr) / minmax(0, 1fr); }
+.shared-board .canvas-layout > :not(.canvas) { display: none; }
+.shared-board .canvas { grid-column: 1; cursor: grab !important; }
+.shared-board[data-held], .shared-board[data-held] .canvas { cursor: grabbing !important; }
+.shared-board .zoombar :is(i, [aria-label='Undo'], [aria-label='Redo'], [aria-label^='Snap to']) { display: none; }
+.shared-board .doc-card header button:not(:first-child) { display: none; }
+.shared-board .doc-body[data-interactive] { cursor: auto; }
+
+/* Fingers can't hover, and need more room. */
+@media (pointer: coarse) {
+  .shared-board .doc-card header > div { opacity: 1; }
+  .shared-board .zoombar button { width: 40px; height: 40px; }
+  .shared-bar > :is(a, button) { width: 40px; height: 40px; }
+}
+@media (max-width: 480px) {
+  .shared .paper { padding: 24px 20px 64px; }
+  .shared-bar h1 { flex: 1 1 0; }
+  /* The pages get a line of their own, as wide as the board, so that the name keeps its room. */
+  .shared-bar { flex-wrap: wrap; }
+  .shared-bar .select { order: 1; flex: 1 0 calc(100% - 2px); max-width: none; height: 34px; margin: 0 0 var(--inset) 2px; }
+}
+
+/* The dialog */
+.share h2 { overflow-wrap: anywhere; }
+.share .points { margin: 0; }
+.share p + .points { margin-top: 14px; }
+.share .points + .primary { margin-top: 18px; min-height: 34px; }
+.share .line { align-items: end; margin-bottom: 18px; }
+.share .form.line > .button { min-width: 116px; height: 34px; margin-top: 0; }
+.share .off { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
+.share .off .danger { flex: none; margin-right: -12px; }
+/* What changes on screen is plain to see. This is for who can't. */
+.share-done { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+@media (max-width: 480px) {
+  .share .line { grid-template-columns: minmax(0, 1fr); }
+  .share .form.line > .button { justify-self: start; }
+  .share .off { display: grid; justify-items: start; gap: 6px; }
+  .share .off .danger { margin-left: -12px; }
+}

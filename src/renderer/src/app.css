@@ -95,6 +95,10 @@ main > section { position: absolute; inset: 0 0 var(--inset); }
 .tabs .menu > button:not(.button) { width: 30px; height: 30px; padding: 0; border-radius: 7px; color: var(--muted); }
 .tabs .menu > button:not(.button):is(:hover, [aria-expanded='true']) { color: var(--ink); }
 .tabs .menu > .button { height: 30px; margin-left: 6px; }
+/* A menu named by what is chosen in it: the workspace, in the web version. */
+.tabs .menu > button.menu-text { width: auto; gap: 5px; padding: 0 9px; color: var(--ink); font-weight: 600; }
+.menu-text > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.menu-text .caret { color: var(--muted); }
 
 /* MCP entry. Filled when running, a ring when off, a triangle when it needs attention. */
 .mcp-button { flex: none; height: 30px; gap: 7px; padding: 0 9px; border-radius: 7px; font-weight: 500; color: var(--muted); }
@@ -123,6 +127,11 @@ main > section { position: absolute; inset: 0 0 var(--inset); }
 :is(.menu, .popup) [role^='menuitem']:focus :is(kbd, .lucide, .lucide:not(.kind)) { color: inherit; }
 :is(.menu, .popup) kbd { font-weight: 400; margin-left: auto; padding-left: 28px; font-size: var(--text-s); letter-spacing: 0.04em; }
 :is(.menu, .popup) :is(.check, .more) { margin-left: auto; }
+/* What there is to know about a row, such as one's role in a workspace. */
+.menu [role^='menuitem'] .name { max-width: 240px; overflow: hidden; text-overflow: ellipsis; }
+.menu [role^='menuitem'] .note { margin-left: auto; padding-left: 28px; color: var(--muted); font-size: var(--text-s); font-weight: 400; }
+.menu [role^='menuitem']:focus .note { color: inherit; }
+.menu .note + .check { margin-left: 0; }
 :is(.menu, .popup) hr { border: 0; border-top: 1px solid var(--line); margin: 5px 9px; }
 /* The right-click menu. ContextMenu.tsx places it at the pointer and keeps it inside the window. */
 .menu.context { position: fixed; z-index: 50; }

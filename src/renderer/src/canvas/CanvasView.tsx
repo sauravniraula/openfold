@@ -6,6 +6,8 @@ import { DocumentEditor } from '../components/DocumentEditor'
 import { PanelEdge } from '../components/PanelEdge'
 import { LIMITS, resizePanel, showPanel, usePanels, type Panel } from '../lib/panels'
 import { openFile, toast } from '../lib/docs'
+import { pointAt } from '../lib/live'
+import { merged } from '../lib/merge'
 import { copyForAi } from '../lib/selection'
 import { withFrameContents, type Board, type BoardState, type Camera, type Editing } from './board'
 import { bendPoint, bendTo, bounds, boxFromPoints, center, containsPt, corners, distToSegment, hit, intersects, lineWith, nearestAnchor, oddAnchors, onLine, outlines, resizeBox, resizeRotated, rotate, scaleInto, translate, union, withRoute, type Handle } from './geometry'
@@ -19,6 +21,7 @@ import { FRAME_LINE, SHAPES, uid, type Bind, type Box, type DocEl, type El, type
 import { angleStep } from './outline'
 import { Overlay } from './Overlay'
 import { Pages } from './Pages'
+import { Peers } from './Peers'
 import { createPictures, lookAt } from './pictures'
 import { dragTarget, finishPen, nudgeAt, pullHandles, readTarget, removeAt, toggleAt } from './pen'
 import { pasteSvg, shapeKey } from './ShapeControls'
@@ -268,8 +271,8 @@ function Edge({ of: panel }: { of: Panel }) {
 }
 
 export const CanvasView = memo(function CanvasView({ board, active }: { board: Board; active: boolean }) {
-  const { page, elements, groups, tool, editing, background, expanded: expandedId, sized } = useStore(board.store, useShallow((s) => ({
-    page: s.page, elements: s.elements, groups: s.groups, tool: s.tool, editing: s.editing, background: s.background, expanded: s.expanded, sized: s.viewport.w > 0
+  const { page, elements, groups, tool, editing, background, expanded: expandedId, readOnly, sized } = useStore(board.store, useShallow((s) => ({
+    page: s.page, elements: s.elements, groups: s.groups, tool: s.tool, editing: s.editing, background: s.background, expanded: s.expanded, readOnly: s.readOnly, sized: s.viewport.w > 0
   })))
   const area = useStore(board.store, useShallow(mountedArea))
   const root = useRef<HTMLDivElement>(null)
@@ -284,10 +287,13 @@ export const CanvasView = memo(function CanvasView({ board, active }: { board: B
   const [near, setNear] = useState<string | null>(null)
   const [menu, setMenu] = useState<MenuSpot | null>(null)
   const closeMenu = useCallback(() => setMenu(null), [])
+  /** Nearly everything in it is a change. */
+  const openMenu = useCallback((spot: MenuSpot) => { if (!board.get().readOnly) setMenu(spot) }, [board])
 
   // Handlers below also run from listeners attached once, so they read live state from the board and refs.
   const toWorld = (e: ClientPoint) => clientToWorld(board, e)
   const viewCenter = () => center(board.viewBox())
+  const readOnlyNow = () => board.get().readOnly
   const opts = (e: Input): SnapOpts => {
     const s = board.get(), off = e.metaKey || e.ctrlKey
     return { threshold: 6 / s.camera.z, objects: s.snapObjects && !off, grid: s.snapGrid && !off }
@@ -326,6 +332,8 @@ export const CanvasView = memo(function CanvasView({ board, active }: { board: B
   function write(g: Gesture, fn: (before: El[]) => El[], held?: ReadonlySet<string>) {
     if (!g.before) {
       g.before = board.get().elements
+      // What others change meanwhile comes after it.
+      board.hold(true)
       board.mark()
       if (['move', 'resize', 'rotate', 'endpoint', 'reshape'].includes(g.type)) setDragging(g.type)
     }
@@ -355,6 +363,7 @@ export const CanvasView = memo(function CanvasView({ board, active }: { board: B
   }
   function release() {
     gesture.current = null
+    board.hold(false)
     setPanning(false); setDragging(null); setNear(null)
     board.set({ guides: [], marquee: null })
   }
@@ -429,6 +438,7 @@ export const CanvasView = memo(function CanvasView({ board, active }: { board: B
   }
 
   function startEditing(e: El) {
+    if (readOnlyNow()) { if (e.type === 'doc') board.set({ selection: [e.id], editing: { id: e.id, mode: 'interact' } }); return }
     if (e.locked) return
     if (e.type === 'doc') board.set({ selection: [e.id], editing: { id: e.id, mode: e.kind === 'markdown' ? 'source' : 'interact' } })
     // The text of a mask does not show.
@@ -472,7 +482,7 @@ export const CanvasView = memo(function CanvasView({ board, active }: { board: B
       begin({ type: 'pan' })
       return setPanning(true)
     }
-    if (handle && tool === 'select') return grabHandle(handle, p, begin)
+    if (handle && tool === 'select' && !s.readOnly) return grabHandle(handle, p, begin)
     if (tool === 'select') {
       const target = pick(p)
       if (!target) return void begin({ type: 'marquee', start: p, base: e.shiftKey ? s.selection : [], clear: !e.shiftKey })
@@ -480,6 +490,8 @@ export const CanvasView = memo(function CanvasView({ board, active }: { board: B
       if (!already) board.select(e.shiftKey ? [...s.selection, ...ids] : ids)
       // What a press on something already selected means is only known on release: a click or a drag.
       const click = already ? (e.shiftKey ? s.selection.filter((id) => !ids.includes(id)) : ids) : null
+      // Someone who may only look selects, and moves nothing.
+      if (s.readOnly) return click ? board.select(click) : undefined
       const { elements } = board.get(), moving = withFrameContents(elements, board.editable())
       const items = elements.filter((x) => moving.has(x.id))
       // A connector from something moving to something still stays glued at both ends.
@@ -569,6 +581,7 @@ export const CanvasView = memo(function CanvasView({ board, active }: { board: B
 
   function onPointerMove(e: React.PointerEvent) {
     pointer.current = { clientX: e.clientX, clientY: e.clientY }
+    if (window.api.web) pointAt(board, toWorld(e))
     const g = gesture.current
     if (g && e.pointerId !== g.pointerId) return
     const { tool, camera, elements } = board.get()
@@ -814,7 +827,7 @@ export const CanvasView = memo(function CanvasView({ board, active }: { board: B
     const next = target && entered(board.get(), target)
     if (next) return board.select(next)
     if (target && target.type !== 'frame') return startEditing(target)
-    if (over?.closest('[data-handle]')) return
+    if (over?.closest('[data-handle]') || readOnlyNow()) return
     const el = newElement('text', { x: p.x, y: p.y - 13 })!
     board.add([{ ...el, w: 2, h: 27 }])
     board.set({ editing: { id: el.id, mode: 'text' } })
@@ -835,14 +848,14 @@ export const CanvasView = memo(function CanvasView({ board, active }: { board: B
       if (!target) board.select([])
       else if (!selection.includes(target.id)) board.select(target.locked ? [target.id] : clickIds(target))
     }
-    setMenu({ x: e.clientX, y: e.clientY, at: p, byKey: false })
+    openMenu({ x: e.clientX, y: e.clientY, at: p, byKey: false })
   }
   /** At the selection, or at the pointer when nothing is selected. */
   function openMenuByKey() {
     const r = root.current!.getBoundingClientRect(), c = board.get().camera, box = union(board.selected().map(bounds)), m = box && center(box)
     const to = m ? { clientX: r.left + (m.x - c.x) * c.z, clientY: r.top + (m.y - c.y) * c.z } : (pointer.current ?? { clientX: r.left + r.width / 2, clientY: r.top + r.height / 2 })
     const x = Math.max(r.left, Math.min(r.right, to.clientX)), y = Math.max(r.top, Math.min(r.bottom, to.clientY))
-    setMenu({ x, y, at: toWorld({ clientX: x, clientY: y }), byKey: true })
+    openMenu({ x, y, at: toWorld({ clientX: x, clientY: y }), byKey: true })
   }
   /** A clipboard command from the menu: where to paste, and whether the web view let it reach the handlers below. */
   const command = useRef<{ at?: Pt; done: boolean } | null>(null)
@@ -944,6 +957,9 @@ export const CanvasView = memo(function CanvasView({ board, active }: { board: B
 
   // Picking another tool keeps what the pen has drawn so far.
   useEffect(() => { if (tool !== 'pen') finishPen(board) }, [tool, board])
+
+  // Access can end in the middle of a drag.
+  useEffect(() => { if (readOnly) cancel() }, [readOnly]) // eslint-disable-line react-hooks/exhaustive-deps
 
   // Another page is on screen, and what was going on belongs to the one before.
   const shownPage = useRef(page)
@@ -1126,15 +1142,16 @@ export const CanvasView = memo(function CanvasView({ board, active }: { board: B
 
   return (
     <div className="canvas-layout">
-      <LayersPanel board={board} paused={!!dragging} onMenu={setMenu} />
+      <LayersPanel board={board} paused={!!dragging} onMenu={openMenu} />
       <Edge of="layers" />
       <div
-        ref={root} className={`canvas ${space || tool !== 'select' ? 'tooling' : ''} ${dragging ? 'dragging' : ''} ${dragging === 'move' ? 'moving' : ''}`} data-testid="canvas" style={{ cursor, backgroundColor: background }}
+        ref={root} className={`canvas ${space || tool !== 'select' ? 'tooling' : ''} ${dragging ? 'dragging' : ''} ${dragging === 'move' ? 'moving' : ''} ${readOnly ? 'viewing' : ''}`} data-testid="canvas" style={{ cursor, backgroundColor: background }}
         onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={onPointerUp} onPointerCancel={onPointerCancel} onLostPointerCapture={onLostPointerCapture} onDoubleClick={onDoubleClick} onContextMenu={onContextMenu}
         // The middle button pans; it must not start autoscroll or paste.
         onMouseDown={(e) => { if (e.button === 1) e.preventDefault() }}
         onPointerLeave={() => {
           pointer.current = null
+          pointAt(board, null)
           const { pen } = board.get()
           if (tool === 'pen' && !gesture.current) board.set({ guides: [], pen: pen && { points: pen.points } })
         }}
@@ -1144,17 +1161,19 @@ export const CanvasView = memo(function CanvasView({ board, active }: { board: B
         <canvas ref={dots} className="dots" aria-hidden />
         <div className="scene"><div ref={world} className="world">{layer}</div></div>
         <Overlay board={board} near={near} />
-        <ToolPanel board={board} />
+        <Peers board={board} />
+        {!readOnly && <ToolPanel board={board} />}
         <ZoomPanel board={board} />
-        <VariableEditor board={board} />
+        {!readOnly && <VariableEditor board={board} />}
       </div>
       <Edge of="properties" />
-      <InspectorPanel board={board} />
+      {/* Shows how something is made, also to those who cannot change it. */}
+      {readOnly ? <fieldset className="looking" disabled><InspectorPanel board={board} /></fieldset> : <InspectorPanel board={board} />}
       {menu && <ContextMenu key={`${menu.x},${menu.y}`} board={board} spot={menu} clipboard={clipboard} onClose={closeMenu} />}
       {expanded && (
         <div className="modal" role="dialog" aria-label={expanded.title} onKeyDown={(e) => { if (e.key === 'Escape') board.set({ expanded: null }) }}>
           <div className="modal-body">
-            <DocumentEditor id={`expanded-${expanded.id.toLowerCase().replace(/[^a-z0-9-]/g, '')}`} kind={expanded.kind} text={expanded.content} onChange={(content) => board.patch([expanded.id], (x) => ({ ...x, content }) as El, `doc-${expanded.id}`)}>
+            <DocumentEditor id={`expanded-${expanded.id.toLowerCase().replace(/[^a-z0-9-]/g, '')}`} kind={expanded.kind} text={expanded.content} readOnly={readOnly} onChange={(content, was) => board.patch([expanded.id], (x) => ({ ...x, content: merged(was, (x as DocEl).content, content) }) as El, `doc-${expanded.id}`)}>
               <strong className="grow">{expanded.title}</strong>
               <button className="primary" onClick={() => board.set({ expanded: null })}>Done</button>
             </DocumentEditor>

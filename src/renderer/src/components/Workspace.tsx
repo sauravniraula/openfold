@@ -1,6 +1,7 @@
 import { ChevronRight, CodeXml, Ellipsis, File, FilePlus, FileText, Folder, FolderOpen, FolderPlus, Image } from 'lucide-react'
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent } from 'react'
 import { APP_NAME, type Entry } from '../../../shared/api'
+import { canEdit } from '../../../shared/cloud'
 import { activeDoc, toast, useDocs } from '../lib/docs'
 import {
   attempt, changeLibrary, confirmAndTrash, createEntry, expand, moveEntry, openEntry, openLibrary, parentOf, reason, rebase, refresh, renameEntry,
@@ -96,7 +97,8 @@ function NameInput({ value, label, submit, done }: { value: string; label: strin
   )
 }
 
-export function Workspace() {
+/** `onShare` makes a link to a document, which only the web version can. */
+export function Workspace({ onShare }: { onShare?: (path: string) => void }) {
   const { root, dirs, expanded, selected, cut, edit, error, collapsed } = useWorkspace()
   const openPath = useDocs((s) => s.docs.find((d) => d.id === s.active)?.path)
   const tree = useRef<HTMLDivElement>(null)
@@ -169,15 +171,17 @@ export function Workspace() {
     return () => clearInterval(timer)
   }, [edge])
 
+  // On the web the library is a workspace of several people: it has no folder on this computer, and some only read it.
+  const { web } = window.api, changes = !web || canEdit(web.workspace.role), what = web ? 'Workspace' : 'Library'
   if (collapsed) return null
   if (!root || error) return (
-    <aside className="workspace" aria-label="Library">
+    <aside className="workspace" aria-label={what}>
       <header className="workspace-head"><h2 title={root?.path ?? APP_NAME} aria-label={root?.name ?? APP_NAME}><Mark /></h2></header>
       {error && (
         <div className="workspace-state" role="alert">
-          <strong>Your library can’t be shown</strong>
+          <strong>{web ? 'This workspace' : 'Your library'} can’t be shown</strong>
           <p>{error}</p>
-          <div className="actions"><button className="button" onClick={() => void openLibrary()}>Try again</button><button className="button" onClick={() => void attempt(changeLibrary())}>Change folder…</button></div>
+          <div className="actions"><button className="button" onClick={() => void openLibrary()}>Try again</button>{!web && <button className="button" onClick={() => void attempt(changeLibrary())}>Change folder…</button>}</div>
         </div>
       )}
     </aside>
@@ -212,18 +216,23 @@ export function Workspace() {
     return attempt(window.api.dropEntry(e.path, b.left + b.width / 2, b.top + b.height / 2))
   }
 
-  const actions = (e: Entry | null): (MenuItem | null)[] => [
-    ...(e && e.kind !== 'folder' && e.kind !== 'other' ? [{ label: 'Open', run: () => activateRow(e) }] : []),
-    ...(e && EMBEDS.test(e.name) && e.kind !== 'folder' && activeDoc()?.kind === 'canvas' ? [{ label: 'Add to canvas', run: () => addToCanvas(e) }] : []),
-    ...(e && e.kind !== 'folder' ? [] : NEW.map(([kind, label]) => ({ label, run: () => startNew(kind, folderOf(e)) }))),
-    null,
-    ...(e ? [{ label: 'Rename', run: () => setEdit({ path: e.path }) }, { label: 'Cut', run: () => useWorkspace.setState({ cut: e.path }) }] : []),
-    { label: 'Paste', run: () => paste(e), disabled: !cut },
-    { label: mac ? 'Reveal in Finder' : 'Show in file manager', run: () => attempt(window.api.revealEntry(e?.path ?? root.path)) },
-    null,
-    ...(e ? [{ label: 'Move to trash', run: () => attempt(confirmAndTrash(e)), danger: true }]
-      : [{ label: 'Refresh', run: () => refresh() }, { label: 'Change folder…', run: () => attempt(changeLibrary()) }, ...(root.isDefault ? [] : [{ label: 'Use default folder', run: () => attempt(changeLibrary(true)) }])])
-  ]
+  const actions = (e: Entry | null): (MenuItem | null)[] => {
+    const groups: MenuItem[][] = [
+      [
+        ...(e && e.kind !== 'folder' && e.kind !== 'other' ? [{ label: 'Open', run: () => activateRow(e) }, ...(onShare && changes ? [{ label: 'Share…', run: () => onShare(e.path) }] : [])] : []),
+        ...(e && EMBEDS.test(e.name) && e.kind !== 'folder' && activeDoc()?.kind === 'canvas' && changes ? [{ label: 'Add to canvas', run: () => addToCanvas(e) }] : []),
+        ...((e && e.kind !== 'folder') || !changes ? [] : NEW.map(([kind, label]) => ({ label, run: () => startNew(kind, folderOf(e)) })))
+      ],
+      [
+        ...(e && changes ? [{ label: 'Rename', run: () => setEdit({ path: e.path }) }, { label: 'Cut', run: () => useWorkspace.setState({ cut: e.path }) }] : []),
+        ...(changes ? [{ label: 'Paste', run: () => paste(e), disabled: !cut }] : []),
+        ...(web ? [] : [{ label: mac ? 'Reveal in Finder' : 'Show in file manager', run: () => attempt(window.api.revealEntry(e?.path ?? root.path)) }])
+      ],
+      e ? (changes ? [{ label: 'Move to trash', run: () => attempt(confirmAndTrash(e)), danger: true }] : [])
+        : [{ label: 'Refresh', run: () => refresh() }, ...(web ? [] : [{ label: 'Change folder…', run: () => attempt(changeLibrary()) }, ...(root.isDefault ? [] : [{ label: 'Use default folder', run: () => attempt(changeLibrary(true)) }])])]
+    ]
+    return groups.filter((g) => g.length).flatMap((g, i) => (i ? [null, ...g] : g))
+  }
   const below = (el: Element, items: MenuState['items']) => { const b = el.getBoundingClientRect(); setMenu({ x: b.left, y: b.bottom + 4, items }) }
   const rowElement = (i: number) => tree.current?.querySelector(`#workspace-row-${i}`)
 
@@ -232,6 +241,8 @@ export function Workspace() {
     const mod = e.metaKey || e.ctrlKey, row = rows[current], entry = row?.entry ?? null, k = e.key
     const run = (fn: () => unknown) => { e.preventDefault(); e.stopPropagation(); void fn() }
     const go = (i: number) => run(() => { const r = rows[Math.max(0, Math.min(rows.length - 1, i))]; if (r?.entry) select(r.path) })
+    // Keys that change something do nothing for someone who only reads.
+    if (!changes && (k === 'Backspace' || k === 'Delete' || k === 'F2' || (mod && /^[xv]$/i.test(k)))) return run(() => {})
     if (mod && k === 'Backspace') return run(() => entry && attempt(confirmAndTrash(entry)))
     if (mod && k.toLowerCase() === 'x') return run(() => entry && useWorkspace.setState({ cut: entry.path }))
     if (mod && k.toLowerCase() === 'v') return run(() => paste(entry))
@@ -298,12 +309,12 @@ export function Workspace() {
   const visible = rows.map((r, i) => [r, i] as const).filter(([, i]) => (i >= first && i < last) || i === current || i === editing)
 
   return (
-    <aside className="workspace" aria-label="Library">
+    <aside className="workspace" aria-label={what}>
       <header className="workspace-head">
         <h2 title={root.path} aria-label={root.name}><Mark /></h2>
-        <button aria-label="New file" title="New file" aria-haspopup="menu" onClick={(e) => below(e.currentTarget, NEW.filter(([kind]) => kind !== 'folder').map(([kind, label]) => ({ label, run: () => startNew(kind, folderOf(rows[current]?.entry ?? null)) })))}><FilePlus size={15} /></button>
-        <button aria-label="New folder" title="New folder" onClick={() => void startNew('folder', folderOf(rows[current]?.entry ?? null))}><FolderPlus size={15} /></button>
-        <button aria-label="Library actions" title="Library actions" aria-haspopup="menu" onClick={(e) => below(e.currentTarget, actions(null))}><Ellipsis size={15} /></button>
+        {changes && <><button aria-label="New file" title="New file" aria-haspopup="menu" onClick={(e) => below(e.currentTarget, NEW.filter(([kind]) => kind !== 'folder').map(([kind, label]) => ({ label, run: () => startNew(kind, folderOf(rows[current]?.entry ?? null)) })))}><FilePlus size={15} /></button>
+        <button aria-label="New folder" title="New folder" onClick={() => void startNew('folder', folderOf(rows[current]?.entry ?? null))}><FolderPlus size={15} /></button></>}
+        <button aria-label={`${what} actions`} title={`${what} actions`} aria-haspopup="menu" onClick={(e) => below(e.currentTarget, actions(null))}><Ellipsis size={15} /></button>
       </header>
       <div
         className={`workspace-tree ${drag?.to === root.path ? 'is-drop-target' : ''}`} role="tree" aria-label={root.name} aria-busy={!dirs[root.path]} tabIndex={0} ref={tree}
@@ -334,7 +345,7 @@ export function Workspace() {
                 className={`workspace-row ${kind === 'other' ? 'is-unsupported' : ''} ${path === cut && entry ? 'is-cut' : ''} ${entry && drag?.to === path ? 'is-drop-target' : ''}`}
                 title={!entry ? undefined : picture ? `${entry.name}\nDrag it onto a canvas to add it` : kind === 'other' ? `${entry.name}\n${APP_NAME} can’t open this kind of file` : entry.name}
                 style={{ top: i * ROW, height: ROW, paddingLeft: 4 + (level - 1) * 12, '--depth': level - 1 } as CSSProperties}
-                onPointerDown={(e) => { dragged.current = false; if (entry && e.button === 0 && i !== editing) press.current = { entry, x: e.clientX, y: e.clientY, id: e.pointerId } }}
+                onPointerDown={(e) => { dragged.current = false; if (entry && changes && e.button === 0 && i !== editing) press.current = { entry, x: e.clientX, y: e.clientY, id: e.pointerId } }}
                 onClick={() => { if (!entry || dragged.current || i === editing) return; select(path); activateRow(entry) }}
               >
                 <ChevronRight className="workspace-twist" size={13} visibility={kind === 'folder' ? undefined : 'hidden'} /><Icon className={`icon kind-${kind}`} size={14} />
@@ -346,7 +357,7 @@ export function Workspace() {
           })}
         </div>
         {!rows.length && (dirs[root.path]
-          ? <div className="workspace-state"><strong>Nothing here yet</strong><p>Everything you make is saved in this folder.</p></div>
+          ? <div className="workspace-state"><strong>Nothing here yet</strong><p>{!web ? 'Everything you make is saved in this folder.' : changes ? 'Everything made here is saved in this workspace, for everyone in it.' : 'Documents show up here once someone adds them.'}</p></div>
           : <p className="workspace-loading">Loading…</p>)}
       </div>
       {drag && <div className={`workspace-ghost ${drag.to || drag.canvas ? '' : 'is-refused'}`} style={{ left: drag.x + 12, top: drag.y + 8 }}>{drag.entry.name}</div>}

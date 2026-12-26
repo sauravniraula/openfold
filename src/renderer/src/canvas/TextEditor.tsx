@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useRef } from 'react'
 import { useFonts } from '../lib/fonts'
+import { merged } from '../lib/merge'
 import type { Board } from './board'
 import { alike } from './links'
 import { BOLD, REGULAR, type El, type TextStyle } from './model'
@@ -113,6 +114,8 @@ export function TextEditor({ e, board }: { e: TextualEl; board: Board }) {
     while (end < Math.min(was.length, el.text.length) && was[was.length - 1 - end] === el.text[el.text.length - 1 - end]) end++
     const at = caret.current ?? (was === el.text ? null : el.text.length - end)
     caret.current = null
+    // What someone else writes in the same text leaves the selection where it was in the words.
+    if (textRange?.moved) { const { id, from, to } = textRange; board.set({ textRange: { id, from, to } }); return place(root, textRange) }
     place(root, at === null ? (textRange ?? { from: 0, to: 0 }) : { from: at, to: at })
   }, [board, now])
 
@@ -156,7 +159,12 @@ export function TextEditor({ e, board }: { e: TextualEl; board: Board }) {
   }, [board, id, now])
   useEffect(() => {
     const root = ref.current!
-    const read = () => { const all = leaves(root); change(wordsOf(all), selectionIn(root)?.to ?? wordsOf(all).length) }
+    const read = () => {
+      const words = wordsOf(leaves(root)), was = shown.current, text = now()?.text ?? was
+      shown.current = words
+      // While an input method is composing, the page does not show yet what someone else wrote.
+      change(text === was ? words : merged(was, text, words), selectionIn(root)?.to ?? words.length)
+    }
     const before = (ev: InputEvent) => {
       const { inputType: type } = ev
       if (type === 'insertParagraph' || type === 'insertLineBreak') { ev.preventDefault(); insert('\n') }
@@ -177,7 +185,7 @@ export function TextEditor({ e, board }: { e: TextualEl; board: Board }) {
       for (const [name, fn] of events) root.removeEventListener(name, fn as EventListener)
       document.removeEventListener('selectionchange', select)
     }
-  }, [board, id, change, insert, show])
+  }, [board, id, change, insert, now, show])
 
   useFonts((s) => s.version)
   const box = textBox(e)

@@ -1,6 +1,6 @@
 import { create } from 'zustand'
 import type { DocKind, Entry, LibraryChange, Workspace } from '../../../shared/api'
-import { activate, detach, newDoc, openFile, relocate, STARTER, toast, UNTITLED, useDocs } from './docs'
+import { activate, detach, newDoc, openFile, relocate, reread, STARTER, toast, UNTITLED, useDocs } from './docs'
 
 /** The library, the one folder documents are kept in: listings, selection and every file operation. The sidebar only draws this. */
 
@@ -115,7 +115,7 @@ export async function openLibrary() {
 /** Opens the library and keeps the sidebar current. Returns a function that stops it. */
 export function startWorkspace() {
   void openLibrary()
-  const off = window.api.onWorkspaceChange((dirs) => void refresh(dirs))
+  const off = window.api.onWorkspaceChange((dirs) => { void refresh(dirs); reread(dirs) })
   // Covers network drives and anything else that doesn't report changes.
   const focus = () => void refresh()
   window.addEventListener('focus', focus)
