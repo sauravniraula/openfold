@@ -48,7 +48,7 @@ To set it up in another account:
    npx wrangler d1 migrations apply openpleat --remote --config cloud/wrangler.jsonc
    ```
 
-3. Google. In the [Google Cloud console](https://console.cloud.google.com/auth/clients), create an OAuth client of the type “Web application” with the redirect URI `https://openpleat.pages.dev/api/auth/callback/google`, and publish the app under “Audience”. Until then only test users can sign in.
+3. Google. In the [Google Cloud console](https://console.cloud.google.com/auth/clients), create an OAuth client of the type “Web application” with the redirect URI `https://openpleat.pages.dev/api/auth/callback/google`, and publish the app under “Audience”. Before that, “Branding” needs the home page and the privacy policy, `https://openpleat.pages.dev/privacy`. Whoever changes what is stored, or for how long, changes `website/public/privacy.html` too. Until then only test users can sign in.
 
 4. The Worker and its secrets. Whoever changes `AUTH_SECRET` later signs everyone out.
 

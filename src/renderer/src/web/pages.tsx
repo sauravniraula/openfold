@@ -81,7 +81,7 @@ export function SignIn({ offer, next, error, query }: PageProps) {
         <Field label="Password" name="password" type="password" autoComplete="current-password" action={offer.email && <a href={withNext('/reset', next)}>Forgot password?</a>} />
       </Form>}
       {offer.google && <Google next={next} from="/sign-in" alone={!offer.password} />}
-      {!offer.password && <p className="gate-note">{APP_NAME} gets your name, address and picture from Google, and nothing else.</p>}
+      {!offer.password && <p className="gate-note">{APP_NAME} gets your name, address and picture from Google, and nothing else. <a href="/privacy">Privacy</a></p>}
       <p className="gate-foot">{offer.password ? <>New here? <a href={withNext('/sign-up', next)}>Create an account</a></> : <>No account? <a href="/#download">Get the app for Mac and Linux</a></>}</p>
     </Page>
   )
