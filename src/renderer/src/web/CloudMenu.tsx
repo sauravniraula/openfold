@@ -92,6 +92,13 @@ export function CloudMenu({ me, workspace, offer, account }: { me: Me; workspace
     if (path || started) showInAddress(path)
   }, [path])
 
+  // Once the app is on screen, because most people have no AI app connected.
+  useEffect(() => {
+    let stop = () => {}, gone = false
+    void import('./mcp').then(({ startMcp }) => { if (!gone) stop = startMcp(workspace.id) }, () => {})
+    return () => { gone = true; stop() }
+  }, [])
+
   const signOut = () => leave(async () => { await ask(auth.signOut()); await go('/sign-in') }).catch((e: Error) => toast(e.message, true))
   const items = (): (Item | null)[] => [
     ...me.workspaces.map((w): Item => [w.name, () => { if (w.id !== workspace.id) void leave(() => go(`/w/${w.id}`)) }, undefined, undefined, w.id === workspace.id, ROLES[w.role].name]),

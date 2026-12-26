@@ -78,6 +78,8 @@ const user = { id: 'u1', name: 'Mira Chen', email: 'mira@example.com', image: nu
 const person = (role: Role = 'owner'): Me => ({ user, workspaces: [{ id: 'w1', name: 'Studio', role }, { id: 'w2', name: 'Client work', role: 'viewer' }] })
 const failure = (status: number, code: string, message = code): Answer => ({ status, json: { code, message } })
 const heading = (page: Page, name: string) => page.getByRole('heading', { level: 1, name })
+/** For looking at: SHOTS=folder keeps pictures. */
+const shot = async (page: Page, name: string) => { if (process.env.SHOTS) await page.screenshot({ path: join(process.env.SHOTS, `${name}.png`), fullPage: true }) }
 const soon = new Date(Date.now() + 6 * 24 * 60 * 60_000).toISOString()
 
 test('signing in leads to the address that was asked for', async ({ cloud, page }) => {
@@ -297,6 +299,127 @@ test('a computer is connected only by a deliberate click', async ({ cloud, page 
   expect(cloud.sent('/device/approve')).toHaveLength(1)
 })
 
+const ASK = `/connect?response_type=code&client_id=abc&redirect_uri=${encodeURIComponent('http://127.0.0.1:5123/callback')}&state=a%2Bb&code_challenge=x&code_challenge_method=S256`
+const refused = (code: string, message: string, status = 400): Answer => ({ status, json: { error: { code, message } } })
+
+test('an AI app is connected only by a deliberate click, to one workspace', async ({ cloud, page }) => {
+  await cloud.goto(ASK)
+  await expect(heading(page, 'Sign in')).toBeVisible()
+  await expect(page.getByText('Then you can connect the AI app.')).toBeVisible()
+  // The whole request comes back after signing in.
+  expect(new URL(page.url()).searchParams.get('next')).toBe(ASK)
+  cloud.on['/sign-in/email'] = () => { cloud.me = person(); return { json: { token: 't', user } } }
+  let asked = ''
+  cloud.on['/mcp/request'] = (_, query) => { asked = `/connect?${query}`; return { json: { name: 'Claude <b>Code</b>', host: '127.0.0.1', local: true } } }
+  await page.getByLabel('Email').fill('mira@example.com')
+  await page.getByLabel('Password').fill('long enough now')
+  await page.keyboard.press('Enter')
+  await expect(heading(page, 'Connect this AI app?')).toBeVisible()
+  expect(cloud.at()).toBe(ASK)
+  expect(asked).toBe(ASK)
+  const facts = page.locator('.facts')
+  await expect(facts).toContainText('Claude <b>Code</b>')
+  await expect(facts).toContainText('Openpleat has not checked it.')
+  await expect(facts).toContainText('An app on this computer')
+  await expect(page.getByText('mira@example.com')).toBeVisible()
+
+  const allow = page.getByRole('button', { name: 'Allow' }), deny = page.getByRole('button', { name: 'Deny' })
+  await expect(allow).toBeDisabled()
+  await expect(allow).toBeEnabled()
+  await expect(deny).toBeFocused()
+  const [a, b] = [(await allow.boundingBox())!, (await deny.boundingBox())!]
+  expect(a.width).toBeCloseTo(b.width, 0)
+
+  // As a viewer nothing but looking can be allowed.
+  const access = page.getByRole('group', { name: 'Access' }), edit = access.getByRole('button', { name: 'Can edit' }), view = access.getByRole('button', { name: 'Can only view' })
+  await expect(page.getByLabel('Workspace')).toHaveValue('w1')
+  await expect(edit).toHaveAttribute('aria-pressed', 'true')
+  await expect(access).toHaveAccessibleDescription(/change and delete documents and files in this workspace, as you can/)
+  await page.getByLabel('Workspace').selectOption('Client work')
+  await expect(edit).toBeDisabled()
+  await expect(view).toHaveAttribute('aria-pressed', 'true')
+  await shot(page, 'connect-viewer')
+  await expect(access).toHaveAccessibleDescription(/^You can only view this workspace, so the app can’t do more\. .*change nothing/)
+  await page.getByLabel('Workspace').selectOption('Studio')
+  await expect(edit).toHaveAttribute('aria-pressed', 'true')
+  await view.click()
+
+  // The app answers without a page of its own, so this one stays.
+  cloud.on['/mcp/decide'] = () => ({ json: { to: 'http://127.0.0.1:5123/callback?code=c1&state=a%2Bb' } })
+  const back: string[] = []
+  await page.route('http://127.0.0.1:5123/**', (route) => { back.push(route.request().url()); return route.fulfill({ status: 204 }) })
+  expect(cloud.sent('/mcp/decide')).toEqual([])
+  await allow.click()
+  await expect(heading(page, 'The app is connected')).toBeVisible()
+  await shot(page, 'connect-done')
+  await expect.poll(() => back).toEqual(['http://127.0.0.1:5123/callback?code=c1&state=a%2Bb'])
+  expect(cloud.sent('/mcp/decide')).toEqual([{ query: ASK.slice('/connect?'.length), allow: true, workspace: 'w1', access: 'read' }])
+  await expect(page.getByRole('link', { name: 'Open Studio' })).toHaveAttribute('href', '/w/w1')
+})
+
+test('an AI app is denied, and a website gets its answer', async ({ cloud, page }) => {
+  cloud.me = person()
+  cloud.on['/mcp/request'] = () => ({ json: { name: 'Claude', host: 'claude.ai', local: false } })
+  cloud.on['/mcp/decide'] = (body) => ({ json: { to: `https://claude.ai/back?${body.allow ? 'code=c1' : 'error=access_denied'}` } })
+  await page.route('https://claude.ai/**', (route) => route.fulfill({ contentType: 'text/html', body: '<h1>Claude</h1>' }))
+  const site = ASK.replace(encodeURIComponent('http://127.0.0.1:5123/callback'), encodeURIComponent('https://claude.ai/back'))
+  // The workspace that was open last is chosen.
+  await cloud.goto('/w/w2')
+  await expect(heading(page, 'Client work')).toBeVisible()
+  await cloud.goto(site)
+  await expect(page.locator('.facts')).toContainText('A website, not this computer')
+  await expect(page.locator('.caution')).toContainText('and trust claude.ai')
+  await expect(page.getByLabel('Workspace')).toHaveValue('w2')
+  await page.getByRole('button', { name: 'Deny' }).click()
+  await expect(heading(page, 'Claude')).toBeVisible()
+  expect(page.url()).toBe('https://claude.ai/back?error=access_denied')
+  expect(cloud.sent('/mcp/decide')).toEqual([{ query: site.slice('/connect?'.length), allow: false }])
+
+  // Too many apps is said where it can be tried again. A request that is over has a page of its own.
+  await cloud.goto(site)
+  cloud.on['/mcp/decide'] = () => refused('too-many', 'You can have at most 20 connected apps. Disconnect one first.', 429)
+  await page.getByRole('button', { name: 'Allow' }).click()
+  await expect(page.getByRole('alert')).toHaveText('You can have at most 20 connected apps. Disconnect one first.')
+  cloud.on['/mcp/decide'] = () => refused('not-found', 'Openpleat does not know this app.', 404)
+  await page.getByRole('button', { name: 'Allow' }).click()
+  await expect(heading(page, 'This request does not work')).toBeVisible()
+  await expect(page.getByText('Nothing was allowed.')).toBeVisible()
+
+  // An address that runs something is never opened, whoever sent it.
+  await cloud.goto(site)
+  cloud.on['/mcp/decide'] = () => ({ json: { to: 'javascript:document.title="run"' } })
+  await page.getByRole('button', { name: 'Allow' }).click()
+  await expect(page.getByRole('alert')).toContainText('can’t be opened')
+
+  // An app with a scheme of its own opens, and the page stays.
+  await cloud.goto(ASK.replace(encodeURIComponent('http://127.0.0.1:5123/callback'), encodeURIComponent('cursor://anysphere/back')))
+  await expect(page.locator('.facts')).toContainText('An app on this computer')
+  cloud.on['/mcp/decide'] = () => ({ json: { to: 'cursor://anysphere/back?error=access_denied' } })
+  await page.getByRole('button', { name: 'Deny' }).click()
+  await expect(heading(page, 'Nothing was allowed')).toBeVisible()
+})
+
+test('a request that is not valid, and a server that is away, say so', async ({ cloud, page }) => {
+  cloud.me = person()
+  cloud.on['/mcp/request'] = () => refused('bad-request', 'The app did not say who it is.')
+  await cloud.goto('/connect')
+  await expect(heading(page, 'This request does not work')).toBeVisible()
+  await expect(page.getByText('The app did not say who it is.')).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Allow' })).toHaveCount(0)
+  cloud.on['/mcp/request'] = () => refused('unavailable', 'The server had a problem.', 503)
+  await cloud.goto('/connect')
+  await expect(heading(page, 'Openpleat could not be loaded')).toBeVisible()
+  cloud.on['/mcp/request'] = () => ({ json: { name: 'Claude', host: 'claude.ai', local: false } })
+  await page.getByRole('button', { name: 'Try again' }).click()
+  await expect(heading(page, 'Connect this AI app?')).toBeVisible()
+  // Another account comes back to the same request.
+  cloud.on['/sign-out'] = () => { cloud.me = null; return { json: { success: true } } }
+  await cloud.goto(ASK)
+  await page.getByRole('button', { name: 'Switch account' }).click()
+  await expect(heading(page, 'Sign in')).toBeVisible()
+  expect(new URL(page.url()).searchParams.get('next')).toBe(ASK)
+})
+
 test('a workspace of others is not opened, and the last one is remembered', async ({ cloud, page }) => {
   cloud.me = person()
   await cloud.goto('/w/other')
@@ -449,6 +572,39 @@ test('the account: name, password, Google and devices', async ({ cloud }) => {
   await expect.poll(() => cloud.sent('/revoke-session')).toEqual([{ token: 't-s2' }])
 })
 
+test('the account lists AI apps, disconnects them after asking, and says how to connect one', async ({ cloud, page }) => {
+  let list = [{ id: 'g1', name: 'Claude <b>Code</b>', host: '127.0.0.1', workspace: 'w1', access: 'edit', created: 1, used: Date.now() - 3 * 60 * 60_000 }, { id: 'g2', name: 'Cursor', host: 'cursor', workspace: 'w2', access: 'read', created: 1, used: null }]
+  cloud.on['/mcp/apps'] = () => ({ json: list })
+  const apps = (await openAccount(cloud, ['credential'])).getByRole('region', { name: 'AI apps' })
+  await expect(apps.getByRole('listitem')).toHaveText([/Claude <b>Code<\/b>.*Studio, can edit, used 3 hours ago/, /Cursor.*Client work, can only view, not used yet/])
+  await apps.getByRole('button', { name: 'Disconnect Cursor' }).click()
+  await expect(apps.getByRole('button', { name: 'Disconnect now' })).toBeFocused()
+  await shot(page, 'apps')
+  await apps.getByRole('button', { name: 'Keep' }).click()
+  await expect(apps.getByRole('button', { name: 'Disconnect now' })).toHaveCount(0)
+  expect(cloud.calls.filter((c) => c.path.startsWith('/mcp/'))).toEqual([])
+  // It was disconnected elsewhere meanwhile: the list is right again, and says why nothing was done.
+  cloud.on['/mcp/apps/g2'] = () => { list = list.slice(0, 1); return refused('not-found', 'This app is not connected any more.', 404) }
+  await apps.getByRole('button', { name: 'Disconnect Cursor' }).click()
+  await apps.getByRole('button', { name: 'Disconnect now' }).click()
+  await expect(apps.getByRole('alert')).toHaveText('This app is not connected any more.')
+  await expect(apps.getByRole('listitem')).toHaveCount(1)
+
+  await apps.getByRole('button', { name: 'Connect an app' }).click()
+  await expect(apps.locator('.block code')).toHaveText(new RegExp(`claude mcp add --scope user .*--transport http .*openpleat ${cloud.url}/mcp`, 's'))
+  cloud.on['/mcp/apps/g1'] = () => { list = []; return { json: null } }
+  await apps.getByRole('button', { name: /^Disconnect Claude/ }).click()
+  await apps.getByRole('button', { name: 'Disconnect now' }).click()
+  await expect(apps.getByRole('button', { name: /^Disconnect/ })).toHaveCount(0)
+  // With none, the steps are there right away.
+  await apps.scrollIntoViewIfNeeded()
+  await shot(page, 'apps-none')
+  await apps.getByRole('button', { name: 'Cursor' }).click()
+  expect(JSON.parse(await apps.locator('.block code').innerText())).toEqual({ mcpServers: { openpleat: { url: `${cloud.url}/mcp` } } })
+  await apps.getByRole('button', { name: 'Another app' }).click()
+  await expect(apps.locator('.block code')).toHaveText(`${cloud.url}/mcp`)
+})
+
 test('an old session signs in again for its devices, and deleting needs the password', async ({ cloud, page }) => {
   const dialog = await openAccount(cloud, ['credential'])
   await expect(dialog.getByRole('button', { name: 'Connect Google' })).toBeVisible()
@@ -551,6 +707,7 @@ test('says when the server can’t be reached', async ({ cloud, page }) => {
 
 test('pages fit a narrow screen in both themes', async ({ cloud, page }) => {
   await page.setViewportSize({ width: 320, height: 640 })
+  cloud.on['/mcp/request'] = () => ({ json: { name: 'An app with quite a long name that goes on and on and on', host: 'a-very-long-name-of-a-website.example.com', local: false } })
   for (const scheme of ['light', 'dark'] as const) {
     await page.emulateMedia({ colorScheme: scheme })
     for (const path of ['/sign-in?error=account_not_linked', '/sign-up', '/reset', '/invite/i1']) {
@@ -559,5 +716,11 @@ test('pages fit a narrow screen in both themes', async ({ cloud, page }) => {
       await expect(page.locator('html')).toHaveAttribute('data-theme', scheme)
       expect(await page.locator('.gate').evaluate((e) => e.scrollWidth <= e.clientWidth), path).toBe(true)
     }
+    cloud.me = person()
+    await cloud.goto(ASK)
+    await expect(heading(page, 'Connect this AI app?')).toBeVisible()
+    expect(await page.locator('.gate').evaluate((e) => e.scrollWidth <= e.clientWidth)).toBe(true)
+    await shot(page, `connect-narrow-${scheme}`)
+    cloud.me = null
   }
 })

@@ -6,9 +6,11 @@ CREATE TABLE mcp_client (
   name TEXT NOT NULL,
   -- JSON array.
   redirects TEXT NOT NULL,
-  created INTEGER NOT NULL
+  created INTEGER NOT NULL,
+  -- Whether a person ever allowed it. Apps keep their id for good, so one that was allowed stays known after it was disconnected.
+  approved INTEGER NOT NULL DEFAULT 0
 );
-CREATE INDEX mcp_client_created ON mcp_client (created);
+CREATE INDEX mcp_client_unused ON mcp_client (created) WHERE approved = 0;
 
 -- One approval by a person. Everything an app has belongs to one, so deleting the row ends it.
 CREATE TABLE mcp_grant (
@@ -22,21 +24,31 @@ CREATE TABLE mcp_grant (
   access TEXT NOT NULL CHECK (access IN ('read', 'edit')),
   created INTEGER NOT NULL,
   used INTEGER,
-  -- Until it is redeemed: the code, and what has to come with it.
-  code TEXT UNIQUE,
-  code_expires INTEGER,
-  challenge TEXT,
-  redirect TEXT,
+  -- Until it is redeemed: what has to come with the code. The code itself stays, to notice a second use.
+  code TEXT NOT NULL UNIQUE,
+  code_expires INTEGER NOT NULL,
+  challenge TEXT NOT NULL,
+  redirect TEXT NOT NULL,
   redeemed INTEGER NOT NULL DEFAULT 0,
   token TEXT UNIQUE,
   token_expires INTEGER,
   refresh TEXT UNIQUE,
-  refresh_expires INTEGER,
-  -- The one before, which still works for a moment after `rotated`.
-  refresh_before TEXT,
-  rotated INTEGER
+  refresh_expires INTEGER
 );
 CREATE INDEX mcp_grant_user ON mcp_grant (user, workspace);
 CREATE INDEX mcp_grant_workspace ON mcp_grant (workspace);
-CREATE INDEX mcp_grant_client ON mcp_grant (client);
-CREATE INDEX mcp_grant_before ON mcp_grant (refresh_before);
+
+-- Refresh tokens that were replaced at `at`. For a moment they still work; after that, whoever uses one has a copy.
+CREATE TABLE mcp_replaced (
+  refresh TEXT PRIMARY KEY NOT NULL,
+  grant_id TEXT NOT NULL REFERENCES mcp_grant(id) ON DELETE CASCADE,
+  at INTEGER NOT NULL
+);
+CREATE INDEX mcp_replaced_grant ON mcp_replaced (grant_id);
+CREATE INDEX mcp_replaced_at ON mcp_replaced (at);
+
+-- Someone who comes back into a workspace later does not bring the apps of before.
+CREATE TRIGGER member_deleted_grants AFTER DELETE ON member
+BEGIN
+  DELETE FROM mcp_grant WHERE user = OLD.userId AND workspace = OLD.organizationId;
+END;

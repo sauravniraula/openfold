@@ -102,6 +102,16 @@ The server also teaches AI apps to build boards the way a designer does: a page 
 
 The server is off until you switch it on, only answers on this computer, and only lets in apps you have allowed, using OAuth. An app you allow can open and save documents anywhere your account can. You can disconnect it in the same dialog. Apps that can only return to their own link type, such as `cursor://`, cannot sign in.
 
+### In the browser
+
+The web version has an MCP server too, at `https://openpleat.pages.dev/mcp`. For Claude Code:
+
+```sh
+claude mcp add --scope user --transport http openpleat https://openpleat.pages.dev/mcp
+```
+
+Then run `/mcp`, choose **Authenticate**, and pick a workspace on the page that opens. The app works in that workspace only, through a browser tab where you have it open, so you see what it does. You decide whether it can edit or only view, and it can never do more than you. Account lists the connected apps and disconnects them.
+
 ## Shortcuts
 
 On Windows and Linux, use Ctrl where macOS uses ⌘ and Alt where it uses ⌥.

@@ -101,15 +101,15 @@ export function GoogleButton({ children, onClick, disabled }: { children: ReactN
   )
 }
 
-/** Copies an address. `label` names it for screen readers where several are in a list. */
-export function CopyButton({ text, label, quiet, primary }: { text: string; label?: string; quiet?: boolean; /** The one thing to do next. */ primary?: boolean }) {
+/** Copies an address or other text. `label` names it for screen readers where several are in a list. */
+export function CopyButton({ text, label, words: first = 'Copy link', quiet, primary }: { text: string; label?: string; words?: string; quiet?: boolean; /** The one thing to do next. */ primary?: boolean }) {
   const [state, setState] = useState<'idle' | 'copied' | 'failed'>('idle')
   useEffect(() => {
     if (state === 'idle') return
     const timer = setTimeout(() => setState('idle'), 2500)
     return () => clearTimeout(timer)
   }, [state])
-  const words = { idle: 'Copy link', copied: 'Copied', failed: 'Could not copy' }[state]
+  const words = { idle: first, copied: 'Copied', failed: 'Could not copy' }[state]
   return (
     <button type="button" className={quiet ? 'quiet plain' : primary ? 'primary' : 'button'} aria-label={state === 'idle' ? label : undefined} onClick={() => void navigator.clipboard.writeText(text).then(() => setState('copied'), () => setState('failed'))}>
       {!quiet && (state === 'copied' ? <Check size={14} /> : <Copy size={14} />)}<span aria-live="polite">{words}</span>

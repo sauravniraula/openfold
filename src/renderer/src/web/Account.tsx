@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import type { CloudConfig, Me } from '../../../shared/cloud'
 import { Dialog, when } from '../components/Dialog'
+import { Apps } from './Apps'
 import { leave } from './CloudMenu'
 import { Face } from './Face'
 import { Field, Form, GoogleButton, useAction, useLoad } from './forms'
@@ -16,7 +17,7 @@ export function deviceName(agent: string | null | undefined): string {
 
 const old = (e: unknown) => e instanceof AuthFailure && (e.code === 'SESSION_NOT_FRESH' || e.code === 'SESSION_EXPIRED')
 
-/** The person's own account: name, ways to sign in, devices, and the end of it. */
+/** The person's own account: name, ways to sign in, devices, AI apps, and the end of it. */
 export function Account({ me, offer, error, onClose }: { me: Me; offer: CloudConfig; error: string | null; onClose: () => void }) {
   const [user, setUser] = useState(me.user), [said, setSaid] = useState<Record<string, string>>({}), [deleting, setDeleting] = useState(false)
   const say = (where: string, text: string) => setSaid({ [where]: text })
@@ -91,6 +92,8 @@ export function Account({ me, offer, error, onClose }: { me: Me; offer: CloudCon
           </li>
         ))}</ul>}
       </section>
+
+      <Apps me={me} />
 
       <section className="part" aria-labelledby="delete-title">
         <h3 id="delete-title">Delete account</h3>

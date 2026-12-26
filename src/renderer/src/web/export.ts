@@ -129,8 +129,8 @@ async function draw(svg: string, scale: number): Promise<Uint8Array | null> {
   })
   const url = URL.createObjectURL(new Blob([source], { type: 'image/svg+xml' })), img = new Image(), canvas = document.createElement('canvas')
   try {
-    img.src = url
-    await img.decode()
+    // Not decode(), which can wait for a repaint that never comes while the page is hidden.
+    await new Promise((ok, no) => { img.onload = ok; img.onerror = no; img.src = url })
     const k = scaleFor(w, h, scale)
     canvas.width = Math.max(1, Math.round(w * k))
     canvas.height = Math.max(1, Math.round(h * k))

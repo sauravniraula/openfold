@@ -17,7 +17,9 @@ Openpleat in the browser with accounts, workspaces for several people, live edit
 | People outside a workspace | A link to one document that anyone can view and that can be turned off | Needs no account. A random token of 256 bits is the permission |
 | HTML and PDF export on the web | Cloudflare Browser Rendering | The Rust exporter needs system fonts, and a page cannot draw foreign HTML to pixels |
 
-Not in this version: the MCP server on the web, live editing inside the desktop app, billing, version history, shared links that allow editing, links to whole folders.
+AI apps connect to the web version as described in [MCP.md](MCP.md).
+
+Not in this version: live editing inside the desktop app, billing, version history, shared links that allow editing, links to whole folders.
 
 ## Shape
 

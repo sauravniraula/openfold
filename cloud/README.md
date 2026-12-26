@@ -18,7 +18,7 @@ One Cloudflare Worker with the page, accounts, files and live editing. How it is
 
 3. `npm run dev:cloud`, then open http://localhost:8787. Use this address and not `127.0.0.1`: it has to equal `APP_URL`.
 
-Nothing leaves the computer: D1, R2 and the rooms are in `cloud/.wrangler`. There is no mail and no limit on requests on localhost. `npm run test:cloud` runs the tests.
+Nothing leaves the computer: D1, R2, the rooms and the hubs are in `cloud/.wrangler`. There is no mail and no limit on requests on localhost. `npm run test:cloud` runs the tests.
 
 ## On Cloudflare
 
@@ -109,6 +109,25 @@ After Google, `errorCallbackURL` gets `?error=`:
 | `email_does_not_match` | On linking: Google has another address than the account |
 | `email_not_verified` | Google has not confirmed the address |
 | `access_denied` | The person turned back at Google |
+
+## AI apps
+
+They connect to `<APP_URL>/mcp`. [docs/cloud/MCP.md](../docs/cloud/MCP.md) has the rules and all routes. There is nothing to set up: it needs the migrations, the Durable Object `HUB`, which the deployment makes, and the addresses `/connect`, `/mcp`, `/oauth/*` and `/.well-known/*` in the routes of the website.
+
+| | |
+| --- | --- |
+| `GET /.well-known/oauth-protected-resource`, `/.well-known/oauth-authorization-server` | Where an app finds the rest. Everything else below `/.well-known` is 404 |
+| `POST /oauth/register`, `/oauth/token`, `/oauth/revoke` | For the apps. Errors are `{ error, error_description }` |
+| `POST /mcp` | JSON-RPC, with the token of an app |
+| `GET /connect` | The page where a person lets an app in |
+| `/api/v1/mcp/*`, `GET /api/v1/w/:ws/mcp` | For the page, with the cookie only |
+
+| Limit | |
+| --- | --- |
+| Registrations, and looking up apps that identify themselves with an address | 30 each in 10 minutes for each address of the internet, IPv6 by /64. None on localhost |
+| Requests to `/oauth/*` | 600 a minute for each address |
+| Connected apps | 20 for each person |
+| Tabs, and calls that run at once | 50 each for a person in one workspace |
 
 ## Signing in from the desktop app
 

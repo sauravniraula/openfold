@@ -172,7 +172,7 @@ export interface Api {
   onMcpApproval(cb: (request: McpApprovalRequest) => void): () => void
   /** Rejects when the request has expired. */
   mcpApprovalReply(reply: { id: number; allow: boolean }): Promise<void>
-  /** These take any full path and work only while an MCP call is running. */
+  /** These take any full path and work only while an MCP call is running. On the web they take paths of the workspace. */
   mcpOpenPath(path: string): Promise<OpenedFile>
   /** Changes the folder of the library without asking. Null is the app's own folder. */
   mcpSetLibrary(path: string | null, moveFiles: boolean): Promise<LibraryChange>

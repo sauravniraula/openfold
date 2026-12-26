@@ -73,7 +73,8 @@ Cloud service (`cloud/`): one Worker for the page, the API, the rooms and previe
 - Rendered Markdown always passes through DOMPurify. Values written into SVG strings always pass through `esc`.
 - SVG that becomes shapes is only read as data (`readSvg`) and never put into the page. What a board cannot show is named in a message.
 - The page can only save to paths the user picked in a dialog or opened. The `mcp*` file calls take any path, but only while an MCP call is running.
-- The MCP server is web only (Streamable HTTP with OAuth, no stdio), listens on this computer only, and is off until switched on. Only the dialog in the app can approve a client. No tool may change MCP settings or approvals.
+- The MCP server of the desktop app is web only (Streamable HTTP with OAuth, no stdio), listens on this computer only, and is off until switched on. Only the dialog in the app can approve a client. No tool may change MCP settings or approvals.
+- In the cloud, an AI app gets one workspace, and at most what the person may do there at that moment. Only the person can let it in, in the browser. Its tools run in an open tab of that person; run `npm run tools` after changing a command. `docs/cloud/MCP.md` has the rules.
 - What a person can do in the app, an MCP tool can do too. Add or extend a command in `lib/commands/` with every new feature.
 - SVG files use an ordinary font instead of the system font, which browsers draw wider inside an SVG image. PNG and PDF use the font on screen.
 - Element DOM order is stable (sorted by id) and stacking uses `z-index`; moving an iframe in the DOM reloads it.

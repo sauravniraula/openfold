@@ -13,6 +13,8 @@ const DOCUMENTS = '.board,.md,.markdown,.html,.htm'
 /** Fonts that computers and phones have, whatever their system. A page may not ask which others there are. */
 const FONTS = ['Arial', 'Courier New', 'Georgia', 'Times New Roman', 'Trebuchet MS', 'Verdana']
 const KEPT = 20, SHOWN = 8
+/** What an AI app may read as a picture and write, as in the desktop app. */
+const PICTURES = /\.(png|jpe?g|gif|webp|svg|avif|bmp)$/i, WRITABLE = /\.(board|md|markdown|html?|pdf|png|svg)$/i
 
 const reason = (e: unknown) => (e instanceof Error ? e.message : String(e))
 const size = (bytes: number) => `${bytes / 1024 / 1024} MB`
@@ -48,6 +50,10 @@ let find: (path: string) => CloudFile | null = () => null
 /** What the server knows a path as, for what is not part of `window.api`. Null when there is nothing. */
 export const fileAt = (path: string): CloudFile | null => find(path)
 
+let fresh = async () => {}
+/** Resolves once the list of files is current. It is not kept so while nobody sees the page, which is when AI apps use it. */
+export const upToDate = (): Promise<void> => fresh()
+
 export function createWebApi(me: { user: CloudUser; workspace: CloudWorkspace }): Api {
   const { user, workspace } = me, w = `/w/${workspace.id}`, tree = openTree(workspace), { files } = tree
   const writable = canEdit(workspace.role)
@@ -57,18 +63,28 @@ export function createWebApi(me: { user: CloudUser; workspace: CloudWorkspace })
 
   // Finding things.
 
+  const missing = (path: string) => new Error(path.startsWith(`${files.root}/`) ? `“${nameOf(path)}” no longer exists.` : `“${path}” is not in this workspace, where every path starts with “${files.root}”.`)
   /** A folder by its path. Null is the workspace itself. */
   function folder(path: string): string | null {
     const f = files.at(path)
-    if (f === undefined) throw new Error(`“${nameOf(path)}” no longer exists.`)
+    if (f === undefined) throw missing(path)
     if (f && f.kind !== 'folder') throw new Error(`“${f.name}” is not a folder.`)
     return f && f.id
   }
   function item(path: string): CloudFile {
     const f = files.at(path)
     if (f === null) throw new Error('The library itself can’t be changed.')
-    if (!f) throw new Error(`“${nameOf(path)}” no longer exists.`)
+    if (!f) throw missing(path)
     return f
+  }
+  /** A file that an AI app names. Somebody may have made it a moment ago. */
+  async function named(path: string): Promise<CloudFile> {
+    await tree.load()
+    if (files.at(path) === undefined) await tree.sync()
+    const f = files.at(path)
+    if (f === undefined && path.startsWith(`${files.root}/`)) throw new Error(`There is no file “${path}”. list_folder shows what there is.`)
+    if (f === null || f?.kind === 'folder') throw new Error(`“${path}” is a folder.`)
+    return item(path)
   }
   /** A folder as a person would write it. */
   const label = (path: string) => [workspace.name, ...path.slice(files.root.length + 1).split('/')].filter(Boolean).join(' / ')
@@ -167,6 +183,30 @@ export function createWebApi(me: { user: CloudUser; workspace: CloudWorkspace })
     return out
   }
 
+  /** Writes a file that an AI app names, without a question. */
+  async function writeAt(path: string, content: Uint8Array | string, overwrite: boolean) {
+    const name = nameOf(path), data = typeof content === 'string' ? new TextEncoder().encode(content) : content.slice(), max = kindFromName(name) ? MAX_DOCUMENT : MAX_FILE
+    if (!WRITABLE.test(name)) throw new Error('The types that can be written are .board, .md, .markdown, .html, .htm, .pdf, .png and .svg files.')
+    if (data.length > max) throw new Error(`“${name}” is larger than ${size(max)}, the most a file of this type can have here.`)
+    await tree.load()
+    if (files.at(folderOf(path)) === undefined) await tree.sync()
+    for (let tries = 0, now: CloudFile | undefined; ; tries++) {
+      const parent = folder(folderOf(path)), there = files.in(parent).find((f) => sameName(f.name, name)), wrong = badName(name)
+      if (wrong) throw new Error(wrong)
+      if (there?.kind === 'folder') throw new Error(`“${path}” is a folder.`)
+      if (there && !overwrite) throw new Error(`“${path}” already exists. Ask to overwrite it or choose another name.`)
+      try {
+        const f = await (there ? put(there, data, now?.id === there.id ? now.version : there.version) : post(parent, name, {}, data))
+        return { path: tree.took(f), name: f.name, version: f.version ?? undefined }
+      } catch (e) {
+        // Someone wrote, made or deleted it just now, and the next try knows of that.
+        if (tries === 3 || !(e instanceof CloudFailure) || !['conflict', 'not-found', 'name-taken'].includes(e.code)) throw e
+        now = e.file
+        await tree.sync()
+      }
+    }
+  }
+
   // Files that others changed.
 
   /** Open tabs follow a file that someone else renamed or moved. */
@@ -240,6 +280,7 @@ export function createWebApi(me: { user: CloudUser; workspace: CloudWorkspace })
   })
 
   find = (path) => files.at(path) ?? null
+  fresh = tree.fresh
   address = (path) => {
     const f = path ? files.at(path) : null, to = `${w}${f ? `/f/${f.id}` : ''}`
     // Browsers only take so many changes in a while.
@@ -252,6 +293,7 @@ export function createWebApi(me: { user: CloudUser; workspace: CloudWorkspace })
   const origins = new WeakMap<File, string>()
 
   const never = () => () => {}
+  /** The app itself has no MCP server here. The one of the web is that of the cloud service. */
   const mcp: McpStatus = { enabled: false, alwaysOn: false, url: '', clients: [] }
   const desktopOnly = (what: string) => async (): Promise<never> => { throw new Error(`${what} only works in the desktop app.`) }
   const noMcp = desktopOnly('The MCP server')
@@ -373,7 +415,19 @@ export function createWebApi(me: { user: CloudUser; workspace: CloudWorkspace })
     async mcpRegister() {}, onMcpCall: never, async mcpReply() {},
     mcpStatus: async () => mcp, onMcpStatus: never, onMcpApproval: never,
     mcpSetEnabled: noMcp, mcpSetAlwaysOn: noMcp, mcpSetPort: noMcp, mcpDisconnect: noMcp, mcpApprovalReply: noMcp,
-    mcpOpenPath: noMcp, mcpSetLibrary: noMcp, mcpAddFont: noMcp, mcpReadFile: noMcp, mcpWritePath: noMcp,
+    // The tools run here too: see mcp.ts. A path is one of the workspace.
+    mcpSetLibrary: noMcp,
+    mcpOpenPath: async (path) => { await named(path); return open(path) },
+    async mcpReadFile(path) {
+      if (!PICTURES.test(path)) throw new Error('The images that can be read are .png, .jpg, .jpeg, .gif, .webp, .svg, .avif and .bmp files.')
+      return (await callBytes(`${w}/files/${(await named(path)).id}/content`)).data
+    },
+    async mcpAddFont(path) {
+      if (!/\.(ttf|otf)$/i.test(path)) throw new Error('A font is a .ttf or .otf file.')
+      const { data } = await callBytes(`${w}/files/${(await named(path)).id}/content`)
+      return call<string[]>(`${w}/fonts`, { method: 'POST', body: data })
+    },
+    mcpWritePath: writeAt,
 
     web: {
       workspace, user,

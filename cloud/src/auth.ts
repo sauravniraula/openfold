@@ -98,8 +98,11 @@ async function deleteAccount(env: Env, user: string): Promise<void> {
   for (const w of results) await (w.others ? told(env, w.id, user) : dropped(env, w.id))
 }
 
+/** Whoever had the password could have let in an AI app, so its access ends together with the sessions. */
+const endGrants = (env: Env, user: string) => env.DB.prepare('DELETE FROM mcp_grant WHERE user = ?').bind(user)
+
 /** Counts a request in one statement, so that requests at the same moment are all counted. */
-async function consume(env: Env, key: string, { window, max }: { window: number; max: number }) {
+export async function consume(env: Env, key: string, { window, max }: { window: number; max: number }) {
   const now = Date.now(), start = now - window * 1000
   const row = (await env.DB.prepare(`INSERT INTO rate_limit (key, count, since) VALUES (?1, 1, ?2) ON CONFLICT (key) DO UPDATE SET
       count = CASE WHEN since <= ?3 THEN 1 ELSE count + 1 END, since = CASE WHEN since <= ?3 THEN ?2 ELSE since END RETURNING count, since`)
@@ -114,7 +117,11 @@ export async function tidy(env: Env): Promise<void> {
     env.DB.prepare('DELETE FROM rate_limit WHERE since < ?').bind(Date.now() - DAY * 1000),
     ...['session', 'verification'].map((table) => env.DB.prepare(`DELETE FROM ${table} WHERE expiresAt < ?`).bind(before(0))),
     // An app that still asks is told that its code has expired, and not that there never was one.
-    env.DB.prepare('DELETE FROM deviceCode WHERE expiresAt < ?').bind(before(60 * 60 * 1000))
+    env.DB.prepare('DELETE FROM deviceCode WHERE expiresAt < ?').bind(before(60 * 60 * 1000)),
+    // AI apps that nobody ever allowed, access that has run out, and refresh tokens that would have run out by now.
+    env.DB.prepare('DELETE FROM mcp_client WHERE approved = 0 AND created < ?').bind(Date.now() - DAY * 1000),
+    env.DB.prepare('DELETE FROM mcp_grant WHERE CASE redeemed WHEN 0 THEN code_expires ELSE refresh_expires END < ?').bind(Date.now()),
+    env.DB.prepare('DELETE FROM mcp_replaced WHERE at < ?').bind(Date.now() - 30 * DAY * 1000)
   ])
 }
 
@@ -200,7 +207,8 @@ function create(env: Env) {
         // The link came by mail, so the address is proven. A desktop app that waits for its session was approved with the old password.
         onPasswordReset: async ({ user }) => void await env.DB.batch([
           env.DB.prepare('UPDATE "user" SET emailVerified = 1 WHERE id = ?').bind(user.id),
-          env.DB.prepare('DELETE FROM deviceCode WHERE userId = ?').bind(user.id)
+          env.DB.prepare('DELETE FROM deviceCode WHERE userId = ?').bind(user.id),
+          endGrants(env, user.id)
         ])
       } : {})
     },
@@ -231,9 +239,11 @@ function create(env: Env) {
         // A desktop app must not let in another one.
         if ((ctx.path === '/device/approve' || ctx.path === '/device/deny') && ctx.headers?.has('authorization')) throw refuse('BROWSER_NEEDED', 'Approve the app in the browser.', 'FORBIDDEN')
       }),
-      // The organization plugin has no hook for leaving.
       after: createAuthMiddleware(async (ctx) => {
+        // The organization plugin has no hook for leaving.
         const left = ctx.context.returned as { organizationId?: string; userId?: string } | undefined
+        const changed = ctx.context.returned as { user?: { id?: string } } | undefined
+        if (ctx.path === '/change-password' && ctx.body?.revokeOtherSessions === true && changed?.user?.id) await endGrants(env, changed.user.id).run()
         if (ctx.path === '/organization/leave' && left?.organizationId && left.userId) await told(env, left.organizationId, left.userId)
       })
     },

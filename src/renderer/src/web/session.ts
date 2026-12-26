@@ -95,6 +95,21 @@ let offered: Promise<CloudConfig> | null = null
 /** What this server can do. Asked once, and again if that failed. */
 export const config = (): Promise<CloudConfig> => (offered ??= call<CloudConfig>('/config').catch((e) => { offered = null; throw e }))
 
+const APPS = 'openpleat-mcp'
+/** Tells every open tab that an AI app was connected or disconnected. */
+export function appsChanged(): void {
+  const channel = new BroadcastChannel(APPS)
+  channel.postMessage('changed')
+  channel.close()
+}
+export function onApps(changed: () => void): () => void {
+  const channel = new BroadcastChannel(APPS)
+  channel.onmessage = changed
+  return () => channel.close()
+}
+
+/** The workspace that was open last, which is where the app starts. */
+export const LAST = 'last-workspace'
 /** Where the app starts. On openpleat.pages.dev, `/` is the website. */
 export const START = '/app'
 
