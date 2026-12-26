@@ -4,7 +4,7 @@ import { bearer, deviceAuthorization, organization } from 'better-auth/plugins'
 import { createAccessControl } from 'better-auth/plugins/access'
 import { adminAc, defaultStatements, memberAc, ownerAc } from 'better-auth/plugins/organization/access'
 import { waitUntil } from 'cloudflare:workers'
-import { randomBytes, scrypt, timingSafeEqual } from 'node:crypto'
+import { createHash, randomBytes, scrypt, timingSafeEqual } from 'node:crypto'
 import type { Role } from '../../src/shared/cloud'
 import type { Env } from './env'
 import { canMail, mailExists, mailInvite, mailReset, mailVerify } from './mail'
@@ -26,11 +26,24 @@ const refuse = (code: string, message: string, status: 'BAD_REQUEST' | 'FORBIDDE
 // Passwords: scrypt from the runtime, because the one in JavaScript takes many times the CPU time. Strength and format are those of Better Auth.
 const scryptKey = (password: string, salt: string) => new Promise<Buffer>((done, failed) =>
   scrypt(password.normalize('NFKC'), salt, 64, { N: 16384, r: 16, p: 1, maxmem: 64 * 1024 * 1024 }, (e, key) => e ? failed(e) : done(key)))
+/**
+ * What the page sends instead of a password: 256 bits that already took it long to make, so hashing them once is enough. See
+ * src/renderer/src/web/password.ts. Anything else, such as from a script, is a password and gets the slow hash.
+ */
+const STRETCHED = /^v1\.[\w-]{43}$/
+const quick = (secret: string, salt: string) => createHash('sha256').update(`${salt}:${secret}`).digest()
 export async function hashPassword(password: string): Promise<string> {
   const salt = randomBytes(16).toString('hex')
+  if (STRETCHED.test(password)) return `v1:${salt}:${quick(password, salt).toString('hex')}`
   return `${salt}:${(await scryptKey(password, salt)).toString('hex')}`
 }
 export async function verifyPassword({ hash, password }: { hash: string; password: string }): Promise<boolean> {
+  if (hash.startsWith('v1:')) {
+    const [, salt, key] = hash.split(':'), expected = Buffer.from(key ?? '', 'hex')
+    return STRETCHED.test(password) && !!salt && expected.length === 32 && timingSafeEqual(quick(password, salt), expected)
+  }
+  // Nothing the page sends can match a slow hash, so it is not worth the time.
+  if (STRETCHED.test(password)) return false
   const [salt, key] = hash.split(':')
   const expected = Buffer.from(key ?? '', 'hex')
   return !!salt && expected.length === 64 && timingSafeEqual(await scryptKey(password, salt), expected)

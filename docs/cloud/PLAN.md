@@ -10,7 +10,7 @@ Openpleat in the browser with accounts, workspaces for several people, live edit
 | Content | R2, no public address, every read goes through the Worker | Asked for |
 | Address | openpleat.pages.dev: the website passes the routes of the app on to the Worker, which has no address of its own | One address without a domain. Pages cannot hold the rooms itself |
 | Accounts, members, list of files | D1 | R2 has no transactions, unique names or queries. Holds names and sizes, never content |
-| Accounts | Better Auth: Google, passwords as an option, organizations, device authorization, bearer | Session, linking and reset code is not something to write again. Checking a password takes more CPU time than the free plan allows, so passwords are off unless `PASSWORDS` is `on` |
+| Accounts | Better Auth: Google, passwords as an option, organizations, device authorization, bearer | Session, linking and reset code is not something to write again. The page makes a password slow to guess, because that takes more CPU time than a request has on the free plan; the server hashes the result once more. Passwords are off unless `PASSWORDS` is `on` |
 | Live editing | Yjs in one Durable Object for each open document | Merges edits of several people. The object is the only writer of a document |
 | Desktop | Whole files, both ways, with a conflict copy when both sides changed | Works offline and with every other editor on the computer |
 | Desktop sign-in | Device authorization (RFC 8628) in the system browser | Google refuses embedded web views, and no secret passes through the page |

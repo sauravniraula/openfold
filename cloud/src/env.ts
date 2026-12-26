@@ -15,17 +15,18 @@ export interface Env {
   VISITS: RateLimit
   /** Draws HTML for PNG and PDF. */
   BROWSER?: BrowserWorker
-  /** Sends mail. Without it or `EMAIL_FROM` the service works without mail. */
-  EMAIL?: SendEmail
+  /** The sender of mail, on a domain that is set up at Resend. Without it or `RESEND_API_KEY` the service works without mail. */
   EMAIL_FROM?: string
   /** Where people reach the app, such as https://app.openpleat.com, without a slash at the end. */
   APP_URL: string
-  /** "on" lets accounts have a password. Checking one takes more CPU time than the free plan of Workers allows. */
+  /** "on" lets accounts have a password. Only with mail, or nobody can prove an address or get back in. */
   PASSWORDS?: string
   /** Secrets. */
   AUTH_SECRET: string
   GOOGLE_CLIENT_ID?: string
   GOOGLE_CLIENT_SECRET?: string
+  /** Of resend.com, allowed to send only. */
+  RESEND_API_KEY?: string
 }
 
 export interface Session { id: string; user: CloudUser }

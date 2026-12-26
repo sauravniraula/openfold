@@ -4,7 +4,7 @@ import { Dialog, when } from '../components/Dialog'
 import { leave } from './CloudMenu'
 import { Face } from './Face'
 import { Field, Form, GoogleButton, useAction, useLoad } from './forms'
-import { ask, auth, AuthFailure, go, MIN_PASSWORD, returned, withNext } from './session'
+import { ask, auth, AuthFailure, changePassword, deleteWith, go, MIN_PASSWORD, returned, signInWith, withNext } from './session'
 
 /** What a device calls itself, in words. The app names itself; browsers are told by the usual marks. */
 export function deviceName(agent: string | null | undefined): string {
@@ -33,7 +33,7 @@ export function Account({ me, offer, error, onClose }: { me: Me; offer: CloudCon
 
   /** Some things ask for a recent sign-in. Doing it here keeps the documents open. */
   const again = password
-    ? <Form className="form line" kind="button" button="Sign in again" submit={async ({ password }) => { await ask(auth.signIn.email({ email: user.email, password })); await devices.again() }}>
+    ? <Form className="form line" kind="button" button="Sign in again" submit={async ({ password }) => { await signInWith(user.email, password); await devices.again() }}>
         <Field label="Password" name="password" type="password" autoComplete="current-password" />
       </Form>
     : <button type="button" className="button" onClick={() => void leave(async () => { await ask(auth.signOut()); await go(withNext('/sign-in', back)) })}>Sign in again</button>
@@ -55,7 +55,7 @@ export function Account({ me, offer, error, onClose }: { me: Me; offer: CloudCon
         <h3 id="ways-title">Signing in</h3>
         {!!ways.problem && <p className="form-error" role="alert">{problem(ways.problem)}</p>}
         {password && <Form className="form" kind="button" button="Change password" submit={async ({ password: current, newPassword, others }, form) => {
-          await ask(auth.changePassword({ currentPassword: current, newPassword, revokeOtherSessions: others === 'on' }))
+          await changePassword(user.email, current, newPassword, others === 'on')
           form.reset()
           say('password', others === 'on' ? 'Changed. Every other device has been signed out.' : 'Changed.')
           await devices.again()
@@ -101,7 +101,7 @@ export function Account({ me, offer, error, onClose }: { me: Me; offer: CloudCon
               <div><strong>Delete your account?</strong><p>You are signed out everywhere and lose access to all workspaces. Workspaces that only you are in are deleted with everything in them. In the others your work stays, so make someone else an owner first. This can’t be undone.</p></div>
               <Form className="form" kind="danger" button="Delete for good" busy="Deleting…" back={{ label: 'Keep it', run: () => setDeleting(false) }} submit={async ({ password: typed, confirm }) => {
                 if (!password && confirm !== user.email) throw new Error('This is not your address.')
-                const { message } = await ask(auth.deleteUser(password ? { password: typed, callbackURL: '/sign-in' } : { callbackURL: '/sign-in' }))
+                const { message } = await (password ? deleteWith(user.email, typed) : ask(auth.deleteUser({ callbackURL: '/sign-in' })))
                 if (/sent/i.test(message)) return say('delete', 'We sent you a mail. Your account is deleted once you open the link in it.')
                 await go('/sign-in')
               }}>

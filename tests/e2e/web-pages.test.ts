@@ -1,11 +1,16 @@
 import { expect, test as base, type Page } from '@playwright/test'
 import { execFileSync } from 'node:child_process'
+import { pbkdf2Sync } from 'node:crypto'
 import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { createServer } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { tmpdir } from 'node:os'
 import { extname, join } from 'node:path'
 import type { CloudConfig, CloudFile, Me, Role } from '../../src/shared/cloud'
+
+/** What leaves the page instead of a password of mira@example.com. See src/renderer/src/web/password.ts. */
+const secretOf = (password: string) => `v1.${pbkdf2Sync(password, 'openpleat:mira@example.com', 600_000, 32, 'sha256').toString('base64url')}`
+const SECRET = secretOf('long enough now')
 
 /** The web version as it is built, served with its own headers. The server behind /api is a stand-in here; the real one has its own tests. */
 
@@ -180,7 +185,7 @@ test('creates an account and waits for the mail', async ({ cloud, page }) => {
   await page.getByRole('button', { name: 'Create account' }).click()
   await expect(heading(page, 'Check your mail')).toBeVisible()
   await expect(page.getByText('mira@example.com')).toBeVisible()
-  expect(cloud.sent('/sign-up/email')).toEqual([{ name: 'Mira Chen', email: 'mira@example.com', password: 'long enough now', callbackURL: '/sign-in?confirmed=1&next=%2Finvite%2Fi1' }])
+  expect(cloud.sent('/sign-up/email')).toEqual([{ name: 'Mira Chen', email: 'mira@example.com', password: SECRET, callbackURL: '/sign-in?confirmed=1&next=%2Finvite%2Fi1' }])
   await page.getByRole('button', { name: 'Send it again' }).click()
   await expect(page.getByRole('button', { name: 'Sent again' })).toBeVisible()
 
@@ -206,7 +211,7 @@ test('a forgotten password is replaced with the link from a mail', async ({ clou
   // Whether there is an account is not said.
   await expect(page.getByText('If there is an account')).toBeVisible()
 
-  await cloud.goto('/reset?token=secret')
+  await cloud.goto('/reset?token=secret&email=mira%40example.com')
   await expect(heading(page, 'Choose a new password')).toBeVisible()
   await expect.poll(cloud.at).toBe('/reset')
   cloud.on['/reset-password'] = () => failure(400, 'INVALID_TOKEN')
@@ -215,12 +220,15 @@ test('a forgotten password is replaced with the link from a mail', async ({ clou
   await expect(page.getByRole('alert')).toContainText('This link does not work any more')
   await expect(page.getByRole('button', { name: 'Send link' })).toBeVisible()
 
-  await cloud.goto('/reset?token=secret')
+  await cloud.goto('/reset?token=secret&email=mira%40example.com')
   cloud.on['/reset-password'] = () => ({ json: { status: true } })
   await page.getByLabel('New password').fill('long enough now')
   await page.keyboard.press('Enter')
   await expect(heading(page, 'Password changed')).toBeVisible()
-  expect(cloud.sent('/reset-password').at(-1)).toEqual({ newPassword: 'long enough now', token: 'secret' })
+  expect(cloud.sent('/reset-password').at(-1)).toEqual({ newPassword: SECRET, token: 'secret' })
+  // A link that was cut off can't work.
+  await cloud.goto('/reset?token=secret')
+  await expect(page.getByRole('alert')).toContainText('This link does not work any more')
 })
 
 test('an invitation says who, where and as what', async ({ cloud, page }) => {
@@ -432,7 +440,7 @@ test('the account: name, password, Google and devices', async ({ cloud }) => {
   cloud.on['/change-password'] = () => ({ json: { token: 't', user } })
   await dialog.getByRole('button', { name: 'Change password' }).click()
   await expect(dialog.getByText('Changed. Every other device has been signed out.')).toBeVisible()
-  expect(cloud.sent('/change-password').at(-1)).toEqual({ currentPassword: 'not this one', newPassword: 'long enough now', revokeOtherSessions: true })
+  expect(cloud.sent('/change-password').at(-1)).toEqual({ currentPassword: secretOf('not this one'), newPassword: SECRET, revokeOtherSessions: true })
 
   await dialog.getByRole('button', { name: 'Disconnect Google' }).click()
   await expect.poll(() => cloud.sent('/unlink-account')).toEqual([{ accountId: 'a-google' }])

@@ -1,14 +1,26 @@
 import { createExecutionContext, waitOnExecutionContext } from 'cloudflare:test'
 import { env } from 'cloudflare:workers'
-import { beforeEach, expect, it } from 'vitest'
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import type { Env } from '../src/env'
 import worker from '../src/index'
 import { APP, cookiesOf, PASSWORD, person, someAddress } from './people'
 
-interface Sent { to: string; subject: string; text: string; html: string; from: { name: string; email: string } }
-let sent: Sent[] = []
-beforeEach(() => { sent = [] })
-const withMail: Env = { ...env, EMAIL_FROM: 'hello@app.test', EMAIL: { send: async (m: unknown) => { sent.push(m as Sent); return { messageId: '1' } } } as SendEmail }
+// Resend itself is not asked. `answers` are what it says next, and 200 after those.
+interface Sent { to: string[]; subject: string; text: string; html: string; from: string }
+let sent: Sent[] = [], keys: string[] = [], answers: number[] = []
+beforeEach(() => {
+  sent = []; keys = []; answers = []
+  vi.spyOn(globalThis, 'fetch').mockImplementation(async (url, init) => {
+    const headers = new Headers(init!.headers)
+    expect([url, init!.method, headers.get('authorization')]).toEqual(['https://api.resend.com/emails', 'POST', 'Bearer the-key'])
+    keys.push(headers.get('idempotency-key')!)
+    const status = answers.shift() ?? 200
+    if (status === 200) sent.push(JSON.parse(init!.body as string))
+    return Response.json({ message: 'about someone@example.com' }, { status })
+  })
+})
+afterEach(() => { vi.restoreAllMocks() })
+const withMail: Env = { ...env, EMAIL_FROM: 'hello@app.test', RESEND_API_KEY: 'the-key' }
 
 /** A request to a server that can send mail. Waits for what is sent after the answer. */
 async function ask(path: string, body?: unknown, cookie = ''): Promise<Response> {
@@ -38,7 +50,7 @@ it('lets a password account in after the address is confirmed', async () => {
   const up = await signUp(email)
   expect([up.status, cookiesOf(up)]).toEqual([200, ''])
   expect(sent).toHaveLength(1)
-  expect(sent[0]).toMatchObject({ to: email, from: { email: 'hello@app.test' }, subject: 'Confirm your address for Openpleat' })
+  expect(sent[0]).toMatchObject({ to: [email], from: 'Openpleat <hello@app.test>', subject: 'Confirm your address for Openpleat' })
 
   const early = await signIn(email)
   expect([early.status, await early.json()]).toEqual([403, expect.objectContaining({ code: 'EMAIL_NOT_VERIFIED' })])
@@ -57,7 +69,7 @@ it('does not tell on sign-up that an address is taken, but tells its owner', asy
   sent = []
   const shape = async (res: Response) => { const { token, user } = await res.json() as { token: null; user: object }; return [res.status, token, Object.keys(user).sort()] }
   const taken = await shape(await signUp(email, 'another password'))
-  expect(sent.map((m) => [m.to, m.subject])).toEqual([[email, 'You already have an Openpleat account']])
+  expect(sent.map((m) => [m.to, m.subject])).toEqual([[[email], 'You already have an Openpleat account']])
   expect(taken).toEqual(await shape(await signUp(newAddress())))
   expect((await signIn(email, 'another password')).status).toBe(401)
 })
@@ -70,6 +82,7 @@ it('resets a password once, and ends all sessions', async () => {
   expect(sent).toHaveLength(1)
   const link = new URL(linkIn(sent[0]))
   expect(link.origin + link.pathname).toBe('https://app.test/reset')
+  expect(link.searchParams.get('email')).toBe(email)
   const token = link.searchParams.get('token')
   const reset = (newPassword: string) => ask('/api/auth/reset-password', { token, newPassword })
   expect((await reset('short')).status).toBe(400)
@@ -111,7 +124,7 @@ it('mails invitations, with the names of people as text only', async () => {
   const email = newAddress()
   const { id: invitationId } = await (await ask('/api/auth/organization/invite-member', { organizationId: id, email, role: 'viewer' }, ada)).json() as { id: string }
   expect(sent).toHaveLength(1)
-  expect(sent[0].to).toBe(email)
+  expect(sent[0].to).toEqual([email])
   expect(linkIn(sent[0])).toBe(`https://app.test/invite/${invitationId}`)
   expect(sent[0].subject).not.toMatch(/[\r\n]/)
   expect(sent[0].html).toContain('&#60;img src=x&#62;')
@@ -129,9 +142,18 @@ it('does not take an unproven address for an invitation once mail works', async 
   expect((await ask('/api/auth/organization/accept-invitation', { invitationId }, eve.cookie)).status).toBe(403)
 })
 
-it('stands by the answer when a mail cannot be sent', async () => {
-  const broken = { ...withMail, EMAIL: { send: async () => { throw new Error('no such domain') } } as unknown as SendEmail }
-  const ctx = createExecutionContext()
-  const res = await worker.fetch(new Request(`${APP}/api/auth/sign-up/email`, { method: 'POST', body: JSON.stringify({ name: 'Ada', email: newAddress(), password: PASSWORD }), headers: { origin: APP, 'content-type': 'application/json', 'cf-connecting-ip': someAddress() } }), broken, ctx)
-  expect(res.status).toBe(200)
+it('stands by the answer when a mail cannot be sent, and logs no address', async () => {
+  const log = vi.spyOn(console, 'error').mockImplementation(() => {}), email = newAddress()
+  answers = [403]
+  expect((await signUp(email)).status).toBe(200)
+  // Trying again does not help against a refusal.
+  expect([keys.length, sent.length]).toEqual([1, 0])
+  expect(JSON.stringify(log.mock.calls)).not.toMatch(/@/)
+})
+
+it('tries once more when Resend is busy, without sending twice', async () => {
+  answers = [429]
+  await signUp(newAddress())
+  await vi.waitFor(() => expect(sent).toHaveLength(1), 3000)
+  expect([keys.length, new Set(keys).size]).toEqual([2, 1])
 })
